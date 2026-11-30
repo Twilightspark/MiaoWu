@@ -68,6 +68,7 @@ namespace MiaoWu.App.ViewModels
         private bool _turnHasGroup;
         private bool _turnFailed;
         private bool _turnStopped;
+        private bool _turnPaused;
         private string _turnStatusLabel = string.Empty;
         private string _turnDuration = string.Empty;
 
@@ -142,6 +143,7 @@ namespace MiaoWu.App.ViewModels
             _turnHasGroup = false;
             _turnFailed = false;
             _turnStopped = false;
+            _turnPaused = false;
             UpdateTurnText(at);
             OnPropertyChanged(nameof(IsTurnRunning));
             OnPropertyChanged(nameof(ShowTurnStatus));
@@ -170,7 +172,7 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(TurnStatusText));
         }
 
-        public void CompleteTurn(DateTimeOffset at, bool failed = false, bool stopped = false)
+        public void CompleteTurn(DateTimeOffset at, bool failed = false, bool stopped = false, bool paused = false)
         {
             if (_turnStartedAt == null || _turnEndedAt != null)
             {
@@ -180,6 +182,7 @@ namespace MiaoWu.App.ViewModels
             _turnEndedAt = at < _turnStartedAt.Value ? _turnStartedAt.Value : at;
             _turnFailed = failed;
             _turnStopped = stopped;
+            _turnPaused = paused;
             UpdateTurnText(_turnEndedAt.Value);
             OnPropertyChanged(nameof(IsTurnRunning));
             OnPropertyChanged(nameof(ShowTurnStatus));
@@ -190,7 +193,12 @@ namespace MiaoWu.App.ViewModels
         {
             string label;
             string duration;
-            if (_turnStopped)
+            if (_turnPaused)
+            {
+                label = "已暂停";
+                duration = string.Empty;
+            }
+            else if (_turnStopped)
             {
                 label = "已停止";
                 duration = string.Empty;
@@ -757,11 +765,11 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(IsProcessOnly));
         }
 
-        public void MarkInterrupted()
+        public void MarkInterrupted(bool paused = false)
         {
             IsStreaming = false;
             IsInterrupted = true;
-            StatusText = "已中断";
+            StatusText = paused ? "已暂停" : "已中断";
             _continuesWithTools = false;
             OnPropertyChanged(nameof(ShowRetry));
             OnPropertyChanged(nameof(ShowFooter));
@@ -1452,6 +1460,10 @@ namespace MiaoWu.App.ViewModels
         private bool _isCompleted;
         private bool _failed;
         private bool _stopped;
+        private bool _paused;
+
+        /// <summary>只有当前正在跑的这一轮允许显示「暂停」；历史组与已结束的组都关掉。</summary>
+        private bool _isPausable;
         private readonly DateTimeOffset _startedAt;
         private DateTimeOffset _completedAt;
 
@@ -1483,6 +1495,18 @@ namespace MiaoWu.App.ViewModels
         public bool HasMembers
         {
             get { return _members.Count > 0; }
+        }
+
+        /// <summary>组头右侧是否给出「暂停会话」按钮：只对当前运行中的组为 true。</summary>
+        public bool IsPausable
+        {
+            get { return _isPausable; }
+            private set { SetProperty(ref _isPausable, value); }
+        }
+
+        public void SetPausable(bool value)
+        {
+            IsPausable = value && !_isCompleted;
         }
 
         public bool IsExpanded
@@ -1608,7 +1632,7 @@ namespace MiaoWu.App.ViewModels
         /// 整轮结束：记录收尾时刻与结局，组头从「运行中」切到「已完成 / 处理失败 / 已停止」。
         /// 失败与停止按 DSH 规则不显示用时。
         /// </summary>
-        public void Complete(DateTimeOffset at, bool failed = false, bool stopped = false)
+        public void Complete(DateTimeOffset at, bool failed = false, bool stopped = false, bool paused = false)
         {
             if (_isCompleted)
             {
@@ -1618,6 +1642,8 @@ namespace MiaoWu.App.ViewModels
             _isCompleted = true;
             _failed = failed;
             _stopped = stopped;
+            _paused = paused;
+            IsPausable = false;
             _completedAt = at < _startedAt ? _startedAt : at;
             UpdateHeader(_completedAt);
         }
@@ -1671,7 +1697,12 @@ namespace MiaoWu.App.ViewModels
         {
             string label;
             string duration;
-            if (_stopped)
+            if (_paused)
+            {
+                label = "已暂停";
+                duration = string.Empty;
+            }
+            else if (_stopped)
             {
                 label = "已停止";
                 duration = string.Empty;

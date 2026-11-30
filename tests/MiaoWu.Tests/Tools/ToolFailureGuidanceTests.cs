@@ -44,6 +44,12 @@ namespace MiaoWu.Tests.Tools
                 ToolResult.Failure(Call("write"), ToolResultStatus.InvalidArguments, "missing_argument", "缺少 content。"),
                 1);
             Assert.Contains("参数", invalid);
+
+            string readOnly = ToolFailureGuidance.For(
+                ToolResult.Failure(Call("write"), ToolResultStatus.Blocked, "permission_read_only", "只读。"),
+                1);
+            Assert.Contains("不可编辑", readOnly);
+            Assert.Contains("切换权限", readOnly);
         }
 
         [Fact]

@@ -212,6 +212,35 @@ namespace MiaoWu.Tests.Tools
         }
 
         [Fact]
+        public void FullAccessWritesWithoutApproval()
+        {
+            _context.PermissionMode = PermissionMode.FullAccess;
+
+            ToolExecution execution = Execute("write", WriteArgs("auto.txt", "v1"), "call-auto");
+
+            Assert.Equal(ToolExecutionDecision.Auto, execution.Decision);
+            Assert.True(execution.Result.IsSuccess, execution.Result.Content);
+            Assert.Equal("v1", File.ReadAllText(Path.Combine(_workspace, "auto.txt")));
+            Assert.Equal(0, _approvals.GetPendingCount());
+        }
+
+        [Fact]
+        public void FullAccessRunsCommandWithoutApproval()
+        {
+            _context.PermissionMode = PermissionMode.FullAccess;
+
+            ToolExecution execution = _dispatcher.ExecuteAsync(
+                CommandCall("Write-Output 'auto-command'"),
+                _context,
+                CancellationToken.None).GetAwaiter().GetResult();
+
+            Assert.Equal(ToolExecutionDecision.Auto, execution.Decision);
+            Assert.True(execution.Result.IsSuccess, execution.Result.Content);
+            Assert.Contains("auto-command", execution.Result.Content);
+            Assert.Equal(0, _approvals.GetPendingCount());
+        }
+
+        [Fact]
         public void WriteSessionGrantSkipsSecondApproval()
         {
             Task<ToolExecution> first = _dispatcher.ExecuteAsync(

@@ -103,6 +103,7 @@ namespace MiaoWu.Infrastructure.Storage
                 value.ActiveFilePath = GetString(ui, "activeFilePath");
                 value.SelectedTabId = GetString(ui, "selectedTabId");
                 value.DocumentScrollOffset = GetDouble(ui, "documentScrollOffset", 0);
+                value.Pet = ReadPet(ui.Get("pet"));
 
                 JsonValue tabs = ui.Get("tabs");
                 if (tabs != null && tabs.Kind == JsonKind.Array)
@@ -127,6 +128,25 @@ namespace MiaoWu.Infrastructure.Storage
             // 两个状态字段同源：firstLaunch 是新的首启配置项，onboardingCompleted 保留兼容。
             settings.Agent.OnboardingCompleted = !settings.FirstLaunch;
             return settings;
+        }
+
+        /// <summary>读取 ui.pet；整段缺失或损坏时用默认值（桌宠关闭）。</summary>
+        private static PetSettings ReadPet(JsonValue node)
+        {
+            var value = new PetSettings();
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return value;
+            }
+
+            value.Enabled = GetBool(node, "enabled", value.Enabled);
+            value.Scale = GetDouble(node, "scale", value.Scale);
+            value.SleepMinutes = GetInt(node, "sleepMinutes", value.SleepMinutes);
+            value.Topmost = GetBool(node, "topmost", value.Topmost);
+            value.HasPosition = GetBool(node, "hasPosition", false);
+            value.Left = GetDouble(node, "left", 0);
+            value.Top = GetDouble(node, "top", 0);
+            return UiSettingsPolicy.NormalizePet(value);
         }
 
         private static AgentSettings ReadAgent(JsonValue node)
@@ -290,6 +310,17 @@ namespace MiaoWu.Infrastructure.Storage
             }
 
             ui["tabs"] = tabs;
+
+            PetSettings pet = UiSettingsPolicy.NormalizePet(value.Pet);
+            var petNode = JsonValue.NewObject();
+            petNode["enabled"] = JsonValue.From(pet.Enabled);
+            petNode["scale"] = JsonValue.From(pet.Scale);
+            petNode["sleepMinutes"] = JsonValue.From(pet.SleepMinutes);
+            petNode["topmost"] = JsonValue.From(pet.Topmost);
+            petNode["hasPosition"] = JsonValue.From(pet.HasPosition);
+            petNode["left"] = JsonValue.From(pet.Left);
+            petNode["top"] = JsonValue.From(pet.Top);
+            ui["pet"] = petNode;
 
             JsonValue agent = root.Get("agent");
             if (agent == null || agent.Kind != JsonKind.Object)

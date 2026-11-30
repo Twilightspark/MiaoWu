@@ -31,6 +31,22 @@ namespace MiaoWu.Core.Conversations
 
         public bool IsArchived { get; set; }
 
+        /// <summary>
+        /// 会话是否被暂停。暂停会先取消当前轮次，再记下这个标记；崩溃导致的半截轮次
+        /// 在重放时也会被识别成暂停，这样重启后输入框仍然给出「继续」。
+        /// </summary>
+        public bool IsPaused { get; set; }
+
+        /// <summary>暂停原因：<c>user</c>（按钮 / 主动暂停）或 <c>interrupted</c>（进程中断）。</summary>
+        public string PauseReason { get; set; }
+
+        /// <summary>
+        /// 重放时发现半截轮次（助手仍在流式，或停在用户消息 / 工具结果之后没有下一条助手消息）。
+        /// 这只是加载期信号，不在存储层直接改索引：导出等只读重放不应把正在跑的会话标成暂停，
+        /// 由运行时在真正创建会话时把它转成暂停并落盘。
+        /// </summary>
+        public bool HasUnfinishedTurn { get; set; }
+
         public DateTimeOffset CreatedAt { get; set; }
 
         public DateTimeOffset UpdatedAt { get; set; }
@@ -100,6 +116,9 @@ namespace MiaoWu.Core.Conversations
 
         public bool IsArchived { get; set; }
 
+        /// <summary>会话是否处于暂停态；暂停的会话打开后输入框显示「继续」。</summary>
+        public bool IsPaused { get; set; }
+
         public int MessageCount { get; set; }
 
         /// <summary>"providerId/modelId"；未配置时为空。</summary>
@@ -119,6 +138,7 @@ namespace MiaoWu.Core.Conversations
                 CreatedAt = CreatedAt,
                 IsPinned = IsPinned,
                 IsArchived = IsArchived,
+                IsPaused = IsPaused,
                 MessageCount = MessageCount,
                 LastModel = LastModel,
                 Preview = Preview
@@ -237,6 +257,16 @@ namespace MiaoWu.Core.Conversations
             string sessionId,
             SessionStats stats,
             SessionTokenUsage usage,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 追加一条暂停 / 恢复记录（<c>session.paused</c>），同时更新索引里的暂停标记。
+        /// 暂停状态必须能跨进程保留，重启后输入框才会继续给出「继续」。
+        /// </summary>
+        System.Threading.Tasks.Task SetPausedAsync(
+            string sessionId,
+            bool paused,
+            string reason,
             System.Threading.CancellationToken cancellationToken);
 
         /// <summary>把脏索引与未刷新的尾部写到磁盘。</summary>

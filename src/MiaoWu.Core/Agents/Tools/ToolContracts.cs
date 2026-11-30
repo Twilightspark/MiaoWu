@@ -251,6 +251,21 @@ namespace MiaoWu.Core.Agents.Tools
         /// <summary>本会话的审批策略；默认 Ask。</summary>
         public ToolApprovalPolicy ApprovalPolicy { get; set; }
 
+        /// <summary>本会话的权限档位；默认仅工作区。</summary>
+        public PermissionMode PermissionMode { get; set; }
+
+        /// <summary>
+        /// 每次执行前读取的实时权限档位（优先于 <see cref="PermissionMode"/>）。
+        /// 审批挂起期间用户切到“不可编辑”时，调度器用它兜底，避免已批准的写操作继续执行。
+        /// </summary>
+        public Func<PermissionMode> PermissionModeProvider { get; set; }
+
+        /// <summary>
+        /// 命令沙箱：仅命令类工具使用。为 <c>null</c> 或不可用时，命令按原有审批策略执行。
+        /// 调度器只看 <see cref="ICommandSandbox.IsAvailable"/> 与 <see cref="IToolSandboxAware"/>。
+        /// </summary>
+        public ICommandSandbox CommandSandbox { get; set; }
+
         /// <summary>会话级工作目录；为空时按工作区根处理。</summary>
         public ISessionWorkingDirectory WorkingDirectory { get; set; }
 

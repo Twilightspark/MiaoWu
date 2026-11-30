@@ -23,6 +23,7 @@ namespace MiaoWu.App.ViewModels
     {
         General,
         Models,
+        Pet,
         About
     }
 
@@ -101,6 +102,48 @@ namespace MiaoWu.App.ViewModels
         public string Title { get; }
     }
 
+    /// <summary>桌面宠物开关：和自动更新一样是「开 / 关」两项。</summary>
+    public sealed class PetToggleChoice
+    {
+        public PetToggleChoice(bool enabled, string title)
+        {
+            Enabled = enabled;
+            Title = title;
+        }
+
+        public bool Enabled { get; }
+
+        public string Title { get; }
+    }
+
+    /// <summary>桌宠大小：写进 ui.pet.scale。</summary>
+    public sealed class PetScaleChoice
+    {
+        public PetScaleChoice(double scale, string title)
+        {
+            Scale = scale;
+            Title = title;
+        }
+
+        public double Scale { get; }
+
+        public string Title { get; }
+    }
+
+    /// <summary>多久没输入就去睡觉：写进 ui.pet.sleepMinutes，0 表示不睡。</summary>
+    public sealed class PetSleepChoice
+    {
+        public PetSleepChoice(int minutes, string title)
+        {
+            Minutes = minutes;
+            Title = title;
+        }
+
+        public int Minutes { get; }
+
+        public string Title { get; }
+    }
+
     /// <summary>预留的外观选项，写入 ui.theme；当前只保存选择，不切换主题。</summary>
     public sealed class ThemeChoice
     {
@@ -170,7 +213,7 @@ namespace MiaoWu.App.ViewModels
     }
 
     /// <summary>
-    /// 设置浮层：通用 / 模型 / 关于三页。通用页即时保存；模型页单列展示
+    /// 设置浮层：通用 / 模型 / 宠物 / 关于四页。通用与宠物页即时保存；模型页单列展示
     /// 已配置供应商，点击卡片或虚线添加按钮后在下方展开表单：第三方预设只填
     /// API Key，自定义供应商填写完整字段并手动添加模型卡片。
     /// 不新开 Window；Esc 关闭由 SettingsView 处理。
@@ -219,6 +262,7 @@ namespace MiaoWu.App.ViewModels
             {
                 new SettingsNavItem(SettingsPage.General, "通用"),
                 new SettingsNavItem(SettingsPage.Models, "模型"),
+                new SettingsNavItem(SettingsPage.Pet, "宠物"),
                 new SettingsNavItem(SettingsPage.About, "关于")
             };
 
@@ -255,6 +299,26 @@ namespace MiaoWu.App.ViewModels
             {
                 new AutoUpdateChoice(true, "开"),
                 new AutoUpdateChoice(false, "关")
+            };
+            // 桌宠四行：开关 / 大小 / 自动睡觉 / 是否置顶。
+            PetToggleOptions = new[]
+            {
+                new PetToggleChoice(false, "关"),
+                new PetToggleChoice(true, "开")
+            };
+            PetScaleOptions = new[]
+            {
+                new PetScaleChoice(0.75, "小"),
+                new PetScaleChoice(1.0, "中"),
+                new PetScaleChoice(1.25, "大")
+            };
+            PetSleepOptions = new[]
+            {
+                new PetSleepChoice(5, "5 分钟"),
+                new PetSleepChoice(2, "2 分钟"),
+                new PetSleepChoice(15, "15 分钟"),
+                new PetSleepChoice(30, "30 分钟"),
+                new PetSleepChoice(0, "不睡")
             };
             ProviderFormModeOptions = new[]
             {
@@ -308,6 +372,17 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<AutoUpdateChoice> AutoUpdateOptions { get; }
 
+        public IReadOnlyList<PetToggleChoice> PetToggleOptions { get; }
+
+        public IReadOnlyList<PetScaleChoice> PetScaleOptions { get; }
+
+        public IReadOnlyList<PetSleepChoice> PetSleepOptions { get; }
+
+        public IReadOnlyList<AutoUpdateChoice> PetTopmostOptions
+        {
+            get { return AutoUpdateOptions; }
+        }
+
         public IReadOnlyList<ProviderFormModeChoice> ProviderFormModeOptions { get; }
 
         public IReadOnlyList<ProviderPresetChoice> PresetChoices { get; }
@@ -348,6 +423,11 @@ namespace MiaoWu.App.ViewModels
                     StatusText = null;
                     ProviderFormStatus = null;
                     ResetUpdateState();
+                    // 托盘也能切桌宠，打开设置页时按 config.json 重新对齐四个下拉。
+                    OnPropertyChanged(nameof(SelectedPet));
+                    OnPropertyChanged(nameof(SelectedPetScale));
+                    OnPropertyChanged(nameof(SelectedPetSleep));
+                    OnPropertyChanged(nameof(SelectedPetTopmost));
                 }
             }
         }
@@ -372,6 +452,11 @@ namespace MiaoWu.App.ViewModels
         public bool IsModelsPage
         {
             get { return _selectedPage != null && _selectedPage.Page == SettingsPage.Models; }
+        }
+
+        public bool IsPetPage
+        {
+            get { return _selectedPage != null && _selectedPage.Page == SettingsPage.Pet; }
         }
 
         public bool IsAboutPage
@@ -567,6 +652,135 @@ namespace MiaoWu.App.ViewModels
                     _updates.OnAutoUpdateSettingChanged();
                 }
             }
+        }
+
+        /// <summary>
+        /// 桌宠开关。改完立刻落盘并通知宿主：开＝马上建窗口，关＝立刻收起，
+        /// 不需要重启应用。
+        /// </summary>
+        public PetToggleChoice SelectedPet
+        {
+            get
+            {
+                bool current = _app.Settings.Ui.Pet.Enabled;
+                foreach (PetToggleChoice choice in PetToggleOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return PetToggleOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Ui.Pet.Enabled == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Pet.Enabled = value.Enabled;
+                OnPropertyChanged();
+                ApplyPetSettings();
+            }
+        }
+
+        /// <summary>桌宠大小：0.75 / 1.0 / 1.25 倍。</summary>
+        public PetScaleChoice SelectedPetScale
+        {
+            get
+            {
+                double current = _app.Settings.Ui.Pet.Scale;
+                PetScaleChoice closest = PetScaleOptions[1];
+                double best = double.MaxValue;
+                foreach (PetScaleChoice choice in PetScaleOptions)
+                {
+                    double distance = Math.Abs(choice.Scale - current);
+                    if (distance < best)
+                    {
+                        best = distance;
+                        closest = choice;
+                    }
+                }
+
+                return closest;
+            }
+            set
+            {
+                if (value == null || Math.Abs(_app.Settings.Ui.Pet.Scale - value.Scale) < 0.001)
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Pet.Scale = value.Scale;
+                OnPropertyChanged();
+                ApplyPetSettings();
+            }
+        }
+
+        /// <summary>多久没有输入就去睡觉；「不睡」写 0。</summary>
+        public PetSleepChoice SelectedPetSleep
+        {
+            get
+            {
+                int current = _app.Settings.Ui.Pet.SleepMinutes;
+                foreach (PetSleepChoice choice in PetSleepOptions)
+                {
+                    if (choice.Minutes == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return PetSleepOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Ui.Pet.SleepMinutes == value.Minutes)
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Pet.SleepMinutes = value.Minutes;
+                OnPropertyChanged();
+                ApplyPetSettings();
+            }
+        }
+
+        /// <summary>桌宠是否总在最前；关掉之后会被普通窗口盖住。</summary>
+        public AutoUpdateChoice SelectedPetTopmost
+        {
+            get
+            {
+                bool current = _app.Settings.Ui.Pet.Topmost;
+                foreach (AutoUpdateChoice choice in AutoUpdateOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return AutoUpdateOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Ui.Pet.Topmost == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Pet.Topmost = value.Enabled;
+                OnPropertyChanged();
+                ApplyPetSettings();
+            }
+        }
+
+        private void ApplyPetSettings()
+        {
+            SaveSettings();
+            _app.NotifyPetSettingsChanged();
         }
 
         /// <summary>关闭浮层“记住”后由 MainWindowViewModel 调用，刷新选中项。</summary>
@@ -1798,6 +2012,7 @@ namespace MiaoWu.App.ViewModels
         {
             OnPropertyChanged(nameof(IsGeneralPage));
             OnPropertyChanged(nameof(IsModelsPage));
+            OnPropertyChanged(nameof(IsPetPage));
             OnPropertyChanged(nameof(IsAboutPage));
         }
 

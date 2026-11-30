@@ -113,6 +113,31 @@ namespace MiaoWu.Core.Agents
                 }
             }
 
+            // 崩溃 / 错误退出留下的半截轮次：在真正打开会话时补记成暂停，
+            // 重启后输入框才会给出「继续」。只读重放（导出）不会走到这里。
+            if (transcript != null && transcript.HasUnfinishedTurn && !transcript.IsPaused)
+            {
+                transcript.IsPaused = true;
+                transcript.PauseReason = "interrupted";
+                try
+                {
+                    await store.SetPausedAsync(
+                        options.SessionId,
+                        true,
+                        "interrupted",
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    if (_services.Logger != null)
+                    {
+                        _services.Logger.Warn(
+                            "session.pause",
+                            "中断会话的暂停状态保存失败：" + exception.Message);
+                    }
+                }
+            }
+
             var session = new AgentSession(options, transcript, _services, _upstreamGate);
             session.SummaryChanged += OnSessionSummaryChanged;
 

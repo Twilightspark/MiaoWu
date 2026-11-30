@@ -388,6 +388,141 @@ namespace MiaoWu.Tests.Agents
             }
         }
 
+        [Fact]
+        public async Task PermissionModeIsSessionScopedAndPublished()
+        {
+            IAgentSession session = await CreateSessionAsync("s_permission");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            Assert.Equal(PermissionMode.WorkspaceWrite, session.Snapshot().PermissionMode);
+
+            session.SetPermissionMode(PermissionMode.ReadOnly);
+
+            Assert.Equal(PermissionMode.ReadOnly, session.PermissionMode);
+            Assert.Equal(PermissionMode.ReadOnly, session.Snapshot().PermissionMode);
+            Assert.Contains(
+                sink.Events,
+                e => e is PermissionModeChangedEvent changed && changed.Mode == PermissionMode.ReadOnly);
+
+            IAgentSession other = await CreateSessionAsync("s_permission_other");
+            Assert.Equal(PermissionMode.WorkspaceWrite, other.PermissionMode);
+        }
+
+        [Fact]
+        public async Task PauseStopsRunPersistsAndNextSendResumes()
+        {
+            _api.DelayMs = 300;
+            _api.EnqueueText("暂停前的半个回答。");
+
+            IAgentSession session = await CreateSessionAsync("s_pause");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(
+                TextInput("开始一个长任务"),
+                AgentSendMode.Queue,
+                CancellationToken.None);
+            await WaitForAsync(() => session.State == AgentSessionState.Running, TimeSpan.FromSeconds(3));
+
+            await session.PauseAsync(true, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            AgentSessionSnapshot paused = session.Snapshot();
+            Assert.True(paused.IsPaused);
+            Assert.Equal("user", paused.PauseReason);
+            Assert.Equal(AgentSessionState.Idle, paused.State);
+            Assert.Contains(
+                sink.Events,
+                e => e is SessionPausedChangedEvent changed && changed.Paused);
+            Assert.Equal(
+                AgentMessageStatus.Interrupted,
+                paused.Messages[paused.Messages.Count - 1].Status);
+
+            MiaoWu.Core.Conversations.ConversationTranscript transcript =
+                await _store.LoadAsync("s_pause", CancellationToken.None);
+            Assert.True(transcript.IsPaused);
+            Assert.Equal("user", transcript.PauseReason);
+            MiaoWu.Core.Conversations.ConversationIndex index =
+                await _store.LoadIndexAsync(CancellationToken.None);
+            Assert.True(index.Sessions.Single(e => e.SessionId == "s_pause").IsPaused);
+
+            // 下一次发送（继续）自动恢复：暂停标记回到 false，回答正常完成。
+            _api.DelayMs = 0;
+            _api.EnqueueText("继续后的回答。");
+            AgentRun resumed = await session.SendAsync(
+                TextInput("继续"),
+                AgentSendMode.Queue,
+                CancellationToken.None);
+            await WaitAsync(resumed.Completion);
+            await WaitIdleAsync(session);
+
+            AgentSessionSnapshot after = session.Snapshot();
+            Assert.False(after.IsPaused);
+            Assert.Equal(
+                AgentMessageStatus.Completed,
+                after.Messages[after.Messages.Count - 1].Status);
+
+            MiaoWu.Core.Conversations.ConversationTranscript resumedTranscript =
+                await _store.LoadAsync("s_pause", CancellationToken.None);
+            Assert.False(resumedTranscript.IsPaused);
+            MiaoWu.Core.Conversations.ConversationIndex resumedIndex =
+                await _store.LoadIndexAsync(CancellationToken.None);
+            Assert.False(resumedIndex.Sessions.Single(e => e.SessionId == "s_pause").IsPaused);
+        }
+
+        [Fact]
+        public async Task ReopenedInterruptedSessionStartsPaused()
+        {
+            _store.CreateAsync(
+                    new MiaoWu.Core.Conversations.ConversationDescriptor
+                    {
+                        SessionId = "s_crash",
+                        WorkspaceId = "w1",
+                        Title = "崩溃前的会话",
+                        ProviderId = "p",
+                        ModelId = "m"
+                    },
+                    CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            _store.AppendMessageAsync(
+                    "s_crash",
+                    AgentMessage.CreateUser("m_crash_user", "开始一个任务"),
+                    CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            _store.AppendMessageAsync(
+                    "s_crash",
+                    AgentMessage.CreateAssistantPlaceholder("m_crash_assistant", "p", "m"),
+                    CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+
+            IAgentSession session = await CreateSessionAsync("s_crash");
+            AgentSessionSnapshot snapshot = session.Snapshot();
+
+            Assert.True(snapshot.IsPaused);
+            Assert.Equal("interrupted", snapshot.PauseReason);
+
+            MiaoWu.Core.Conversations.ConversationTranscript transcript =
+                await _store.LoadAsync("s_crash", CancellationToken.None);
+            Assert.True(transcript.IsPaused);
+
+            // 继续 / 发送会把暂停落回 false，下一轮正常完成。
+            _api.EnqueueText("接着完成。");
+            AgentRun run = await session.SendAsync(
+                TextInput("继续"),
+                AgentSendMode.Queue,
+                CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.False(session.Snapshot().IsPaused);
+            Assert.False((await _store.LoadAsync("s_crash", CancellationToken.None)).IsPaused);
+        }
+
         private async Task<IAgentSession> CreateSessionAsync(string id, bool autoTitle = false)
         {
             return await _runtime.GetOrCreateAsync(Options(id, autoTitle), CancellationToken.None);

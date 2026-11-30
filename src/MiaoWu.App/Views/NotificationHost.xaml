@@ -12,6 +12,45 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <conv:EmptyStringToVisibilityConverter x:Key="EmptyToVisibility" />
+
+        <!-- 提问里的手动输入框。TextBox 会把控件 Padding 同步给 PART_ContentHost，
+             模板 Border 若再吃一次同样的内边距就是双份：30 高 + 4,4 只剩 12 的内容视口，
+             打进去的正文被上下裁掉一截（占位提示是叠在框上的 TextBlock，不吃这个视口，
+             所以空框看起来是正常的，只有在框里打字才露馅）。这里照引导页密码框的做法：
+             Border 不再吃 Padding，只由内容宿主留白 8,4 —— 30 高留出 20 的视口、
+             左内衬仍是 1+8=9（占位提示 11），聚焦时边框 1.5 也还有 19。 -->
+        <Style x:Key="PromptFreeText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="{StaticResource Pad.TextBox.Compact}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource Radius.Button}"
+                                Padding="0"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <!-- 审批与提问覆盖输入卡弹出：宽度跟内容列（与输入卡同宽），底边贴输入卡底边，
@@ -141,9 +180,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Grid>
-                                            <TextBox Height="30"
-                                                     VerticalContentAlignment="Center"
-                                                     Padding="{StaticResource Pad.Field}"
+                                            <TextBox Style="{StaticResource PromptFreeText}"
                                                      Text="{Binding FreeText, UpdateSourceTrigger=PropertyChanged}"
                                                      AutomationProperties.Name="手动输入的回答">
                                                 <TextBox.InputBindings>

@@ -109,10 +109,22 @@ namespace MiaoWu.Core.Agents
         public ToolApprovalPolicy ApprovalPolicy { get; set; }
 
         /// <summary>
+        /// 会话创建时的权限档位；默认仅工作区。之后由 <see cref="IAgentSession.SetPermissionMode"/>
+        /// 在运行时切换，不写 config.json，也不跨会话共享。
+        /// </summary>
+        public PermissionMode PermissionMode { get; set; }
+
+        /// <summary>
         /// 会话级目标状态（goal 三件套 + 轮次计数）。为 <c>null</c> 时目标工具返回不可用。
         /// 由宿主按会话创建并注入，运行时只透传到 <see cref="Tools.ToolContext"/>。
         /// </summary>
         public Goals.ISessionGoalState Goals { get; set; }
+
+        /// <summary>
+        /// 命令沙箱工厂（参数为工作区根）：宿主返回一个把命令限制在工作区内执行的沙箱。
+        /// 为 <c>null</c> 或返回 <c>null</c> 时命令按原有审批策略执行。
+        /// </summary>
+        public Func<string, Tools.ICommandSandbox> CommandSandboxFactory { get; set; }
 
         /// <summary>
         /// 是否自动生成标题：首条消息先落一个截断回退标题，等首轮结束后再用
@@ -128,6 +140,12 @@ namespace MiaoWu.Core.Agents
         public string WorkspaceId { get; set; }
 
         public AgentSessionState State { get; set; }
+
+        /// <summary>会话是否暂停；暂停时输入框的发送键变成「继续」。</summary>
+        public bool IsPaused { get; set; }
+
+        /// <summary>暂停原因：<c>user</c> 或 <c>interrupted</c>。</summary>
+        public string PauseReason { get; set; }
 
         public long Revision { get; set; }
 
@@ -161,6 +179,9 @@ namespace MiaoWu.Core.Agents
         /// <summary>是否处于计划模式；开启时只暴露只读工具与 `exit_plan_mode`。</summary>
         public bool PlanMode { get; set; }
 
+        /// <summary>当前会话权限档位；新会话默认仅工作区。</summary>
+        public PermissionMode PermissionMode { get; set; }
+
         /// <summary>最近一次压缩；为空表示还没有压缩过。</summary>
         public AgentCompaction Compaction { get; set; }
 
@@ -188,6 +209,9 @@ namespace MiaoWu.Core.Agents
 
         AgentSessionState State { get; }
 
+        /// <summary>会话是否处于暂停态。暂停会取消当前轮次，但不丢历史。</summary>
+        bool IsPaused { get; }
+
         AgentSessionSnapshot Snapshot();
 
         /// <summary>是否处于计划模式。</summary>
@@ -199,9 +223,27 @@ namespace MiaoWu.Core.Agents
         /// </summary>
         void SetPlanMode(bool active);
 
+        /// <summary>当前权限档位；默认仅工作区。</summary>
+        PermissionMode PermissionMode { get; }
+
+        /// <summary>
+        /// 切换权限档位；下一次工具调用开始生效（不会打断已经在等待审批的调用，
+        /// 调度器会在批准后重新读取档位，切到“不可编辑”时拒绝执行）。
+        /// </summary>
+        void SetPermissionMode(PermissionMode mode);
+
         Task<AgentRun> SendAsync(AgentInput input, AgentSendMode mode, CancellationToken cancellationToken);
 
         Task CancelAsync(bool clearPending, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 暂停会话：标记暂停并取消当前轮次（默认清空排队输入），历史保留。
+        /// 暂停的会话在下一次发送新消息时自动恢复。
+        /// </summary>
+        Task PauseAsync(bool clearPending, CancellationToken cancellationToken);
+
+        /// <summary>恢复暂停的会话（不发送消息）；下一次发送同样会自动恢复。</summary>
+        Task ResumeAsync(CancellationToken cancellationToken);
 
         /// <summary>移除指定 assistant 消息并从同一条用户消息重跑。</summary>
         Task RetryAsync(string assistantMessageId, CancellationToken cancellationToken);
@@ -254,6 +296,9 @@ namespace MiaoWu.Core.Agents
         public string Title { get; set; }
 
         public AgentSessionState State { get; set; }
+
+        /// <summary>汇总事件发生时会话是否处于暂停态；暂停结束不应提示“回答完成”。</summary>
+        public bool IsPaused { get; set; }
 
         public DateTimeOffset UpdatedAt { get; set; }
 

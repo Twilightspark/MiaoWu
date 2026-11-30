@@ -88,6 +88,58 @@ namespace MiaoWu.Core.Settings
         public string SelectedTabId { get; set; }
 
         public double DocumentScrollOffset { get; set; }
+
+        /// <summary>桌面宠物：开关、大小、位置与自动睡觉。默认关闭。</summary>
+        public PetSettings Pet { get; set; } = new PetSettings();
+    }
+
+    /// <summary>
+    /// 桌面宠物的用户偏好。位置记的是窗口左上角（DIP），不是锚点——
+    /// 锚点会随素材画布变化，左上角不会。
+    /// </summary>
+    public sealed class PetSettings
+    {
+        public const double MinScale = 0.6;
+        public const double MaxScale = 1.6;
+
+        public PetSettings()
+        {
+            Enabled = false;
+            Scale = 1.0;
+            SleepMinutes = 5;
+            Topmost = true;
+        }
+
+        public bool Enabled { get; set; }
+
+        /// <summary>显示倍率：1.0 表示素材原始像素（站姿约 200px 高）。</summary>
+        public double Scale { get; set; }
+
+        /// <summary>多少分钟没有输入就去睡觉；0 表示不睡。</summary>
+        public int SleepMinutes { get; set; }
+
+        public bool Topmost { get; set; }
+
+        /// <summary>是否已经记过位置；false 时按工作区右下角摆放。</summary>
+        public bool HasPosition { get; set; }
+
+        public double Left { get; set; }
+
+        public double Top { get; set; }
+
+        public PetSettings Clone()
+        {
+            return new PetSettings
+            {
+                Enabled = Enabled,
+                Scale = Scale,
+                SleepMinutes = SleepMinutes,
+                Topmost = Topmost,
+                HasPosition = HasPosition,
+                Left = Left,
+                Top = Top
+            };
+        }
     }
 
     /// <summary>界面尺寸的合法范围。默认值与 Themes/Tokens.xaml 及 02 第 4 节一致。</summary>
@@ -233,7 +285,37 @@ namespace MiaoWu.Core.Settings
             ui.ActiveSessionId = Trim(ui.ActiveSessionId);
             ui.ActiveFilePath = Trim(ui.ActiveFilePath);
 
+            ui.Pet = NormalizePet(ui.Pet);
+
             return target;
+        }
+
+        /// <summary>
+        /// 桌宠设置校验：倍率夹到 0.6~1.6，睡觉时间夹到 0~180 分钟，
+        /// 位置在读不到时标成“没记过”，下次按工作区右下角摆放。
+        /// </summary>
+        public static PetSettings NormalizePet(PetSettings pet)
+        {
+            PetSettings value = pet ?? new PetSettings();
+            value.Scale = Clamp(value.Scale, PetSettings.MinScale, PetSettings.MaxScale, 1.0);
+            if (value.SleepMinutes < 0)
+            {
+                value.SleepMinutes = 0;
+            }
+            else if (value.SleepMinutes > 180)
+            {
+                value.SleepMinutes = 180;
+            }
+
+            if (double.IsNaN(value.Left) || double.IsInfinity(value.Left)
+                || double.IsNaN(value.Top) || double.IsInfinity(value.Top))
+            {
+                value.HasPosition = false;
+                value.Left = 0;
+                value.Top = 0;
+            }
+
+            return value;
         }
 
         public static double Clamp(double value, double minimum, double maximum, double fallback)

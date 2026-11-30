@@ -92,6 +92,10 @@ namespace MiaoWu.Core.Agents
             return true;
         }
 
+        /// <summary>
+        /// 丢弃当前排队项，但保持队列可用：暂停 / 停止之后会话还要能继续接收消息。
+        /// 关闭队列只走 <see cref="Complete"/>（会话销毁）。
+        /// </summary>
         public List<T> Drain()
         {
             var drained = new List<T>();
@@ -101,18 +105,15 @@ namespace MiaoWu.Core.Agents
                 {
                     drained.Add(_items.Dequeue());
                 }
-
-                _completed = true;
             }
 
-            // 让所有等待者醒来并看到完成标记。
-            int count = drained.Count;
-            if (count > 0)
+            // 每个被移除的项对应一个未被消费的信号量许可，收回它们，
+            // 避免后续 DequeueAsync 被空唤醒。不能 Complete 队列，否则下次发送会抛“队列已关闭”。
+            for (int i = 0; i < drained.Count; i++)
             {
-                _signal.Release(count);
+                _signal.Wait(0);
             }
 
-            _signal.Release();
             return drained;
         }
 

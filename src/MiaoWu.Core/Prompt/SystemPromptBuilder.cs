@@ -15,6 +15,9 @@ namespace MiaoWu.Core.Prompt
         /// <summary>当前会话是否处于计划模式。</summary>
         public bool PlanMode { get; set; }
 
+        /// <summary>当前会话权限档位；默认仅工作区。</summary>
+        public PermissionMode PermissionMode { get; set; }
+
         /// <summary>本轮实际交给模型的工具数量；计划模式下是被裁剪后的数量。</summary>
         public int ToolCount { get; set; }
     }
@@ -124,14 +127,20 @@ namespace MiaoWu.Core.Prompt
 
             builder.AppendLine();
             builder.AppendLine("<state>");
-            builder.Append("当前模式：")
-                .AppendLine(state.PlanMode ? "计划模式（只读）" : "普通模式（可读写）");
+            PermissionMode permission = PermissionPolicy.Normalize(state.PermissionMode);
+            string modeText = state.PlanMode
+                ? "计划模式（只读）"
+                : (permission == PermissionMode.ReadOnly ? "普通模式（权限只读）" : "普通模式（可读写）");
+            builder.Append("当前模式：").AppendLine(modeText);
+            builder.Append("权限：").AppendLine(PermissionModeText.Describe(permission));
             if (state.ToolCount > 0)
             {
                 builder.Append("可用工具：").Append(state.ToolCount).AppendLine(" 个");
             }
 
             builder.AppendLine("</state>");
+
+            AppendPermission(builder, permission);
 
             if (!state.PlanMode)
             {
@@ -146,6 +155,35 @@ namespace MiaoWu.Core.Prompt
             builder.AppendLine("- 调研完成后，用 exit_plan_mode 提交计划，用户在审批卡片里批准后才会退出计划模式并恢复写工具。");
             builder.AppendLine("- 如果用户想切回普通模式，告诉他们用输入框的 /work；切到计划模式用 /plan。");
             builder.AppendLine("</plan-mode>");
+        }
+
+        /// <summary>
+        /// 权限档位说明。只读权限会裁掉写工具；不解释这条，模型容易把“没有 write”
+        /// 误判成工具缺失，或者在只读档里声称已经写入。
+        /// </summary>
+        private static void AppendPermission(StringBuilder builder, PermissionMode mode)
+        {
+            if (mode == PermissionMode.ReadOnly)
+            {
+                builder.AppendLine();
+                builder.AppendLine("<permission>");
+                builder.AppendLine("当前权限是“不可编辑”（只读）：");
+                builder.AppendLine("- 工具清单里没有 write / edit / pwsh / 定时任务 / 退出计划等会改变状态的工具，这是权限限制，不是工具缺失；不要尝试调用或假装调用。");
+                builder.AppendLine("- 不要声称已经写入文件、删除文件、执行命令或改变了任何状态；只能基于读到的内容回答。");
+                builder.AppendLine("- 如果任务确实需要修改，告诉用户在输入框左侧的权限选择里切到“仅工作区”或“完全权限”。");
+                builder.AppendLine("</permission>");
+                return;
+            }
+
+            if (mode == PermissionMode.FullAccess)
+            {
+                builder.AppendLine();
+                builder.AppendLine("<permission>");
+                builder.AppendLine("当前权限是“完全权限”：");
+                builder.AppendLine("- 写文件、执行命令等动作不再逐次请求用户审批，但危险命令黑名单仍然会被拦截。");
+                builder.AppendLine("- 仍然先确认目标路径与命令确实在用户这次请求的范围内，不要扩大改动面。");
+                builder.AppendLine("</permission>");
+            }
         }
 
         /// <summary>估算系统提示与消息占用的上下文 token。</summary>

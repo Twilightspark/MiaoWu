@@ -1355,6 +1355,7 @@ namespace MiaoWu.App.ViewModels
             }
 
             if (wasRunning && args.State == AgentSessionState.Idle
+                && !args.IsPaused
                 && Conversation != null
                 && !string.Equals(args.SessionId, Conversation.SessionId, StringComparison.Ordinal))
             {

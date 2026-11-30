@@ -21,6 +21,7 @@ using MiaoWu.Infrastructure.Exports;
 using MiaoWu.Infrastructure.Files;
 using MiaoWu.Infrastructure.Logging;
 using MiaoWu.Infrastructure.Providers;
+using MiaoWu.Infrastructure.Sandbox;
 using MiaoWu.Infrastructure.Sessions;
 using MiaoWu.Infrastructure.Skills;
 using MiaoWu.Infrastructure.Storage;
@@ -254,6 +255,31 @@ namespace MiaoWu.App.Services
 
         /// <summary>Provider 或模型目录变化；设置页保存后触发，UI 刷新模型胶囊。</summary>
         public event EventHandler ProvidersChanged;
+
+        /// <summary>
+        /// 桌宠设置变化（开关、大小、睡觉时间、置顶）。设置页保存后触发，
+        /// <see cref="Pet.PetHost"/> 据此立即生效，不用重启应用。
+        /// </summary>
+        public event EventHandler PetSettingsChanged;
+
+        /// <summary>设置页改完桌宠设置后调用；没有订阅者时什么都不做。</summary>
+        public void NotifyPetSettingsChanged()
+        {
+            EventHandler handler = PetSettingsChanged;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(this, EventArgs.Empty);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("pet.settings", "桌宠设置应用失败：" + exception.Message);
+            }
+        }
 
         /// <summary>
         /// 读取供应商 /models 列表。每次都用当前 <see cref="Http"/>，代理切换后不会拿到旧连接。
@@ -586,6 +612,10 @@ namespace MiaoWu.App.Services
                 MaxParallelToolCalls = Settings.Agent.MaxParallelReadTools,
                 ApprovalPolicy = Settings.Agent.ApprovalPolicy,
                 ApprovalPolicyProvider = () => Settings.Agent.ApprovalPolicy,
+                // 权限档位是会话级状态：新会话默认“仅工作区”，之后由输入框切换。
+                PermissionMode = PermissionMode.WorkspaceWrite,
+                // 命令沙箱按工作区复用：受限令牌 + 工作区 ACL，初始化失败会自动退回逐次审批。
+                CommandSandboxFactory = CommandSandboxFactory.ForWorkspace,
                 Goals = GetGoalState(workspace, sessionId),
                 GoalContinuation = Settings.Agent.GoalAutoContinue,
                 GoalContinuationProvider = () => Settings.Agent.GoalAutoContinue,

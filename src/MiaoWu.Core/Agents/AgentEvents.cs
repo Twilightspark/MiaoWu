@@ -115,6 +115,21 @@ namespace MiaoWu.Core.Agents
         public bool Active { get; set; }
     }
 
+    /// <summary>会话权限档位切换（UI 用它同步输入框的权限选择器）。</summary>
+    public sealed class PermissionModeChangedEvent : AgentEvent
+    {
+        public PermissionMode Mode { get; set; }
+    }
+
+    /// <summary>会话暂停 / 恢复（UI 用它切换输入框的「继续」按钮与组头状态）。</summary>
+    public sealed class SessionPausedChangedEvent : AgentEvent
+    {
+        public bool Paused { get; set; }
+
+        /// <summary><c>user</c>（按钮暂停）或 <c>interrupted</c>（进程中断后补记）。</summary>
+        public string Reason { get; set; }
+    }
+
     /// <summary>对话压缩完成。UI 用它插一条“已压缩 N 条消息”的分隔行。</summary>
     public sealed class SessionCompactedEvent : AgentEvent
     {

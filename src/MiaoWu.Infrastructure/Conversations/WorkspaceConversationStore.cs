@@ -473,8 +473,7 @@ namespace MiaoWu.Infrastructure.Conversations
             SessionStats stats,
             SessionTokenUsage usage,
             CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
+        {            cancellationToken.ThrowIfCancellationRequested();
             RequireSessionId(sessionId);
             string path = RequireSessionFile(sessionId);
             DateTimeOffset now = _clock.UtcNow;
@@ -504,6 +503,44 @@ namespace MiaoWu.Infrastructure.Conversations
                 body["usage"] = usageNode;
 
                 AppendEvent(sessionId, path, now, "session.meter", body);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 暂停 / 恢复会话：追加 <c>session.paused</c> 并同步索引。
+        /// 暂停的会话打开后输入框显示「继续」；恢复或发送新消息时写回 false。
+        /// </summary>
+        public Task SetPausedAsync(
+            string sessionId,
+            bool paused,
+            string reason,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(sessionId);
+            string path = RequireSessionFile(sessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
+            lock (GetSessionGate(sessionId))
+            {
+                JsonValue body = JsonValue.NewObject();
+                body["paused"] = JsonValue.From(paused);
+                if (!string.IsNullOrWhiteSpace(reason))
+                {
+                    body["reason"] = JsonValue.From(reason);
+                }
+
+                AppendEvent(sessionId, path, now, "session.paused", body);
+
+                lock (_indexGate)
+                {
+                    ConversationIndex index = GetIndexUnsafe();
+                    ConversationIndexEntry entry = RequireEntry(index, sessionId, now);
+                    entry.IsPaused = paused;
+                    MarkIndexDirty(index, persist: true);
+                }
             }
 
             return Task.CompletedTask;
@@ -869,6 +906,11 @@ namespace MiaoWu.Infrastructure.Conversations
                             transcript.IsArchived = ConversationJson.GetBoolean(evt, "archived");
                             break;
 
+                        case "session.paused":
+                            transcript.IsPaused = ConversationJson.GetBoolean(evt, "paused");
+                            transcript.PauseReason = ConversationJson.GetString(evt, "reason");
+                            break;
+
                         case "session.model":
                             ApplyModel(transcript, evt);
                             break;
@@ -902,6 +944,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 }
             }
 
+            bool sawUnfinishedAssistant = false;
             foreach (AgentMessage message in ordered)
             {
                 if (message.Role == AgentMessageRole.Assistant
@@ -910,8 +953,47 @@ namespace MiaoWu.Infrastructure.Conversations
                 {
                     message.Status = AgentMessageStatus.Interrupted;
                     message.StopReason = StopReason.Aborted;
+                    sawUnfinishedAssistant = true;
                 }
             }
+
+            // 进程崩溃 / 被错误退出打断的轮次留作加载期信号（HasUnfinishedTurn）：
+            // 由运行时在真正创建会话时转成“已暂停”并落盘，避免导出等只读重放误标。
+            AgentMessage last = ordered.Count == 0 ? null : ordered[ordered.Count - 1];
+            bool danglingTurn = false;
+            if (last != null)
+            {
+                if (last.Role == AgentMessageRole.User)
+                {
+                    danglingTurn = true;
+                }
+                else if (last.Role == AgentMessageRole.Assistant)
+                {
+                    // 工具调用已经落盘、工具结果还没写：崩溃发生在执行工具的过程中。
+                    danglingTurn = last.StopReason == StopReason.ToolUse
+                        && last.Status == AgentMessageStatus.Completed;
+                }
+                else if (last.Role == AgentMessageRole.ToolResult)
+                {
+                    // 用户停止 / 失败时，取消路径也会补齐工具结果；那种情况前一条助手
+                    // 已经是 Interrupted / Failed，不能再判成“崩溃未完成”。
+                    AgentMessage previousAssistant = null;
+                    for (int i = ordered.Count - 2; i >= 0; i--)
+                    {
+                        if (ordered[i].Role == AgentMessageRole.Assistant)
+                        {
+                            previousAssistant = ordered[i];
+                            break;
+                        }
+                    }
+
+                    danglingTurn = previousAssistant == null
+                        || (previousAssistant.Status != AgentMessageStatus.Interrupted
+                            && previousAssistant.Status != AgentMessageStatus.Failed);
+                }
+            }
+
+            transcript.HasUnfinishedTurn = sawUnfinishedAssistant || danglingTurn;
 
             if (!sawSessionCreated && ordered.Count > 0)
             {
@@ -1318,6 +1400,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 bool changed = entry.MessageCount != fresh.MessageCount
                     || entry.IsPinned != fresh.IsPinned
                     || entry.IsArchived != fresh.IsArchived
+                    || entry.IsPaused != fresh.IsPaused
                     || !string.Equals(entry.Title, fresh.Title, StringComparison.Ordinal)
                     || !string.Equals(entry.Preview, fresh.Preview, StringComparison.Ordinal)
                     || !string.Equals(entry.LastModel, fresh.LastModel, StringComparison.Ordinal)
@@ -1336,6 +1419,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 entry.CreatedAt = fresh.CreatedAt;
                 entry.IsPinned = fresh.IsPinned;
                 entry.IsArchived = fresh.IsArchived;
+                entry.IsPaused = fresh.IsPaused;
                 MarkIndexDirty(index, persist: true);
             }
         }
@@ -1446,6 +1530,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 UpdatedAt = transcript.UpdatedAt,
                 IsPinned = transcript.IsPinned,
                 IsArchived = transcript.IsArchived,
+                IsPaused = transcript.IsPaused,
                 MessageCount = transcript.MessageCount,
                 LastModel = BuildModelRef(transcript.ProviderId, transcript.ModelId),
                 Preview = string.Empty

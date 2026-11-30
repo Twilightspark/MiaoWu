@@ -81,13 +81,13 @@ namespace MiaoWu.Infrastructure.Tools
                 case ToolNames.Pwsh:
                     return Build(
                         tool,
-                        "在工作区目录执行 PowerShell 命令并返回 stdout/stderr；始终需要用户审批。",
+                        "在工作区目录执行 PowerShell 命令并返回 stdout/stderr；默认需要用户审批。",
                         "{\"type\":\"object\",\"properties\":{\"description\":{\"type\":\"string\",\"description\":\"一句话说明这条命令做什么\"},\"command\":{\"type\":\"string\",\"description\":\"要执行的 PowerShell 命令\"},\"timeoutMs\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600000,\"description\":\"超时毫秒数，默认 120000\"},\"workdir\":{\"type\":\"string\",\"description\":\"相对工作区根或会话工作目录\"},\"run_in_background\":{\"type\":\"boolean\",\"description\":\"后台执行，立即返回 job id\"}},\"required\":[\"command\"]}",
                         "执行命令",
                         new[]
                         {
                             "pwsh：优先只读命令（Get-ChildItem、git status 等）；不要在命令里拼接用户输入。",
-                            "pwsh：写操作、删除、网络访问会被标记为高风险，必须等待审批。",
+                            "pwsh：写操作、删除、网络访问会被标记为高风险，默认等待审批；只有“完全权限”档会跳过。",
                             "pwsh：非零退出码会以 [exit code: N] 结尾；删除或移动前先确认解析后的绝对路径。"
                         });
 

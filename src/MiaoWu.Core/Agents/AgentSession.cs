@@ -66,6 +66,20 @@ namespace MiaoWu.Core.Agents
         private ISessionWorkingDirectory _workingDirectoryHost;
         private ISessionPlanMode _planModeHost;
         private bool _planMode;
+        private PermissionMode _permissionMode = PermissionMode.WorkspaceWrite;
+
+        /// <summary>
+        /// 会话暂停：取消当前轮次并保留历史。暂停标记会落盘，重启后仍然给出「继续」；
+        /// 任何新的用户输入都会自动恢复。
+        /// </summary>
+        private bool _isPaused;
+        private string _pauseReason;
+
+        /// <summary>
+        /// 发送 / 重试已经把内存里的暂停清掉，但“恢复”事件要等 run 真正开始时
+        /// 先于用户消息落盘，避免崩溃后重放看到“已暂停 + 已完成回答”的矛盾状态。
+        /// </summary>
+        private bool _pauseClearedPending;
         private bool _disposed;
         private bool _firstMessage = true;
         private bool _titlePinned;
@@ -118,6 +132,12 @@ namespace MiaoWu.Core.Agents
                 _options.MaxGoalContinuationRounds = 8;
             }
 
+            // 损坏的枚举值不能放大权限：只接受两个已知档位，其余回到“仅工作区”。
+            _permissionMode = _options.PermissionMode == PermissionMode.ReadOnly
+                || _options.PermissionMode == PermissionMode.FullAccess
+                ? _options.PermissionMode
+                : PermissionMode.WorkspaceWrite;
+
             _lastActivity = Now;
 
             if (transcript != null)
@@ -160,6 +180,11 @@ namespace MiaoWu.Core.Agents
                 {
                     _usage = transcript.Usage.Clone();
                 }
+
+                // 暂停标记跨进程保留；崩溃造成的半截轮次在存储层会被补成 interrupted，
+                // 这里一并还原成“已暂停”，重启后输入框仍然给出「继续」。
+                _isPaused = transcript.IsPaused;
+                _pauseReason = transcript.PauseReason;
             }
 
             // 旧会话没有 session.meter：从内存里的消息折叠出可复现的部分。
@@ -229,6 +254,17 @@ namespace MiaoWu.Core.Agents
             }
         }
 
+        public bool IsPaused
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _isPaused;
+                }
+            }
+        }
+
         /// <summary>热池淘汰只看它：空闲、无运行任务、无订阅者。</summary>
         public int SubscriberCount
         {
@@ -268,6 +304,8 @@ namespace MiaoWu.Core.Agents
                     SessionId = _options.SessionId,
                     WorkspaceId = _options.WorkspaceId,
                     State = _state,
+                    IsPaused = _isPaused,
+                    PauseReason = _pauseReason,
                     Revision = Interlocked.Read(ref _sequence),
                     Messages = messages,
                     ActiveRunId = _activeRunId,
@@ -283,6 +321,7 @@ namespace MiaoWu.Core.Agents
                     ModelId = _modelId,
                     EstimatedContextTokens = _estimatedContextTokens,
                     PlanMode = _planMode,
+                    PermissionMode = _permissionMode,
                     Compaction = _compaction == null ? null : _compaction.Clone(),
                     Meter = meter
                 };
@@ -330,6 +369,7 @@ namespace MiaoWu.Core.Agents
                 throw new AgentRunException(AgentError.Create(AgentErrorKind.Cancelled, "会话已关闭。"));
             }
 
+            bool clearedPause = false;
             lock (_gate)
             {
                 if (_pendingCount >= MaxPendingInputs)
@@ -341,8 +381,23 @@ namespace MiaoWu.Core.Agents
 
                 _pendingCount++;
 
+                // 任何新的用户输入都让暂停的会话恢复：继续按钮发来的“继续”也走这里。
+                if (_isPaused)
+                {
+                    _isPaused = false;
+                    _pauseReason = null;
+                    _pauseClearedPending = true;
+                    clearedPause = true;
+                }
+
                 // 用户亲自发话，重新给目标自动续跑计数；上一轮用户输入引发的续跑不再压着新问题。
                 _goalContinuationCount = 0;
+            }
+
+            if (clearedPause)
+            {
+                Publish(new SessionPausedChangedEvent { Paused = false, Reason = "resume" });
+                RaiseSummary();
             }
 
             bool steer = mode == AgentSendMode.Steer || mode == AgentSendMode.Inject;
@@ -477,6 +532,99 @@ namespace MiaoWu.Core.Agents
             return Task.CompletedTask;
         }
 
+        /// <summary>
+        /// 暂停会话：先记下暂停标记并落盘，再取消当前轮次；这样即使进程在取消途中崩溃，
+        /// 重启后也能从 <c>session.paused</c> 恢复成“已暂停”。
+        /// </summary>
+        public async Task PauseAsync(bool clearPending, CancellationToken cancellationToken)
+        {
+            bool changed;
+            lock (_gate)
+            {
+                changed = !_isPaused || !string.Equals(_pauseReason, "user", StringComparison.Ordinal);
+                _isPaused = true;
+                _pauseReason = "user";
+            }
+
+            if (changed)
+            {
+                Publish(new SessionPausedChangedEvent { Paused = true, Reason = "user" });
+            }
+
+            try
+            {
+                await Store.SetPausedAsync(
+                    _options.SessionId,
+                    true,
+                    "user",
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.pause", "暂停状态保存失败：" + exception.Message);
+            }
+
+            RaiseSummary();
+            await CancelAsync(clearPending, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>恢复暂停的会话；不发送消息，下一次发送也会自动走到这里。</summary>
+        public async Task ResumeAsync(CancellationToken cancellationToken)
+        {
+            bool changed;
+            lock (_gate)
+            {
+                changed = _isPaused;
+                _isPaused = false;
+                _pauseReason = null;
+            }
+
+            if (!changed)
+            {
+                return;
+            }
+
+            Publish(new SessionPausedChangedEvent { Paused = false, Reason = "resume" });
+            try
+            {
+                await Store.SetPausedAsync(
+                    _options.SessionId,
+                    false,
+                    "resume",
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.pause", "恢复状态保存失败：" + exception.Message);
+            }
+
+            RaiseSummary();
+        }
+
+        /// <summary>发送消息时后台补写暂停标记；失败只记日志，不阻塞这一轮。</summary>
+        private void PersistPaused(bool paused, string reason)
+        {
+            try
+            {
+                Store.SetPausedAsync(_options.SessionId, paused, reason, CancellationToken.None)
+                    .ContinueWith(
+                        task =>
+                        {
+                            if (task.Exception != null)
+                            {
+                                _services.Logger.Warn(
+                                    "session.pause",
+                                    "暂停状态保存失败：" + task.Exception.GetBaseException().Message);
+                            }
+                        },
+                        TaskScheduler.Default);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.pause", "暂停状态保存失败：" + exception.Message);
+            }
+        }
+
         public async Task RetryAsync(string assistantMessageId, CancellationToken cancellationToken)
         {
             if (State != AgentSessionState.Idle)
@@ -484,6 +632,24 @@ namespace MiaoWu.Core.Agents
                 throw new AgentRunException(AgentError.Create(
                     AgentErrorKind.InvalidRequest,
                     "当前仍在生成，先停止再重试。"));
+            }
+
+            bool resumed = false;
+            lock (_gate)
+            {
+                if (_isPaused)
+                {
+                    _isPaused = false;
+                    _pauseReason = null;
+                    _pauseClearedPending = true;
+                    resumed = true;
+                }
+            }
+
+            if (resumed)
+            {
+                Publish(new SessionPausedChangedEvent { Paused = false, Reason = "resume" });
+                RaiseSummary();
             }
 
             AgentMessage userMessage = null;
@@ -956,9 +1122,14 @@ namespace MiaoWu.Core.Agents
                 lock (_gate)
                 {
                     _state = AgentSessionState.Faulted;
+                    _isPaused = true;
+                    _pauseReason = "interrupted";
                 }
 
                 Publish(new StateChangedEvent { State = AgentSessionState.Faulted });
+                Publish(new SessionPausedChangedEvent { Paused = true, Reason = "interrupted" });
+                PersistPaused(true, "interrupted");
+                RaiseSummary();
             }
         }
 
@@ -1010,6 +1181,31 @@ namespace MiaoWu.Core.Agents
 
             try
             {
+                // 继续 / 发送带来的“恢复”先于这一轮的任何消息落盘：
+                // 即使进程随后崩溃，重放也不会把已完成的一轮又判成暂停。
+                bool clearedPause;
+                lock (_gate)
+                {
+                    clearedPause = _pauseClearedPending && !_isPaused;
+                    _pauseClearedPending = false;
+                }
+
+                if (clearedPause)
+                {
+                    try
+                    {
+                        await Store.SetPausedAsync(
+                            _options.SessionId,
+                            false,
+                            "resume",
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        _services.Logger.Warn("session.pause", "恢复状态保存失败：" + exception.Message);
+                    }
+                }
+
                 if (!pending.ReuseUserMessage)
                 {
                     await PersistUserMessageAsync(pending.UserMessage).ConfigureAwait(false);
@@ -1445,6 +1641,7 @@ namespace MiaoWu.Core.Agents
                 new SystemPromptState
                 {
                     PlanMode = PlanMode,
+                    PermissionMode = PermissionMode,
                     ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
                 });
 
@@ -2138,12 +2335,38 @@ namespace MiaoWu.Core.Agents
                 WorkspaceRoot = _options.WorkspaceRoot,
                 Sandbox = sandbox,
                 ApprovalPolicy = ResolveApprovalPolicy(),
+                PermissionMode = PermissionMode,
+                PermissionModeProvider = () => PermissionMode,
+                CommandSandbox = ResolveCommandSandbox(),
                 WorkingDirectory = GetWorkingDirectoryHost(),
                 Plan = GetPlanModeHost(),
                 Goals = _options.Goals,
                 CallId = call == null ? null : call.Id,
                 Now = Now
             };
+        }
+
+        /// <summary>
+        /// 命令沙箱：宿主没有接入工厂时返回 <c>null</c>（命令退回逐次审批）。
+        /// 工厂抛异常不能让会话循环中断，按“没有沙箱”处理。
+        /// </summary>
+        private ICommandSandbox ResolveCommandSandbox()
+        {
+            Func<string, ICommandSandbox> factory = _options.CommandSandboxFactory;
+            if (factory == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return factory(_options.WorkspaceRoot);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.sandbox.factory", "创建命令沙箱失败：" + exception.Message);
+                return null;
+            }
         }
 
         /// <summary>
@@ -2378,6 +2601,33 @@ namespace MiaoWu.Core.Agents
             Publish(new PlanModeChangedEvent { Active = active });
         }
 
+        public PermissionMode PermissionMode
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _permissionMode;
+                }
+            }
+        }
+
+        public void SetPermissionMode(PermissionMode mode)
+        {
+            PermissionMode next = PermissionPolicy.Normalize(mode);
+            lock (_gate)
+            {
+                if (_permissionMode == next)
+                {
+                    return;
+                }
+
+                _permissionMode = next;
+            }
+
+            Publish(new PermissionModeChangedEvent { Mode = next });
+        }
+
         private IReadOnlyList<ToolDefinition> GetToolDefinitions()
         {
             if (!ToolsEnabled || _services.ToolDefinitions == null)
@@ -2389,7 +2639,8 @@ namespace MiaoWu.Core.Agents
             {
                 IReadOnlyList<ToolDefinition> definitions =
                     _services.ToolDefinitions.GetDefinitions() ?? new ToolDefinition[0];
-                return PlanModeToolFilter.Filter(definitions, PlanMode);
+                definitions = PlanModeToolFilter.Filter(definitions, PlanMode);
+                return PermissionPolicy.Filter(definitions, PermissionMode);
             }
             catch (Exception exception)
             {
@@ -2543,6 +2794,7 @@ namespace MiaoWu.Core.Agents
             var promptState = new SystemPromptState
             {
                 PlanMode = PlanMode,
+                PermissionMode = PermissionMode,
                 ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
             };
             string basePrompt = SystemPromptBuilder.Build(
@@ -3181,6 +3433,7 @@ namespace MiaoWu.Core.Agents
                     WorkspaceId = snapshot.WorkspaceId,
                     Title = snapshot.Title,
                     State = snapshot.State,
+                    IsPaused = snapshot.IsPaused,
                     UpdatedAt = Now,
                     LastStopReason = snapshot.Messages.Count == 0
                         ? (StopReason?)null

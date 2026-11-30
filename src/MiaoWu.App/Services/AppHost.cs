@@ -4,6 +4,7 @@ using System.Windows;
 using MiaoWu.App.ViewModels;
 using MiaoWu.App.Views;
 using MiaoWu.Core.Abstractions;
+using MiaoWu.Core.Agents;
 using MiaoWu.Infrastructure.Storage;
 
 namespace MiaoWu.App.Services
@@ -22,6 +23,7 @@ namespace MiaoWu.App.Services
         private readonly SystemNotificationService _systemNotifications;
         private MainWindow _mainWindow;
         private TrayService _tray;
+        private Pet.PetHost _pet;
         private bool _hiddenNoticeShown;
         private bool _disposed;
 
@@ -113,6 +115,14 @@ namespace MiaoWu.App.Services
             // 启动后在后台补齐各供应商最新的 /models 列表；不阻塞窗口，失败只写日志。
             _services.RefreshProviderModelsInBackground();
 
+            // 桌面宠物：默认关闭；config.json 里开着才建窗口。失败只写日志。
+            _pet = new Pet.PetHost(_services);
+            _pet.Apply();
+            if (_tray != null)
+            {
+                _tray.UpdatePetChecked(_services.Settings.Ui.Pet.Enabled);
+            }
+
             // 自动更新默认开启：先等两分钟再检查，之后每四小时一次；设置里关掉即停止。
             MainViewModel.StartAutoUpdate();
         }
@@ -174,6 +184,12 @@ namespace MiaoWu.App.Services
 
             DisposeTray();
 
+            if (_pet != null)
+            {
+                _pet.Dispose();
+                _pet = null;
+            }
+
             try
             {
                 _accessibility.Dispose();
@@ -184,6 +200,7 @@ namespace MiaoWu.App.Services
 
             try
             {
+                PauseRunningSessions();
                 await _services.Runtime.ShutdownAsync(TimeSpan.FromSeconds(3));
             }
             catch (Exception)
@@ -191,6 +208,40 @@ namespace MiaoWu.App.Services
             }
 
             _services.Dispose();
+        }
+
+        /// <summary>
+        /// 退出前把仍在跑（含正在取消）的会话落成“暂停”：正常退出也不会让重启后的
+        /// 输入框停在普通发送态，而是给出「继续」。崩溃路径由存储重放兜底。
+        /// </summary>
+        private void PauseRunningSessions()
+        {
+            try
+            {
+                foreach (AgentSessionSnapshot snapshot in _services.Runtime.GetActiveSnapshots())
+                {
+                    if (snapshot == null
+                        || (snapshot.State != AgentSessionState.Running
+                            && snapshot.State != AgentSessionState.Cancelling))
+                    {
+                        continue;
+                    }
+
+                    IAgentSession session = _services.Runtime.Find(snapshot.SessionId);
+                    if (session == null)
+                    {
+                        continue;
+                    }
+
+                    session.PauseAsync(true, System.Threading.CancellationToken.None)
+                        .GetAwaiter()
+                        .GetResult();
+                }
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("app.shutdown", "退出前暂停运行中会话失败：" + exception.Message);
+            }
         }
 
         public void ShutdownSync()
@@ -292,6 +343,39 @@ namespace MiaoWu.App.Services
                     Application.Current.Dispatcher.BeginInvoke(new Action(() => Application.Current.Shutdown()));
                 });
             };
+            _tray.PetToggleRequested += OnPetToggleRequested;
+            _tray.UpdatePetChecked(_services.Settings.Ui.Pet.Enabled);
+        }
+
+        /// <summary>托盘切桌宠开/关：写回 config.json 后立即生效，不需要打开设置页。</summary>
+        private void OnPetToggleRequested(object sender, EventArgs e)
+        {
+            Core.Settings.PetSettings pet = _services.Settings.Ui.Pet;
+            pet.Enabled = !pet.Enabled;
+            try
+            {
+                _services.SaveSettings();
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("pet.toggle", "桌宠开关保存失败：" + exception.Message);
+            }
+
+            if (_tray != null)
+            {
+                _tray.UpdatePetChecked(pet.Enabled);
+            }
+
+            _services.NotifyPetSettingsChanged();
+            _services.Logger.Info("pet.toggle", pet.Enabled ? "桌宠已开启。" : "桌宠已关闭。");
+
+            // 素材缺失时开关会「打开但不出现」，这里补一次说明，避免以为功能坏了。
+            if (pet.Enabled && _pet != null && !_pet.HasAssets && _tray != null)
+            {
+                _tray.ShowBalloon(
+                    "桌宠没有素材",
+                    "exe 旁边缺少 pet 目录。请先运行 tools/pet/pet_pipeline.py build 生成素材。");
+            }
         }
 
         private void DisposeTray()

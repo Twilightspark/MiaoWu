@@ -195,6 +195,31 @@ namespace MiaoWu.Tests.Conversations
             AgentMessage assistant = Assert.Single(transcript.Messages);
             Assert.Equal(AgentMessageStatus.Interrupted, assistant.Status);
             Assert.Equal(StopReason.Aborted, assistant.StopReason);
+            Assert.True(transcript.HasUnfinishedTurn);
+            // 存储层只给加载期信号：真正打开会话时由运行时落成暂停。
+            Assert.False(transcript.IsPaused);
+        }
+
+        [Fact]
+        public void PausedMarkerRoundTripsAndIsRebuiltFromJsonl()
+        {
+            WorkspaceConversationStore store = NewStore();
+            store.CreateAsync(Descriptor("s_01", "t"), None).GetAwaiter().GetResult();
+
+            store.SetPausedAsync("s_01", true, "user", None).GetAwaiter().GetResult();
+
+            ConversationTranscript paused = LoadTranscript(store, "s_01");
+            Assert.True(paused.IsPaused);
+            Assert.Equal("user", paused.PauseReason);
+
+            // 索引是派生数据：删掉后从 JSONL 重建仍然保留暂停标记。
+            File.Delete(store.IndexFilePath);
+            Assert.True(Load(NewStore()).Sessions[0].IsPaused);
+
+            store.SetPausedAsync("s_01", false, "resume", None).GetAwaiter().GetResult();
+            ConversationTranscript resumed = LoadTranscript(store, "s_01");
+            Assert.False(resumed.IsPaused);
+            Assert.False(Load(NewStore()).Sessions[0].IsPaused);
         }
 
         [Fact]

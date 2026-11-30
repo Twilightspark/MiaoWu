@@ -1079,6 +1079,102 @@
                                 </StackPanel>
                             </StackPanel>
 
+                            <!-- 宠物 -->
+                            <StackPanel Visibility="{Binding IsPetPage, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="宠物" Style="{StaticResource Text.Section}" Margin="0,14,0,10" />
+
+                                <!-- 基本（显示 / 大小 / 置顶）与行为（自动睡觉）两组，
+                                     与通用页相同的分组标题 + 灰底圆角卡片 + 行内下拉。
+                                     四项都即时落盘，没有独立的“保存”按钮。 -->
+                                <TextBlock Text="基本" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="14,0"
+                                        Background="{DynamicResource Brush.Sel}"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="显示宠物" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding PetToggleOptions}"
+                                                          SelectedItem="{Binding SelectedPet, Mode=TwoWay}"
+                                                          AutomationProperties.Name="显示宠物" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="宠物大小" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding PetScaleOptions}"
+                                                          SelectedItem="{Binding SelectedPetScale, Mode=TwoWay}"
+                                                          AutomationProperties.Name="宠物大小" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,9">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="宠物置顶" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding PetTopmostOptions}"
+                                                          SelectedItem="{Binding SelectedPetTopmost, Mode=TwoWay}"
+                                                          AutomationProperties.Name="宠物置顶" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="行为" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="14,0"
+                                        Background="{DynamicResource Brush.Sel}"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,9">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="自动睡觉" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding PetSleepOptions}"
+                                                          SelectedItem="{Binding SelectedPetSleep, Mode=TwoWay}"
+                                                          AutomationProperties.Name="自动睡觉" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
                             <!-- 关于 -->
                             <Grid MinHeight="440" Visibility="{Binding IsAboutPage, Converter={StaticResource BoolToVisibility}}">
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">

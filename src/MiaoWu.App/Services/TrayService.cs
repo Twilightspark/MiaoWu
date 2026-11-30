@@ -14,6 +14,7 @@ namespace MiaoWu.App.Services
         private readonly NotifyIcon _icon;
         private readonly ToolStripMenuItem _showItem;
         private readonly ToolStripMenuItem _newSessionItem;
+        private readonly ToolStripMenuItem _petItem;
         private bool _disposed;
 
         public TrayService(string tooltip)
@@ -37,6 +38,20 @@ namespace MiaoWu.App.Services
             _newSessionItem = new ToolStripMenuItem("新建会话");
             _newSessionItem.Click += (sender, args) => Raise(NewSessionRequested);
             menu.Items.Add(_newSessionItem);
+
+            // 桌宠只用勾选态显示开/关，不自己翻转：状态以 config.json 为准。
+            _petItem = new ToolStripMenuItem("桌面宠物");
+            _petItem.Click += (sender, args) =>
+            {
+                ToolStripMenuItem item = sender as ToolStripMenuItem;
+                if (item != null)
+                {
+                    item.Checked = !item.Checked;
+                }
+
+                Raise(PetToggleRequested);
+            };
+            menu.Items.Add(_petItem);
 
             menu.Items.Add(new ToolStripSeparator());
 
@@ -66,6 +81,8 @@ namespace MiaoWu.App.Services
 
         public event EventHandler CheckUpdateRequested;
 
+        public event EventHandler PetToggleRequested;
+
         public event EventHandler ExitRequested;
 
         /// <summary>当前进程是否具备注册托盘图标的权限；false 时为低完整性/受限环境。</summary>
@@ -79,6 +96,23 @@ namespace MiaoWu.App.Services
                 {
                     _icon.ShowBalloonTip(2500, title, text, ToolTipIcon.Info);
                 }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>同步托盘里「桌面宠物」的勾选态。</summary>
+        public void UpdatePetChecked(bool enabled)
+        {
+            if (_disposed || _petItem == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _petItem.Checked = enabled;
             }
             catch (Exception)
             {

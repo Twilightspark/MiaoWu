@@ -16,6 +16,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 桌宠素材由 tools/pet/pet_pipeline.py 生成，装到 exe 旁边的 pet\ 目录；
+         安装包用 recursesubdirs 整体带走，不再单独列文件。 -->
+    <Content Include="..\..\assets\pet\build\**\*"
+             Link="pet\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 只用系统文件夹选择器（FolderBrowserDialog）；不引入第三方 UI 依赖。 -->
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />

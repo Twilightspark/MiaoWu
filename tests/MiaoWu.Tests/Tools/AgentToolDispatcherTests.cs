@@ -253,6 +253,129 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal("missing_tool_name", execution.Result.ErrorCode);
         }
 
+        [Fact]
+        public void ReadOnlyPermissionBlocksWriteWithoutAsking()
+        {
+            var tool = new FakeTool("write", ToolRisk.High, true);
+            _registry.Register(tool);
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+
+            ToolContext context = Context("s1");
+            context.PermissionMode = PermissionMode.ReadOnly;
+
+            ToolExecution execution = Execute(dispatcher, "write", context: context);
+
+            Assert.Equal(ToolExecutionDecision.Blocked, execution.Decision);
+            Assert.Equal(ToolResultStatus.Blocked, execution.Result.Status);
+            Assert.Equal("permission_read_only", execution.Result.ErrorCode);
+            Assert.Equal(0, _approvals.GetPendingCount());
+            Assert.Equal(0, tool.ExecuteCount);
+            Assert.Equal("blocked", _audit.Entries[0].Decision);
+        }
+
+        [Fact]
+        public void ReadOnlyPermissionStillAllowsReadTool()
+        {
+            var tool = new FakeTool("read", ToolRisk.Low, false);
+            _registry.Register(tool);
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+
+            ToolContext context = Context("s1");
+            context.PermissionMode = PermissionMode.ReadOnly;
+
+            ToolExecution execution = Execute(dispatcher, "read", context: context);
+
+            Assert.Equal(ToolExecutionDecision.Auto, execution.Decision);
+            Assert.True(execution.Result.IsSuccess);
+            Assert.Equal(1, tool.ExecuteCount);
+            Assert.Equal(0, _approvals.GetPendingCount());
+        }
+
+        [Fact]
+        public void FullAccessAutoApprovesWriteAndKeepsPreviewState()
+        {
+            var tool = new FakeTool("write", ToolRisk.High, true)
+            {
+                Preview = new ToolApprovalPreview
+                {
+                    Title = "写入文件",
+                    Target = "a.txt",
+                    StateToken = "state-token"
+                }
+            };
+            _registry.Register(tool);
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+
+            ToolContext context = Context("s1");
+            context.PermissionMode = PermissionMode.FullAccess;
+
+            ToolExecution execution = Execute(dispatcher, "write", context: context);
+
+            Assert.Equal(ToolExecutionDecision.Auto, execution.Decision);
+            Assert.True(execution.Result.IsSuccess);
+            Assert.Equal(1, tool.ExecuteCount);
+            Assert.Equal(0, _approvals.GetPendingCount());
+            Assert.Contains("完全权限", execution.RiskReason);
+            Assert.NotNull(tool.LastContext);
+            Assert.NotNull(tool.LastContext.ApprovalPreview);
+            Assert.Equal("state-token", tool.LastContext.ApprovalPreview.StateToken);
+        }
+
+        [Fact]
+        public void FullAccessStillBlocksDangerousRisk()
+        {
+            var tool = new BlockingTool("pwsh");
+            _registry.Register(tool);
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+
+            ToolContext context = Context("s1");
+            context.PermissionMode = PermissionMode.FullAccess;
+
+            ToolExecution execution = Execute(
+                dispatcher,
+                "pwsh",
+                "call-1",
+                "{\"command\":\"format C:\"}",
+                context);
+
+            Assert.Equal(ToolExecutionDecision.Blocked, execution.Decision);
+            Assert.Equal("risk_blocked", execution.Result.ErrorCode);
+            Assert.Equal(0, tool.ExecuteCount);
+            Assert.Equal(0, _approvals.GetPendingCount());
+        }
+
+        [Fact]
+        public void SwitchingToReadOnlyWhileApprovalPendingCancelsExecution()
+        {
+            var tool = new FakeTool("write", ToolRisk.High, true)
+            {
+                Preview = new ToolApprovalPreview { Title = "写入文件", StateToken = "state" }
+            };
+            _registry.Register(tool);
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+
+            PermissionMode mode = PermissionMode.WorkspaceWrite;
+            ToolContext context = Context("s1");
+            context.PermissionMode = mode;
+            context.PermissionModeProvider = () => mode;
+
+            Task<ToolExecution> task = dispatcher.ExecuteAsync(
+                Call("write", "{}"),
+                context,
+                CancellationToken.None);
+
+            Assert.Equal(1, _approvals.GetPendingCount());
+
+            // 用户先切到“不可编辑”，再在旧审批弹窗里点允许：写操作不能落地。
+            mode = PermissionMode.ReadOnly;
+            Assert.True(_approvals.TryResolve("call-1", ToolApprovalOutcome.ApproveOnce, null));
+
+            ToolExecution execution = task.GetAwaiter().GetResult();
+            Assert.Equal(ToolExecutionDecision.Blocked, execution.Decision);
+            Assert.Equal("permission_read_only", execution.Result.ErrorCode);
+            Assert.Equal(0, tool.ExecuteCount);
+        }
+
         private AgentToolDispatcher CreateDispatcher()
         {
             return new AgentToolDispatcher(_registry, _approvals, _audit, _clock);
@@ -320,6 +443,8 @@ namespace MiaoWu.Tests.Tools
 
             public int ExecuteCount { get; private set; }
 
+            public ToolContext LastContext { get; private set; }
+
             public ToolApprovalPreview Describe(ToolCall call, ToolContext context)
             {
                 return Preview;
@@ -331,6 +456,7 @@ namespace MiaoWu.Tests.Tools
                 CancellationToken cancellationToken)
             {
                 ExecuteCount++;
+                LastContext = context;
                 if (Throw)
                 {
                     throw new InvalidOperationException("boom");

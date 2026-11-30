@@ -1,0 +1,614 @@
+"""Build desktop-pet sprite sheets from green-screen action clips.
+
+The desktop pet plays pre-rendered clips, so every clip has to arrive as a
+sprite sheet with a transparent background and a stable foot anchor.  The
+source material is text-to-video output (Doubao / Jimeng): 1280x720, 24 fps,
+a grey-green gradient backdrop, a bright ellipse "light patch" under the
+subject, and a moving watermark.  None of that survives a naive key.
+
+Pipeline per source file:
+
+1. extract every native frame with ffmpeg (cached under ``.artifacts/pet``);
+2. key the backdrop by **greenness** ``g = (G - max(R, B)) / 255`` - the
+   backdrop is not ``#00FF00`` but its greenness is near constant across the
+   gradient, while the character's is negative, so one soft threshold keys the
+   whole gradient and the light patch with it;
+3. despill the residual green fringe and square the alpha ramp to thin the
+   bright halo the light patch leaves around the paws;
+4. keep only the connected blob that contains the frame centre - this drops
+   the watermark and any stray speck of backdrop that keyed as solid;
+5. align the whole source to a shared anchor (median foot position for a
+   standing clip, frame 0's feet for a clip that starts standing) so two clips
+   cut from different videos do not jump when the pet switches between them;
+6. downscale premultiplied (straight-alpha resampling produces fringes), pack
+   the frames horizontally, and write ``pet.json`` next to the sheets.
+
+Usage:
+    python tools/pet/pet_pipeline.py probe          # geometry report only
+    python tools/pet/pet_pipeline.py build          # write assets/pet/build
+    python tools/pet/pet_pipeline.py build --preview  # + checkerboard previews
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PET_ROOT = REPO_ROOT / "assets" / "pet"
+BUILD_ROOT = PET_ROOT / "build"
+CACHE_ROOT = REPO_ROOT / ".artifacts" / "pet"
+
+# 水印、静帧与色键参数都在 sources.json 里；这里只放不随素材变化的常量。
+ALPHA_THRESHOLD = 0.5      # 判定"实体像素"的 alpha 门槛（连通域种子用）
+BBOX_THRESHOLD = 0.35      # 量 bbox 的门槛，比实体低一点以保住软边
+FOOT_BAND = 8              # 脚底带高度（源像素），用来算锚点横坐标
+DILATE = 4                 # 连通域外扩，保住被洪水填充切掉的软边
+
+# 逐帧占用格：桌面宠物的命中测试用它，格子里实体像素超过 15% 才算"挡住点击"。
+GRID_COLUMNS = 20
+GRID_ROWS = 15
+MASK_COVERAGE = 0.15
+
+
+# --------------------------------------------------------------------------
+# shell helpers
+# --------------------------------------------------------------------------
+
+
+def run(cmd: list[str]) -> None:
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(" ".join(cmd) + "\n")
+        sys.stderr.write(result.stderr or "")
+        raise SystemExit("ffmpeg failed: " + str(result.returncode))
+
+
+def probe_video(path: Path) -> dict:
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width,height,r_frame_rate,nb_frames,duration",
+            "-of", "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit("ffprobe failed: " + (result.stderr or ""))
+    stream = json.loads(result.stdout)["streams"][0]
+    num, _, den = (stream.get("r_frame_rate") or "24/1").partition("/")
+    fps = float(num) / float(den or 1)
+    return {
+        "width": int(stream["width"]),
+        "height": int(stream["height"]),
+        "fps": fps,
+        "frames": int(stream.get("nb_frames") or 0),
+        "duration": float(stream.get("duration") or 0.0),
+    }
+
+
+def extract_frames(source: Path, info: dict) -> list[Path]:
+    """Extract every native frame once, cached by file name + mtime + size."""
+    cache = CACHE_ROOT / source.stem / "native"
+    stamp = cache / "stamp.txt"
+    key = "%s|%d|%d|%s" % (source.name, source.stat().st_size,
+                           int(source.stat().st_mtime), info["frames"])
+    if cache.is_dir() and stamp.is_file() and stamp.read_text(encoding="utf-8") == key:
+        frames = sorted(cache.glob("f_*.png"))
+        if len(frames) == info["frames"]:
+            return frames
+
+    if cache.is_dir():
+        shutil.rmtree(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    run([
+        "ffmpeg", "-v", "error", "-y", "-i", str(source),
+        "-vsync", "0", str(cache / "f_%04d.png"),
+    ])
+    frames = sorted(cache.glob("f_*.png"))
+    stamp.write_text(key, encoding="utf-8")
+    return frames
+
+
+# --------------------------------------------------------------------------
+# keying
+# --------------------------------------------------------------------------
+
+
+def backdrop_greenness(rgb: np.ndarray) -> float:
+    """Median greenness of the frame border - the backdrop's own level."""
+    r = rgb[:, :, 0].astype(np.float32)
+    g = rgb[:, :, 1].astype(np.float32)
+    b = rgb[:, :, 2].astype(np.float32)
+    green = (g - np.maximum(r, b)) / 255.0
+    band = 24
+    border = np.concatenate([
+        green[:band, :].ravel(),
+        green[-band:, :].ravel(),
+        green[:, :band].ravel(),
+        green[:, -band:].ravel(),
+    ])
+    return float(np.median(border))
+
+
+def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
+    t = np.clip((x - edge0) / max(edge1 - edge0, 1e-6), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def centre_blob_mask(mask: np.ndarray) -> np.ndarray:
+    """Largest-resolution flood fill from the frame centre, run-length based.
+
+    Pillow's ``ImageDraw.floodfill`` is unreliable on ``L`` images in Pillow 12,
+    and a per-pixel BFS over 921k pixels is far too slow in Python.  Labelling
+    runs of solid pixels and unioning vertically overlapping runs is both exact
+    and fast.
+    """
+    height, width = mask.shape
+    parent: list[int] = []
+    runs: list[tuple[int, int, int]] = []          # (y, start, end)
+    previous: list[tuple[int, int, int]] = []      # (start, end, runId)
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for y in range(height):
+        index = np.flatnonzero(mask[y])
+        current: list[tuple[int, int, int]] = []
+        if index.size:
+            cuts = np.flatnonzero(np.diff(index) > 1)
+            starts = np.concatenate(([index[0]], index[cuts + 1])).tolist()
+            ends = np.concatenate((index[cuts], [index[-1]])).tolist()
+            base = len(parent)
+            for offset in range(len(starts)):
+                parent.append(base + offset)
+                runs.append((y, starts[offset], ends[offset]))
+                current.append((starts[offset], ends[offset], base + offset))
+
+        i = j = 0
+        while i < len(previous) and j < len(current):
+            p_start, p_end, p_id = previous[i]
+            c_start, c_end, c_id = current[j]
+            if p_start <= c_end and c_start <= p_end:
+                union(c_id, p_id)
+            if p_end < c_end:
+                i += 1
+            else:
+                j += 1
+        previous = current
+
+    if not runs:
+        return np.zeros_like(mask)
+
+    # 种子：离画面中心最近的实体像素所在的那一段。
+    cy, cx = height // 2, width // 2
+    best = None
+    for run_id, (y, start, end) in enumerate(runs):
+        if start <= cx <= end:
+            distance = abs(y - cy)
+        else:
+            distance = abs(y - cy) + min(abs(start - cx), abs(end - cx))
+        if best is None or distance < best[0]:
+            best = (distance, run_id)
+        if distance == 0:
+            break
+
+    root = find(best[1])
+    out = np.zeros_like(mask)
+    for run_id, (y, start, end) in enumerate(runs):
+        if find(run_id) == root:
+            out[y, start:end + 1] = True
+    return out
+
+
+def keep_centre_blob(alpha: np.ndarray) -> np.ndarray:
+    """Flood fill from the frame centre so the watermark and stray specks drop."""
+    kept = centre_blob_mask(alpha > ALPHA_THRESHOLD)
+    # 外扩几像素，把洪水填充之前被门槛切掉的软边补回来。
+    grown = np.asarray(
+        Image.fromarray((kept * 255).astype(np.uint8), "L")
+        .filter(ImageFilter.MaxFilter(DILATE * 2 + 1))
+    ) > 128
+    return alpha * grown.astype(np.float32)
+
+
+def bleed_edge(rgb: np.ndarray, alpha: np.ndarray, passes: int = 6) -> np.ndarray:
+    """Replace fringe colour with the nearest solid colour inside the subject.
+
+    A keyed edge pixel is a blend of fur and backdrop, so it always looks like a
+    pale rim over a dark desktop.  Painting the fringe with the interior colour
+    and keeping only its alpha removes the rim without eating the silhouette.
+    """
+    known = alpha > 0.85
+    if not known.any():
+        return rgb
+
+    work = rgb.copy()
+    filled = known.copy()
+    height, width = known.shape
+    for _ in range(passes):
+        if filled.all():
+            break
+        pending = ~filled
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                ys = slice(max(dy, 0), height + min(dy, 0))
+                yd = slice(max(-dy, 0), height + min(-dy, 0))
+                xs = slice(max(dx, 0), width + min(dx, 0))
+                xd = slice(max(-dx, 0), width + min(-dx, 0))
+                take = known[ys, xs] & pending[yd, xd]
+                if not take.any():
+                    continue
+                view_rgb = work[yd, xd]
+                view_fill = filled[yd, xd]
+                view_rgb[take] = rgb[ys, xs][take]
+                view_fill |= take
+        # 上一轮新填的像素作为下一轮的种子。
+        known = filled.copy()
+
+    fringe = (alpha > 0.02) & (alpha <= 0.85)
+    out = rgb.copy()
+    out[fringe] = work[fringe]
+    return out
+
+
+def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Return (straight RGBA uint8, alpha float32) for one source frame."""
+    rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    green = (g - np.maximum(r, b)) / 255.0
+
+    level = backdrop_greenness(rgb)
+    lo = level * settings.get("low", 0.40)
+    hi = level * settings.get("high", 0.90)
+    alpha = 1.0 - smoothstep(lo, hi, green)
+    alpha = np.clip(alpha, 0.0, 1.0)
+
+    # 去溢色：把 G 超过 max(R,B) 的那部分按比例收回来。奶油白毛色本身
+    # G < R，蓝色蝴蝶结是 B > G，都不会被这一步改动。
+    despill = settings.get("despill", 0.88)
+    excess = np.maximum(g - np.maximum(r, b), 0.0)
+    g = g - excess * despill
+
+    # 二次方压一下半透明带：光斑在爪边留下的亮边 alpha 落在 0.5~0.9，
+    # 这一下把它们推到 0 附近，代价是软边略薄（用连通域外扩补回来）。
+    alpha = np.power(alpha, settings.get("gamma", 2.0))
+
+    # 把边缘像素的颜色换成内侧颜色，去掉"淡绿/发白"的一圈光晕。
+    rgb = bleed_edge(np.dstack([r, g, b]), alpha, int(settings.get("bleed", 8)))
+
+    alpha = keep_centre_blob(alpha)
+
+    out = np.dstack([rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2],
+                     alpha * 255.0]).clip(0, 255).astype(np.uint8)
+    return out, alpha
+
+
+# --------------------------------------------------------------------------
+# geometry
+# --------------------------------------------------------------------------
+
+
+def measure(rgba: np.ndarray) -> dict:
+    alpha = rgba[:, :, 3].astype(np.float32) / 255.0
+    ys, xs = np.nonzero(alpha > BBOX_THRESHOLD)
+    if len(xs) == 0:
+        return {"empty": True}
+    y0, y1 = int(ys.min()), int(ys.max())
+    x0, x1 = int(xs.min()), int(xs.max())
+    band = alpha[max(y0, y1 - FOOT_BAND): y1 + 1, :] > 0.6
+    bx = np.nonzero(band.any(axis=0))[0]
+    foot_x = float(np.median(bx)) if len(bx) else (x0 + x1) / 2.0
+    return {
+        "empty": False,
+        "x0": x0, "x1": x1, "y0": y0, "y1": y1,
+        "width": x1 - x0 + 1, "height": y1 - y0 + 1,
+        "foot_x": foot_x,
+        "coverage": float((alpha > BBOX_THRESHOLD).mean()),
+    }
+
+
+def frame_mask(tile: Image.Image) -> str:
+    """Coarse occupancy grid per frame, base64 of 1 bit per cell.
+
+    The WPF window needs to know whether the cursor is over the cat so the rest
+    of the sprite rectangle can pass clicks through to the desktop.  Reading the
+    full-resolution alpha at runtime would cost a 300 KB copy per mouse move, so
+    the pipeline bakes a 20x15 grid instead: 38 bytes per frame, ~16 px cells.
+    """
+    alpha = np.asarray(tile)[:, :, 3]
+    height, width = alpha.shape
+    cells = np.zeros((GRID_ROWS, GRID_COLUMNS), dtype=bool)
+    for row in range(GRID_ROWS):
+        y0 = row * height // GRID_ROWS
+        y1 = max(y0 + 1, (row + 1) * height // GRID_ROWS)
+        for column in range(GRID_COLUMNS):
+            x0 = column * width // GRID_COLUMNS
+            x1 = max(x0 + 1, (column + 1) * width // GRID_COLUMNS)
+            cells[row, column] = (
+                alpha[y0:y1, x0:x1] > 96).mean() > MASK_COVERAGE
+    packed = np.packbits(cells.reshape(-1), bitorder="little")
+    return base64.b64encode(packed.tobytes()).decode("ascii")
+
+
+def resample(rgba: np.ndarray, scale: float) -> Image.Image:
+    """Premultiplied downscale - straight-alpha resampling fringes the edges."""
+    img = Image.fromarray(rgba, "RGBA")
+    if abs(scale - 1.0) < 1e-4:
+        return img
+    w = max(1, int(round(rgba.shape[1] * scale)))
+    h = max(1, int(round(rgba.shape[0] * scale)))
+    pre = img.convert("RGBa")           # premultiplied
+    pre = pre.resize((w, h), Image.LANCZOS)
+    return pre.convert("RGBA")
+
+
+# --------------------------------------------------------------------------
+# config
+# --------------------------------------------------------------------------
+
+
+def load_config() -> dict:
+    path = PET_ROOT / "sources.json"
+    if not path.is_file():
+        raise SystemExit("missing " + str(path))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def frames_for_clip(source_info: dict, clip: dict) -> list[int]:
+    """Native frame indices covered by [from, to) at the clip's fps."""
+    native_fps = source_info["fps"]
+    fps = float(clip.get("fps", 12))
+    step = max(1, int(round(native_fps / fps)))
+    start = int(round(float(clip.get("from", 0.0)) * native_fps))
+    end = int(round(float(clip["to"]) * native_fps))
+    end = min(end, source_info["frames"])
+    indices = list(range(start, end, step))
+    if clip.get("reverse"):
+        indices.reverse()
+    # drop 掉范围内多余的帧：让时长贴合 fps，而不是多给半帧
+    return indices
+
+
+# --------------------------------------------------------------------------
+# commands
+# --------------------------------------------------------------------------
+
+
+def command_probe(config: dict) -> None:
+    for source in config["sources"]:
+        path = PET_ROOT / source["file"]
+        info = probe_video(path)
+        frames = extract_frames(path, info)
+        print("%s  %dx%d  %.3f fps  %d frames  %.2fs"
+              % (path.name, info["width"], info["height"], info["fps"],
+                 len(frames), info["duration"]))
+
+        settings = source.get("key", {})
+        samples = [0, len(frames) // 4, len(frames) // 2, len(frames) - 1]
+        foots = []
+        for index in samples:
+            rgba, _ = key_frame(frames[index], settings)
+            m = measure(rgba)
+            foots.append(m["foot_x"])
+            print("  frame %3d  bbox x %4d..%4d  y %4d..%4d  %3dx%-3d  foot_x %.1f"
+                  % (index, m["x0"], m["x1"], m["y0"], m["y1"],
+                     m["width"], m["height"], m["foot_x"]))
+        print("  backdrop greenness %.4f" % backdrop_greenness(
+            np.asarray(Image.open(frames[0]).convert("RGB")).astype(np.float32)))
+        print("  foot_x spread %.1f px" % (max(foots) - min(foots)))
+
+
+def command_build(config: dict, preview: bool) -> None:
+    if BUILD_ROOT.is_dir():
+        shutil.rmtree(BUILD_ROOT)
+    BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+
+    margin = int(config["canvas"].get("margin", 8))
+    stand_height = float(config["canvas"]["standHeight"])
+
+    # 1) 每个来源：抽帧、定 pivot、量 pivot 帧的站姿高度。
+    #    不同视频的机位会自己变（s1 的猫高 444px，s2a 是 508px），
+    #    所以每个来源都要按自己的站姿高度缩回同一把尺子，否则切换时角色会忽大忽小。
+    sources: dict[str, dict] = {}
+    reference = None
+    for source in config["sources"]:
+        path = PET_ROOT / source["file"]
+        info = probe_video(path)
+        frames = extract_frames(path, info)
+        settings = source.get("key", {})
+        pivot_index = min(int(source.get("pivot", 0)), len(frames) - 1)
+        m = measure(key_frame(frames[pivot_index], settings)[0])
+        if m["empty"]:
+            raise SystemExit("pivot frame of %s keys to nothing" % path.name)
+
+        sources[path.name] = {
+            "frames": frames,
+            "info": info,
+            "key": settings,
+            "pivot": pivot_index,
+            "pivot_x": m["foot_x"],
+            "pivot_y": float(m["y1"]),
+            "stand": float(m["height"]),
+            "k": 1.0,
+        }
+        if reference is None:
+            reference = path.name
+        print("source %-11s pivot %3d  foot (%.1f, %.1f)  stand %dpx  %dx%d"
+              % (path.name, pivot_index, m["foot_x"], float(m["y1"]),
+                 m["height"], info["width"], info["height"]))
+
+    ref_height = sources[reference]["stand"]
+    for name, entry in sources.items():
+        entry["k"] = ref_height / entry["stand"]
+        entry["scale"] = stand_height / ref_height * entry["k"]
+
+    # 2) 扫一遍所有片段，算出相对锚点的包围盒 -> 画布尺寸与锚点。
+    #    画布是算出来的，不是手填的：以后加视频只会让画布变大，不会切掉主体。
+    min_x = min_y = math.inf
+    max_x = max_y = -math.inf
+    for clip in config["clips"]:
+        entry = sources[PET_ROOT.joinpath(clip["source"]).name]
+        indices = frames_for_clip(entry["info"], clip)
+        for index in indices[::3]:
+            m = measure(key_frame(entry["frames"][index], entry["key"])[0])
+            if m["empty"]:
+                continue
+            s = entry["scale"]
+            min_x = min(min_x, (m["x0"] - entry["pivot_x"]) * s)
+            max_x = max(max_x, (m["x1"] - entry["pivot_x"]) * s)
+            min_y = min(min_y, (m["y0"] - entry["pivot_y"]) * s)
+            max_y = max(max_y, (m["y1"] - entry["pivot_y"]) * s)
+
+    cw = int(math.ceil(max_x - min_x)) + 1 + 2 * margin
+    ch = int(math.ceil(max_y - min_y)) + 1 + 2 * margin
+    cw += cw % 2
+    ch += ch % 2
+    anchor_x = margin - min_x
+    anchor_y = margin - min_y
+    print("canvas %dx%d  anchor (%.1f, %.1f)  extents x %.0f..%.0f  y %.0f..%.0f"
+          % (cw, ch, anchor_x, anchor_y, min_x, max_x, min_y, max_y))
+
+    manifest = {
+        "version": 1,
+        "canvas": {"width": cw, "height": ch,
+                   "anchorX": round(anchor_x, 2), "anchorY": round(anchor_y, 2)},
+        "clips": [],
+        "generatedBy": "tools/pet/pet_pipeline.py",
+    }
+
+    report = []
+    worst = 0
+    for clip in config["clips"]:
+        entry = sources[PET_ROOT.joinpath(clip["source"]).name]
+        indices = frames_for_clip(entry["info"], clip)
+
+        left = entry["pivot_x"] + (0.0 - anchor_x) / entry["scale"]
+        top = entry["pivot_y"] + (0.0 - anchor_y) / entry["scale"]
+        src_w = max(1, int(round(cw / entry["scale"])))
+        src_h = max(1, int(round(ch / entry["scale"])))
+
+        tiles: list[Image.Image] = []
+        masks: list[str] = []
+        for index in indices:
+            rgba, _ = key_frame(entry["frames"][index], entry["key"])
+            plate = Image.new("RGBA", (src_w, src_h), (0, 0, 0, 0))
+            plate.paste(Image.fromarray(rgba, "RGBA"),
+                        (-int(round(left)), -int(round(top))))
+            tile = plate.resize((cw, ch), Image.LANCZOS)
+            tiles.append(tile)
+            masks.append(frame_mask(tile))
+
+        # 边缘溢出检查：任何贴着画布边缘的实体像素都说明主体被切了。
+        clipped = 0
+        for tile in tiles:
+            alpha = np.asarray(tile)[:, :, 3]
+            if alpha.max() == 0:
+                continue
+            if (alpha[0, :] > 200).any() or (alpha[-1, :] > 200).any() \
+                    or (alpha[:, 0] > 200).any() or (alpha[:, -1] > 200).any():
+                clipped += 1
+        worst = max(worst, clipped)
+
+        sheet = Image.new("RGBA", (cw * len(tiles), ch), (0, 0, 0, 0))
+        for i, tile in enumerate(tiles):
+            sheet.paste(tile, (i * cw, 0))
+        sheet_name = clip["id"] + ".png"
+        sheet.save(BUILD_ROOT / sheet_name, optimize=True)
+
+        manifest["clips"].append({
+            "id": clip["id"],
+            "slot": clip.get("slot", clip["id"]),
+            "label": clip.get("label", clip["id"]),
+            "sheet": sheet_name,
+            "fps": float(clip.get("playFps", clip.get("fps", 12))),
+            "frames": len(tiles),
+            "width": cw,
+            "height": ch,
+            "anchorX": round(anchor_x, 2),
+            "anchorY": round(anchor_y, 2),
+            "loop": bool(clip.get("loop", False)),
+            "holdLast": bool(clip.get("holdLast", not clip.get("loop", False))),
+            "grid": [GRID_COLUMNS, GRID_ROWS],
+            "masks": masks,
+        })
+        report.append((clip["id"], len(tiles), sheet_name,
+                       (BUILD_ROOT / sheet_name).stat().st_size, clipped))
+
+        if preview and tiles:
+            command_preview(tiles, clip["id"])
+
+    if worst:
+        raise SystemExit(
+            "subject is clipped by the canvas in %d frame(s)" % worst)
+
+    (BUILD_ROOT / "pet.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+
+    print()
+    for clip_id, count, sheet_name, size, clipped in report:
+        flag = "  EDGE-CLIPPED %d" % clipped if clipped else ""
+        print("%-10s %3d frames  %-10s %6.1f KB%s"
+              % (clip_id, count, sheet_name, size / 1024.0, flag))
+
+
+def command_preview(tiles: list[Image.Image], clip_id: str) -> None:
+    """Checkerboard composite so edge halos are visible on light and dark."""
+    sample = [tiles[i] for i in sorted({0, len(tiles) // 3,
+                                        (2 * len(tiles)) // 3, len(tiles) - 1})]
+    w, h = sample[0].size
+    board = Image.new("RGB", (w * len(sample), h), (255, 255, 255))
+    draw = ImageDraw.Draw(board)
+    cell = 8
+    for y in range(0, h, cell):
+        for x in range(0, w * len(sample), cell):
+            if ((x // cell) + (y // cell)) % 2:
+                draw.rectangle([x, y, x + cell - 1, y + cell - 1], fill=(204, 204, 204))
+    for i, tile in enumerate(sample):
+        board.paste(tile, (i * w, 0), tile)
+    preview_root = CACHE_ROOT / "preview"
+    preview_root.mkdir(parents=True, exist_ok=True)
+    board.save(preview_root / (clip_id + "-preview.png"))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["probe", "build"])
+    parser.add_argument("--preview", action="store_true")
+    args = parser.parse_args()
+
+    os.chdir(REPO_ROOT)
+    config = load_config()
+    if args.command == "probe":
+        command_probe(config)
+    else:
+        command_build(config, args.preview)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -99,18 +99,60 @@ namespace MiaoWu.Infrastructure.Tools
 
                 // DSH 的 never 策略：从不询问，需要审批的动作直接放行；
                 // 风险分级为 Blocked 的情况在上一段已经返回，不受策略影响。
-                bool policyAllows = context.ApprovalPolicy != ToolApprovalPolicy.Never;
-                bool needsApproval = policyAllows
-                    && (tool.RequiresApproval || execution.Risk >= ToolRisk.High);
-                if (!policyAllows && (tool.RequiresApproval || execution.Risk >= ToolRisk.High))
+                //
+                // 权限档位在风险分级之后再裁决：ReadOnly 直接拒绝，FullAccess 跳过审批，
+                // WorkspaceWrite 保持旧行为（Ask 逐次审批 / Never 自动放行）。
+                PermissionMode permission = ResolvePermissionMode(context);
+                bool commandConfined = ResolveCommandConfinement(tool, call, context);
+                PermissionAccess access = PermissionPolicy.Evaluate(
+                    permission,
+                    context.ApprovalPolicy,
+                    tool.Name,
+                    tool.RequiresApproval,
+                    execution.Risk,
+                    commandConfined);
+
+                if (access == PermissionAccess.DenyReadOnly)
                 {
-                    string suffix = "会话审批策略为 never，自动放行。";
-                    execution.RiskReason = string.IsNullOrEmpty(execution.RiskReason)
-                        ? suffix
-                        : execution.RiskReason + " " + suffix;
+                    execution.Decision = ToolExecutionDecision.Blocked;
+                    execution.Result = ToolResult.Failure(
+                        call,
+                        ToolResultStatus.Blocked,
+                        "permission_read_only",
+                        "当前权限为“不可编辑”，只能读取，不能写文件、执行命令或改变状态；"
+                            + "要修改请先在输入框切换权限档位。");
+                    return execution;
                 }
 
-                if (needsApproval)
+                bool needsApproval = access == PermissionAccess.Ask;
+                if (!needsApproval)
+                {
+                    string suffix = null;
+                    if (commandConfined)
+                    {
+                        suffix = "命令在受限沙箱内执行（只能写工作区），自动放行。";
+                    }
+                    else if (permission == PermissionMode.FullAccess)
+                    {
+                        suffix = "权限为“完全权限”，自动放行（危险命令黑名单仍生效）。";
+                    }
+                    else if (context.ApprovalPolicy == ToolApprovalPolicy.Never)
+                    {
+                        suffix = "会话审批策略为 never，自动放行。";
+                    }
+
+                    if (!string.IsNullOrEmpty(suffix))
+                    {
+                        execution.RiskReason = string.IsNullOrEmpty(execution.RiskReason)
+                            ? suffix
+                            : execution.RiskReason + " " + suffix;
+                    }
+                }
+
+                // 自动放行的写文件 / 命令也必须 Describe：工具的 StateToken 与
+                // “审批后文件被外部修改”校验依赖 context.ApprovalPreview；这里只准备状态，不弹审批。
+                bool needsPreview = needsApproval || tool.RequiresApproval;
+                if (needsPreview)
                 {
                     try
                     {
@@ -139,8 +181,12 @@ namespace MiaoWu.Infrastructure.Tools
                     catch (Exception)
                     {
                         // 描述失败不阻断主流程；审批仍会显示工具名与参数摘要。
+                        preview = null;
                     }
+                }
 
+                if (needsApproval)
+                {
                     ApprovalOutcome approval = await RequestApprovalAsync(
                         call,
                         context,
@@ -155,6 +201,19 @@ namespace MiaoWu.Infrastructure.Tools
                     {
                         // 审批被拒绝或取消：不再执行工具。
                         execution.Result = approval.Result;
+                        return execution;
+                    }
+
+                    // 审批挂起期间用户可能切到“不可编辑”：批准也不能让写操作继续。
+                    if (ResolvePermissionMode(context) == PermissionMode.ReadOnly
+                        && !PermissionPolicy.IsReadOnlyTool(tool.Name))
+                    {
+                        execution.Decision = ToolExecutionDecision.Blocked;
+                        execution.Result = ToolResult.Failure(
+                            call,
+                            ToolResultStatus.Blocked,
+                            "permission_read_only",
+                            "审批期间权限已切到“不可编辑”，这次操作没有执行。");
                         return execution;
                     }
                 }
@@ -200,6 +259,55 @@ namespace MiaoWu.Infrastructure.Tools
 
             reason = tool.Risk == ToolRisk.Low ? "只读工具，自动放行。" : string.Empty;
             return tool.Risk;
+        }
+
+        /// <summary>
+        /// 当前权限档位：优先读会话注入的实时 provider（审批挂起期间切换也能被看到），
+        /// 读不到或 provider 抛异常时退回调用开始时的快照。
+        /// </summary>
+        private static PermissionMode ResolvePermissionMode(ToolContext context)
+        {
+            if (context == null)
+            {
+                return PermissionMode.WorkspaceWrite;
+            }
+
+            Func<PermissionMode> provider = context.PermissionModeProvider;
+            if (provider != null)
+            {
+                try
+                {
+                    return PermissionPolicy.Normalize(provider());
+                }
+                catch (Exception)
+                {
+                    // 读取失败按快照处理；回调异常不能把权限放大或缩小。
+                }
+            }
+
+            return PermissionPolicy.Normalize(context.PermissionMode);
+        }
+
+        /// <summary>
+        /// 这次调用是否会被限制在工作区内执行。只有工具自己声明（<see cref="IToolSandboxAware"/>）
+        /// 且沙箱确实可用时才算：调度器据此跳过审批，判断失误就等于绕过审批，所以异常一律按“不受限”处理。
+        /// </summary>
+        private static bool ResolveCommandConfinement(IAgentTool tool, ToolCall call, ToolContext context)
+        {
+            var aware = tool as IToolSandboxAware;
+            if (aware == null || context == null || context.CommandSandbox == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                return aware.IsConfinedToWorkspace(call, context);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private async Task<ApprovalOutcome> RequestApprovalAsync(

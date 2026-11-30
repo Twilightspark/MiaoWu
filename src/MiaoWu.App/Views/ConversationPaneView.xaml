@@ -97,6 +97,48 @@
             </Setter>
         </Style>
 
+        <Style x:Key="Composer.ContinueButton" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinWidth" Value="52" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.OnAccent}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{DynamicResource Brush.Accent}"
+                                CornerRadius="{StaticResource Radius.ComposerButton}"
+                                SnapsToDevicePixels="True">
+                            <StackPanel Margin="{TemplateBinding Padding}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal">
+                                <Path Width="10"
+                                      Height="10"
+                                      Margin="0,0,4,0"
+                                      VerticalAlignment="Center"
+                                      Data="M3,1.5 L9.5,7 L3,12.5 Z"
+                                      Fill="{TemplateBinding Foreground}"
+                                      Stretch="Uniform" />
+                                <ContentPresenter VerticalAlignment="Center"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentPressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="Composer.StopButton" TargetType="Button">
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="28" />
@@ -183,6 +225,19 @@
             <Setter Property="MaxWidth" Value="240" />
             <Setter Property="Padding" Value="8,0,6,0" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+        </Style>
+
+        <!-- 权限入口：静止态只显示当前档位 + 展开箭头；完全权限整枚胶囊转危险色。 -->
+        <Style x:Key="Composer.PermissionButton" TargetType="Button" BasedOn="{StaticResource Button.Base}">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="MaxWidth" Value="110" />
+            <Setter Property="Padding" Value="7,0,5,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsFullAccess}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <!-- 会话头「N 个任务」：28 高的小 chip，静止态 tertiary，悬停才出浅底。 -->
@@ -319,6 +374,29 @@
             </Grid>
         </DataTemplate>
 
+        <!-- 权限菜单一行：勾选标记 + 档位名称。菜单只有三行，不再写边界说明与页脚。 -->
+        <DataTemplate x:Key="Composer.PermissionRow">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Path Width="12"
+                      Height="12"
+                      VerticalAlignment="Center"
+                      Style="{StaticResource Icon}"
+                      Data="{StaticResource Ico.Check}"
+                      Fill="{DynamicResource Brush.Accent}"
+                      Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Grid.Column="1"
+                           Margin="8,0,0,0"
+                           VerticalAlignment="Center"
+                           Text="{Binding Label}"
+                           Style="{StaticResource Text.Chip}"
+                           Foreground="{DynamicResource Brush.Text2}" />
+            </Grid>
+        </DataTemplate>
+
         <Style x:Key="Composer.MenuRow" TargetType="Button" BasedOn="{StaticResource Button.Base}">
             <Setter Property="Height" Value="{StaticResource Metric.Menu.RowHeight}" />
             <Setter Property="Padding" Value="{StaticResource Pad.MenuItem}" />
@@ -347,6 +425,14 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <!-- 权限菜单行：单行文字，30 高与模型菜单行一致。 -->
+        <Style x:Key="Composer.PermissionRowButton"
+               TargetType="Button"
+               BasedOn="{StaticResource Composer.MenuRow}">
+            <Setter Property="Height" Value="{StaticResource Metric.Menu.RowHeight}" />
+            <Setter Property="Padding" Value="10,0" />
         </Style>
 
         <!-- 触发菜单一行：图标 + 标题 + 别名 / 父目录；目录行带右箭头提示可下钻。 -->
@@ -623,6 +709,39 @@
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 过程组头右侧的「暂停」：只对正在跑的这一轮出现；贴右缘，24 高与状态行同高。 -->
+        <Style x:Key="Chat.ProcessAction" TargetType="Button">
+            <Setter Property="Height" Value="{StaticResource Metric.Hit.Min}" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{DynamicResource Brush.Transparent}"
+                                CornerRadius="{StaticResource Radius.Button}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1125,36 +1244,52 @@
                         Height="{StaticResource Metric.Chat.ProcessHeader}"
                         BorderThickness="{StaticResource Thickness.Chat.ProcessRule}"
                         BorderBrush="{DynamicResource Brush.Line3}">
-                    <Button x:Name="ProcessRow"
-                            Style="{StaticResource Chat.TurnRow}"
-                            Command="{Binding ToggleExpandedCommand}"
-                            ToolTip="{Binding HeaderToolTip}"
-                            AutomationProperties.Name="{Binding AutomationName}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="ProcessLabel"
-                                       VerticalAlignment="Center"
-                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                       TextWrapping="NoWrap"
-                                       AutomationProperties.LiveSetting="Polite">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="FontFamily" Value="{StaticResource Font.Family}" />
-                                        <Setter Property="FontSize" Value="{StaticResource Font.ChatProcess.Size}" />
-                                        <Setter Property="LineHeight" Value="{StaticResource Font.ChatProcess.Line}" />
-                                        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
-                                    </Style>
-                                </TextBlock.Style>
-                                <Run Text="{Binding HeaderLabel, Mode=OneWay}" />
-                                <Run FontFamily="{StaticResource Font.Family.Code}"
-                                     Text="{Binding HeaderDuration, Mode=OneWay}" />
-                            </TextBlock>
+                    <Grid>
+                        <Button x:Name="ProcessRow"
+                                Style="{StaticResource Chat.TurnRow}"
+                                Command="{Binding ToggleExpandedCommand}"
+                                ToolTip="{Binding HeaderToolTip}"
+                                AutomationProperties.Name="{Binding AutomationName}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ProcessLabel"
+                                           VerticalAlignment="Center"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           TextWrapping="NoWrap"
+                                           AutomationProperties.LiveSetting="Polite">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontFamily" Value="{StaticResource Font.Family}" />
+                                            <Setter Property="FontSize" Value="{StaticResource Font.ChatProcess.Size}" />
+                                            <Setter Property="LineHeight" Value="{StaticResource Font.ChatProcess.Line}" />
+                                            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+                                        </Style>
+                                    </TextBlock.Style>
+                                    <Run Text="{Binding HeaderLabel, Mode=OneWay}" />
+                                    <Run FontFamily="{StaticResource Font.Family.Code}"
+                                         Text="{Binding HeaderDuration, Mode=OneWay}" />
+                                </TextBlock>
 
-                            <Path x:Name="ProcessChevron"
-                                  Margin="4,0,0,0"
-                                  Style="{StaticResource Chat.TurnChevron}"
-                                  Visibility="{Binding HasMembers, Converter={StaticResource BoolToVisibility}}" />
-                        </StackPanel>
-                    </Button>
+                                <Path x:Name="ProcessChevron"
+                                      Margin="4,0,0,0"
+                                      Style="{StaticResource Chat.TurnChevron}"
+                                      Visibility="{Binding HasMembers, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- 运行中的这一轮才显示；暂停后由「已暂停」状态取代。 -->
+                        <Button x:Name="PauseSessionButton"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Style="{StaticResource Chat.ProcessAction}"
+                                Command="{Binding DataContext.PauseSessionCommand, RelativeSource={RelativeSource AncestorType={x:Type views:ConversationPaneView}}}"
+                                ToolTip="暂停会话；之后可点输入框里的「继续」接着做"
+                                AutomationProperties.Name="暂停会话"
+                                Visibility="{Binding IsPausable, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="暂停"
+                                       Style="{StaticResource Text.ChatProcess}"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Button>
+                    </Grid>
                 </Border>
             </StackPanel>
         </DataTemplate>
@@ -1549,9 +1684,10 @@
                                Visibility="{Binding Draft, Converter={StaticResource EmptyStringToVisibility}}" />
                 </Grid>
 
-                <!-- 工具行：附件、状态、模型 / 推理等级、发送。计划模式改由 `/plan`、`/work` 命令切换。 -->
+                <!-- 工具行：附件、权限、状态、模型 / 推理等级、发送。计划模式改由 `/plan`、`/work` 命令切换。 -->
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -1571,7 +1707,38 @@
                               Fill="{DynamicResource Brush.Text2}" />
                     </Button>
 
-                    <TextBlock Grid.Column="1"
+                    <!-- 权限档位：只作用于当前会话；切到完全权限会先弹重要确认。 -->
+                    <Button x:Name="PermissionPickerButton"
+                            Grid.Column="1"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource Composer.PermissionButton}"
+                            Click="OnPermissionPickerClick"
+                            ToolTip="{Binding PermissionToolTip}"
+                            AutomationProperties.Name="{Binding SelectedPermissionLabel, StringFormat=权限：{0}}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="12"
+                                  Height="12"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource Icon}"
+                                  Data="{Binding SelectedPermissionIconKey, Converter={StaticResource MenuIcon}}"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            <TextBlock Margin="4,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding SelectedPermissionLabel}"
+                                       Style="{StaticResource Text.Chip}"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            <Path Width="12"
+                                  Height="12"
+                                  Margin="3,0,0,0"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource Icon}"
+                                  Data="{StaticResource Ico.ChevronDown}"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </StackPanel>
+                    </Button>
+
+                    <TextBlock Grid.Column="2"
                                Margin="8,0,10,0"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Center"
@@ -1582,7 +1749,7 @@
                                TextTrimming="CharacterEllipsis" />
 
                     <Button x:Name="ModelPickerButton"
-                            Grid.Column="2"
+                            Grid.Column="3"
                             VerticalAlignment="Center"
                             Style="{StaticResource Composer.ModelButton}"
                             Click="OnModelPickerClick"
@@ -1609,14 +1776,27 @@
                         </StackPanel>
                     </Button>
 
-                    <Button Grid.Column="3"
+                    <Button Grid.Column="4"
+                            Margin="8,0,0,0"
+                            Command="{Binding SendCommand}"
+                            ToolTip="{Binding SendToolTip}"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="继续会话"
+                            Style="{StaticResource Composer.ContinueButton}"
+                            Visibility="{Binding IsContinueMode, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="继续"
+                                   Style="{StaticResource Text.Chip}"
+                                   Foreground="{DynamicResource Brush.OnAccent}" />
+                    </Button>
+
+                    <Button Grid.Column="4"
                             Margin="8,0,0,0"
                             Style="{StaticResource Composer.SendButton}"
                             Command="{Binding SendCommand}"
                             ToolTip="{Binding SendToolTip}"
                             ToolTipService.ShowOnDisabled="True"
                             AutomationProperties.Name="发送"
-                            Visibility="{Binding IsIdle, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            Visibility="{Binding ShowSendButton, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                         <Path Width="14"
                               Height="14"
                               Style="{StaticResource Icon}"
@@ -1624,7 +1804,7 @@
                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
 
-                    <Button Grid.Column="3"
+                    <Button Grid.Column="4"
                             Margin="8,0,0,0"
                             Style="{StaticResource Composer.StopButton}"
                             Command="{Binding StopCommand}"
@@ -1730,6 +1910,9 @@
                                                 Click="OnModelMenuBackClick"
                                                 ToolTip="返回"
                                                 AutomationProperties.Name="返回模型菜单">
+                                            <!-- 返回行：箭头与标题按同一行盒居中。标题用 18 行高（Font.Composer.Line），
+                                                 正文的 22 行高在 BlockLineHeight 下会把字压到行盒下半，
+                                                 箭头按行盒居中就会比字高出一截（150% 下约 2px）。 -->
                                             <StackPanel Orientation="Horizontal">
                                                 <Path Width="12"
                                                       Height="12"
@@ -1738,6 +1921,7 @@
                                                       Data="{StaticResource Ico.ChevronLeft}"
                                                       Fill="{DynamicResource Brush.Text3}" />
                                                 <TextBlock VerticalAlignment="Center"
+                                                           LineHeight="{StaticResource Font.Composer.Line}"
                                                            Text="{Binding ModelMenuTitle}"
                                                            Style="{StaticResource Text.Body}" />
                                             </StackPanel>
@@ -1787,6 +1971,7 @@
                                                 Click="OnModelMenuBackClick"
                                                 ToolTip="返回"
                                                 AutomationProperties.Name="返回模型菜单">
+                                            <!-- 与模型页返回行同一套：箭头与标题按 18 行盒居中 -->
                                             <StackPanel Orientation="Horizontal">
                                                 <Path Width="12"
                                                       Height="12"
@@ -1795,6 +1980,7 @@
                                                       Data="{StaticResource Ico.ChevronLeft}"
                                                       Fill="{DynamicResource Brush.Text3}" />
                                                 <TextBlock VerticalAlignment="Center"
+                                                           LineHeight="{StaticResource Font.Composer.Line}"
                                                            Text="{Binding ModelMenuTitle}"
                                                            Style="{StaticResource Text.Body}" />
                                             </StackPanel>
@@ -1813,14 +1999,44 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-
-                                        <TextBlock Margin="{StaticResource Margin.ModelSection}"
-                                                   Text="只对支持思考的模型生效；Default 不发送。"
-                                                   Style="{StaticResource Text.Meta}"
-                                                   TextWrapping="Wrap" />
                                     </StackPanel>
                                 </StackPanel>
                             </ScrollViewer>
+                        </Border>
+                    </Border>
+                </Popup>
+
+                <!-- 权限菜单：单级三行，向上展开、左缘与胶囊对齐；切到完全权限由 ViewModel 二次确认。 -->
+                <Popup x:Name="PermissionPopup"
+                       Grid.RowSpan="2"
+                       Placement="Custom"
+                       PlacementTarget="{Binding ElementName=PermissionPickerButton}"
+                       AllowsTransparency="True"
+                       StaysOpen="False"
+                       Focusable="False"
+                       PopupAnimation="{DynamicResource {x:Static SystemParameters.MenuPopupAnimationKey}}"
+                       DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                    <Border Background="Transparent"
+                            BorderBrush="{DynamicResource Brush.MenuHairline}"
+                            BorderThickness="{StaticResource Thickness.MenuHairline}"
+                            CornerRadius="{StaticResource Radius.MenuHairline}"
+                            SnapsToDevicePixels="False"
+                            UseLayoutRounding="False">
+                        <Border Style="{StaticResource Menu.Surface}"
+                                MinWidth="{StaticResource Metric.PermissionPicker.Width}">
+                            <ItemsControl Margin="0,4" ItemsSource="{Binding PermissionChoices}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource Composer.PermissionRowButton}"
+                                                Content="{Binding}"
+                                                ContentTemplate="{StaticResource Composer.PermissionRow}"
+                                                Tag="{Binding}"
+                                                Click="OnPermissionRowClick"
+                                                ToolTip="{Binding Description}"
+                                                AutomationProperties.Name="{Binding Label}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </Border>
                     </Border>
                 </Popup>

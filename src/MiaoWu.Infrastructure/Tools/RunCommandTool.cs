@@ -7,14 +7,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Text;
+using MiaoWu.Infrastructure.Sandbox;
 
 namespace MiaoWu.Infrastructure.Tools
 {
     /// <summary>
     /// pwsh：在工作区内执行 Windows PowerShell 命令（不加载 profile、不提权）。
-    /// 命令始终需要审批，默认 120 秒超时（上限 10 分钟），取消/超时会杀掉整个进程树。
+    /// 命令默认需要审批（由会话权限档位与全局审批策略决定），默认 120 秒超时（上限 10 分钟），取消/超时会杀掉整个进程树。
+    /// “仅工作区”档在命令沙箱可用时用受限令牌启动：越界写入由 ACL 拒绝，不再逐次弹审批。
     /// </summary>
-    public sealed class PwshTool : IAgentTool, IToolRiskEvaluator, IToolAuditRedactor
+    public sealed class PwshTool : IAgentTool, IToolRiskEvaluator, IToolAuditRedactor, IToolSandboxAware
     {
         private const int MaxCommandLength = 4000;
         private const int MaxDescriptionLength = 400;
@@ -50,7 +52,8 @@ namespace MiaoWu.Infrastructure.Tools
                 return "在工作区内执行 PowerShell 命令（Windows PowerShell，无 profile）。参数：command（必填）、"
                     + "description（可选，一句话说明这条命令做什么）、timeoutMs（默认 120000，最大 600000）、"
                     + "workdir（相对工作区根或会话工作目录）、run_in_background（后台执行，返回 job id）。"
-                    + "输出上限 1 MB；命令始终需要审批，取消或超时会终止整个进程树；"
+                    + "输出上限 1 MB；命令默认需要审批（“完全权限”档会跳过，“仅工作区”档在沙箱可用时自动执行）；"
+                    + "沙箱内只能写工作区，写到工作区外会被系统拒绝；取消或超时会终止整个进程树；"
                     + "非零退出码会以 [exit code: N] 结尾。";
             }
         }
@@ -180,6 +183,13 @@ namespace MiaoWu.Infrastructure.Tools
                         "launch_failed",
                         "无法启动后台任务：" + Shorten(exception.Message, 160));
                 }
+            }
+
+            // “仅工作区”档 + 沙箱可用：用受限令牌执行，越界写入由 OS 拒绝。
+            if (ShouldSandbox(context))
+            {
+                return await ExecuteSandboxedAsync(call, plan, context, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             Process process;
@@ -411,6 +421,231 @@ namespace MiaoWu.Infrastructure.Tools
         }
 
         /// <summary>
+        /// 这次调用会不会被限制在工作区内执行。调度器只据此决定“仅工作区”档要不要弹审批，
+        /// 所以必须与 <see cref="ExecuteAsync"/> 里的分支判断保持一致：
+        /// 后台任务不在沙箱里跑、完全权限档不用沙箱、沙箱不可用都算“不受限”。
+        /// </summary>
+        public bool IsConfinedToWorkspace(ToolCall call, ToolContext context)
+        {
+            if (!ShouldSandbox(context))
+            {
+                return false;
+            }
+
+            CommandPlan plan;
+            try
+            {
+                plan = Prepare(call, context);
+            }
+            catch (ToolArgumentException)
+            {
+                return false;
+            }
+            catch (ToolPreparationException)
+            {
+                return false;
+            }
+
+            return !plan.Background;
+        }
+
+        /// <summary>当前这次执行是否走沙箱：仅“仅工作区”档、非后台任务、沙箱确实可用。</summary>
+        private static bool ShouldSandbox(ToolContext context)
+        {
+            if (context == null || context.CommandSandbox == null || !context.CommandSandbox.IsAvailable)
+            {
+                return false;
+            }
+
+            return ResolvePermissionMode(context) == PermissionMode.WorkspaceWrite;
+        }
+
+        /// <summary>与调度器同源的权限档位读取：优先实时 provider，读不到退回快照。</summary>
+        private static PermissionMode ResolvePermissionMode(ToolContext context)
+        {
+            Func<PermissionMode> provider = context.PermissionModeProvider;
+            if (provider != null)
+            {
+                try
+                {
+                    return PermissionPolicy.Normalize(provider());
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            return PermissionPolicy.Normalize(context.PermissionMode);
+        }
+
+        /// <summary>沙箱内的执行路径：与普通路径共用输出格式、超时与进程树清理。</summary>
+        private static async Task<ToolResult> ExecuteSandboxedAsync(
+            ToolCall call,
+            CommandPlan plan,
+            ToolContext context,
+            CancellationToken cancellationToken)
+        {
+            var sandboxCommand = new SandboxCommand
+            {
+                FileName = "powershell.exe",
+                Arguments = "-NoLogo -NoProfile -NonInteractive -Command "
+                    + QuoteCommandLineArgument(Utf8Prelude + plan.Command),
+                WorkingDirectory = plan.WorkingDirectory,
+                TempDirectory = GetSandboxTempDirectory(context)
+            };
+
+            ISandboxedProcess process;
+            try
+            {
+                process = context.CommandSandbox.Start(sandboxCommand);
+            }
+            catch (Exception exception) when (
+                exception is InvalidOperationException
+                || exception is System.ComponentModel.Win32Exception
+                || exception is IOException)
+            {
+                // 沙箱启动失败不能回退成“完整令牌执行”：自动放行是基于“已被限制”的前提给的。
+                return ToolResult.Failure(
+                    call,
+                    ToolResultStatus.Failed,
+                    "sandbox_unavailable",
+                    "命令沙箱启动失败，命令没有执行：" + Shorten(exception.Message, 200));
+            }
+
+            var stopwatch = Stopwatch.StartNew();
+            var budget = new OutputBudget(MaxOutputBytes);
+            var stdout = new MemoryStream();
+            var stderr = new MemoryStream();
+
+            Task stdoutTask = CaptureAsync(process.StandardOutput, stdout, budget);
+            Task stderrTask = CaptureAsync(process.StandardError, stderr, budget);
+
+            ExitWaitResult wait = await WaitForSandboxedExitAsync(
+                process,
+                plan.TimeoutMs,
+                cancellationToken).ConfigureAwait(false);
+
+            if (wait == ExitWaitResult.TimedOut || wait == ExitWaitResult.Cancelled)
+            {
+                process.Kill();
+            }
+
+            await WaitForReadersAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+
+            stopwatch.Stop();
+            int exitCode = process.HasExited ? process.ExitCode : -1;
+            process.Dispose();
+
+            string output = FormatOutput(
+                plan,
+                stdout.ToArray(),
+                stderr.ToArray(),
+                exitCode,
+                stopwatch.ElapsedMilliseconds,
+                wait,
+                budget,
+                true);
+
+            bool truncated = budget.Truncated;
+
+            switch (wait)
+            {
+                case ExitWaitResult.TimedOut:
+                    return FailureWithOutput(
+                        call,
+                        ToolResultStatus.Failed,
+                        "command_timeout",
+                        "命令超过 " + plan.TimeoutMs.ToString(CultureInfo.InvariantCulture)
+                            + " 毫秒，进程树已终止。",
+                        output,
+                        truncated);
+
+                case ExitWaitResult.Cancelled:
+                    return FailureWithOutput(
+                        call,
+                        ToolResultStatus.Cancelled,
+                        "cancelled",
+                        "命令已取消，进程树已终止。",
+                        output,
+                        truncated);
+
+                case ExitWaitResult.StartFailed:
+                    return FailureWithOutput(
+                        call,
+                        ToolResultStatus.Failed,
+                        "launch_failed",
+                        "命令进程没有正常启动。",
+                        output,
+                        truncated);
+            }
+
+            if (exitCode != 0)
+            {
+                ToolResult failed = FailureWithOutput(
+                    call,
+                    ToolResultStatus.Failed,
+                    "nonzero_exit",
+                    "命令退出码 " + exitCode.ToString(CultureInfo.InvariantCulture) + "。",
+                    output,
+                    truncated);
+                failed.Summary = BuildSummary(plan, exitCode) + " · 沙箱";
+                return failed;
+            }
+
+            return ToolResult.Success(
+                call,
+                output,
+                BuildSummary(plan, exitCode) + " · 沙箱",
+                true,
+                truncated);
+        }
+
+        /// <summary>沙箱子进程的临时目录：工作区内的 <c>.miaowu\cache\sandbox-temp</c>。</summary>
+        private static string GetSandboxTempDirectory(ToolContext context)
+        {
+            if (context == null || string.IsNullOrWhiteSpace(context.WorkspaceRoot))
+            {
+                return null;
+            }
+
+            try
+            {
+                return System.IO.Path.Combine(
+                    MiaoWu.Core.Conversations.AgentWorkspaceLayout.GetCacheDirectory(context.WorkspaceRoot),
+                    "sandbox-temp");
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static async Task<ExitWaitResult> WaitForSandboxedExitAsync(
+            ISandboxedProcess process,
+            int timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            Task<int> exitTask = process.WaitForExitAsync(cancellationToken);
+            Task timeoutTask = Task.Delay(timeoutMs);
+            Task cancelTask = cancellationToken.CanBeCanceled
+                ? Task.Delay(Timeout.Infinite, cancellationToken)
+                : new TaskCompletionSource<bool>().Task;
+
+            Task completed = await Task.WhenAny(exitTask, timeoutTask, cancelTask).ConfigureAwait(false);
+            if (completed == exitTask)
+            {
+                return ExitWaitResult.Exited;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return ExitWaitResult.Cancelled;
+            }
+
+            return ExitWaitResult.TimedOut;
+        }
+
+        /// <summary>
         /// 把命令文本包成一个 CreateProcess 参数：引号与反斜杠按 CommandLineToArgvW 的规则转义，
         /// 让 powershell.exe 收到的 -Command 值就是原文。
         /// </summary>
@@ -557,14 +792,17 @@ namespace MiaoWu.Infrastructure.Tools
             int exitCode,
             long elapsedMilliseconds,
             ExitWaitResult wait,
-            OutputBudget budget)
+            OutputBudget budget,
+            bool confined = false)
         {
             string stdoutText = ConsoleOutputDecoder.Decode(stdoutBytes);
             string stderrText = ConsoleOutputDecoder.Decode(stderrBytes);
 
             var builder = new StringBuilder();
             builder.Append("命令：").Append(plan.Command).Append('\n');
-            builder.Append("PowerShell · 目录：").Append(plan.WorkingDirectoryDisplay)
+            builder.Append("PowerShell · ")
+                .Append(confined ? "受限沙箱（只能写工作区）" : "完整权限")
+                .Append(" · 目录：").Append(plan.WorkingDirectoryDisplay)
                 .Append(" · 耗时：")
                 .Append((elapsedMilliseconds / 1000.0).ToString("F1", CultureInfo.InvariantCulture))
                 .Append("s · 退出码：");

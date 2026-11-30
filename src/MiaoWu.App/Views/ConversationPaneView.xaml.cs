@@ -39,6 +39,7 @@ namespace MiaoWu.App.Views
         {
             InitializeComponent();
             ModelPopup.CustomPopupPlacementCallback = PlaceModelPopup;
+            PermissionPopup.CustomPopupPlacementCallback = PlacePermissionPopup;
             TriggerPopup.CustomPopupPlacementCallback = PlaceTriggerPopup;
             DockPopup.CustomPopupPlacementCallback = PlaceDockPopup;
             JobsPopup.CustomPopupPlacementCallback = PlaceJobsPopup;
@@ -445,7 +446,9 @@ namespace MiaoWu.App.Views
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(viewModel.Draft) || viewModel.ComposerImages.Count > 0)
+            if (!string.IsNullOrWhiteSpace(viewModel.Draft)
+                || viewModel.ComposerImages.Count > 0
+                || viewModel.IsContinueMode)
             {
                 viewModel.SendCommand.Execute(null);
             }
@@ -927,6 +930,40 @@ namespace MiaoWu.App.Views
             }
         }
 
+        /// <summary>权限胶囊：点开 / 收起单级菜单；每次打开都从当前档位重新渲染勾选。</summary>
+        private void OnPermissionPickerClick(object sender, RoutedEventArgs e)
+        {
+            if (PermissionPopup.IsOpen)
+            {
+                PermissionPopup.IsOpen = false;
+                return;
+            }
+
+            // 点击本身会完成一次鼠标捕获；立即打开会被 StaysOpen=False 当成外部点击关掉。
+            Dispatcher.BeginInvoke(
+                new Action(() => PermissionPopup.IsOpen = true),
+                DispatcherPriority.Input);
+        }
+
+        /// <summary>
+        /// 权限行点击：交给 ViewModel 处理；完全权限会在这里同步弹出二次确认，
+        /// 取消时档位保持不变。无论确认与否都收起菜单。
+        /// </summary>
+        private void OnPermissionRowClick(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            var choice = button == null ? null : button.Tag as PermissionChoice;
+            var viewModel = DataContext as ConversationViewModel;
+
+            // 先收起菜单再走确认：确认浮层是全窗遮罩，别让菜单悬在它上面。
+            PermissionPopup.IsOpen = false;
+
+            if (choice != null && viewModel != null)
+            {
+                viewModel.SelectPermissionMode(choice.Mode);
+            }
+        }
+
         /// <summary>
         /// 模型菜单向上展开，右缘与模型按钮对齐，避免在右栏贴边处被裁掉；
         /// 上方空间不足时由 WPF 顺次回退到按钮下方，不会顶出屏幕。
@@ -946,6 +983,27 @@ namespace MiaoWu.App.Views
                 new CustomPopupPlacement(
                     new Point(x, targetSize.Height + gap),
                     PopupPrimaryAxis.Horizontal)
+            };
+        }
+
+        /// <summary>
+        /// 权限菜单向上展开，左缘与胶囊对齐（胶囊在左侧，右对齐会伸出输入卡）；
+        /// 上方空间不足时由 WPF 回退到胶囊下方。
+        /// </summary>
+        private static CustomPopupPlacement[] PlacePermissionPopup(
+            Size popupSize,
+            Size targetSize,
+            Point offset)
+        {
+            const double gap = 6;
+            return new[]
+            {
+                new CustomPopupPlacement(
+                    new Point(0, -popupSize.Height - gap),
+                    PopupPrimaryAxis.Vertical),
+                new CustomPopupPlacement(
+                    new Point(0, targetSize.Height + gap),
+                    PopupPrimaryAxis.Vertical)
             };
         }
 

@@ -152,6 +152,55 @@ namespace MiaoWu.App.ViewModels
         }
     }
 
+    /// <summary>输入框权限选择器的一档。只在当前会话内生效，不写 config.json。</summary>
+    public sealed class PermissionChoice : ObservableObject
+    {
+        private bool _isSelected;
+
+        public PermissionChoice(PermissionMode mode, string label, string description)
+        {
+            Mode = mode;
+            Label = label;
+            Description = description;
+        }
+
+        public PermissionMode Mode { get; }
+
+        /// <summary>胶囊与菜单行的短标签：不可编辑 / 仅工作区 / 完全权限。</summary>
+        public string Label { get; }
+
+        /// <summary>档位的悬停说明：写清这一档允许什么、还会不会弹审批。菜单里不再显示这段文字。</summary>
+        public string Description { get; }
+
+        public bool IsSelected
+        {
+            get { return _isSelected; }
+            set { SetProperty(ref _isSelected, value); }
+        }
+
+        public string Badge
+        {
+            get { return _isSelected ? "当前" : string.Empty; }
+        }
+
+        internal void SetSelected(bool selected)
+        {
+            if (_isSelected == selected)
+            {
+                return;
+            }
+
+            _isSelected = selected;
+            OnPropertyChanged(nameof(IsSelected));
+            OnPropertyChanged(nameof(Badge));
+        }
+
+        public override string ToString()
+        {
+            return Label;
+        }
+    }
+
     /// <summary>
     /// 右栏会话：订阅一个 AgentSession、渲染消息/工具卡/审批卡、承载输入框。
     /// 切换会话只换订阅，不打断后台正在生成的会话。
@@ -213,8 +262,10 @@ namespace MiaoWu.App.ViewModels
         private string _statusText;
         private ModelOption _selectedModel;
         private ReasoningLevel _reasoningLevel;
+        private PermissionMode _permissionMode = PermissionMode.WorkspaceWrite;
         private string _modelMenuLevel = ModelMenuRoot;
         private bool _isRunning;
+        private bool _isPaused;
         private bool _isRenaming;
         private string _renameDraft;
         private bool _isAttached;
@@ -274,8 +325,31 @@ namespace MiaoWu.App.ViewModels
                 level.SetSelected(ReferenceEquals(level, _reasoningLevel));
             }
 
+            PermissionChoices = new ObservableCollection<PermissionChoice>
+            {
+                new PermissionChoice(
+                    PermissionMode.ReadOnly,
+                    "不可编辑",
+                    "只能读取；写文件、命令与状态变更会被拒绝"),
+                new PermissionChoice(
+                    PermissionMode.WorkspaceWrite,
+                    "仅工作区",
+                    "命令在受限沙箱里执行，只能写工作区；写文件仍逐次审批"),
+                new PermissionChoice(
+                    PermissionMode.FullAccess,
+                    "完全权限",
+                    "跳过审批；命令可以访问工作区之外")
+            };
+            foreach (PermissionChoice choice in PermissionChoices)
+            {
+                choice.SetSelected(choice.Mode == _permissionMode);
+            }
+
             SendCommand = new RelayCommand(() => FireAndForget(SendAsync()), () => CanSend);
             StopCommand = new RelayCommand(() => FireAndForget(StopAsync()), () => IsRunning);
+            PauseSessionCommand = new RelayCommand(
+                () => FireAndForget(PauseSessionAsync()),
+                () => CanPauseSession);
             TogglePlanModeCommand = new RelayCommand(TogglePlanMode, () => HasWorkspace);
             NewSessionCommand = new RelayCommand(() => FireAndForget(NewSessionAsync()), () => _workspace != null);
             RetryCommand = new RelayCommand(() => FireAndForget(RetryLastAsync()), () => HasRetryTarget);
@@ -339,11 +413,17 @@ namespace MiaoWu.App.ViewModels
         /// <summary>模型菜单第二级的推理等级（Default / Low / Medium / High）。</summary>
         public ObservableCollection<ReasoningLevel> ReasoningLevels { get; }
 
+        /// <summary>输入框权限选择器的三档：不可编辑 / 仅工作区 / 完全权限。</summary>
+        public ObservableCollection<PermissionChoice> PermissionChoices { get; }
+
         public RelayCommand SendCommand { get; }
 
         public RelayCommand TogglePlanModeCommand { get; }
 
         public RelayCommand StopCommand { get; }
+
+        /// <summary>当前轮次组头右侧的「暂停」：取消本轮但不丢历史，输入框随后给出「继续」。</summary>
+        public RelayCommand PauseSessionCommand { get; }
 
         public RelayCommand NewSessionCommand { get; }
 
@@ -522,6 +602,8 @@ namespace MiaoWu.App.ViewModels
                 if (SetProperty(ref _draft, value))
                 {
                     OnPropertyChanged(nameof(CanSend));
+                    OnPropertyChanged(nameof(IsContinueMode));
+                    OnPropertyChanged(nameof(ShowSendButton));
                     OnPropertyChanged(nameof(IsEmpty));
                     CommandManager.InvalidateRequerySuggested();
                 }
@@ -574,6 +656,11 @@ namespace MiaoWu.App.ViewModels
                 if (_workspace == null)
                 {
                     return "先在左栏选择工作区";
+                }
+
+                if (_isPaused)
+                {
+                    return "会话已暂停：点「继续」接着做，或输入新的问题";
                 }
 
                 return "发送问题或任务，/调用指令，@引用文件";
@@ -660,6 +747,143 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>当前会话权限档位；新会话默认仅工作区。</summary>
+        public PermissionMode SelectedPermissionMode
+        {
+            get { return _permissionMode; }
+        }
+
+        /// <summary>输入框权限胶囊上的短标签。</summary>
+        public string SelectedPermissionLabel
+        {
+            get { return FindPermissionChoice(_permissionMode).Label; }
+        }
+
+        /// <summary>权限胶囊左侧图标：只读锁、工作区铅笔、完全权限警告。</summary>
+        public string SelectedPermissionIconKey
+        {
+            get
+            {
+                switch (_permissionMode)
+                {
+                    case PermissionMode.ReadOnly:
+                        return "Ico.Lock";
+                    case PermissionMode.FullAccess:
+                        return "Ico.Warning";
+                    default:
+                        return "Ico.Edit";
+                }
+            }
+        }
+
+        /// <summary>完全权限用危险色提示，避免用户忘记当前档位。</summary>
+        public bool IsFullAccess
+        {
+            get { return _permissionMode == PermissionMode.FullAccess; }
+        }
+
+        public string PermissionToolTip
+        {
+            get
+            {
+                switch (_permissionMode)
+                {
+                    case PermissionMode.ReadOnly:
+                        return "不可编辑：只能读取；写文件与命令被禁用。点击切换权限";
+                    case PermissionMode.FullAccess:
+                        return "完全权限：跳过审批；危险命令黑名单仍会拦截。点击切换权限";
+                    default:
+                        return "仅工作区：命令在受限沙箱里执行，只能写工作区（沙箱不可用时仍逐次审批）。点击切换权限";
+                }
+            }
+        }
+
+        /// <summary>
+        /// 切换权限档位。切到完全权限必须先经过重要提示二次确认；
+        /// 取消时返回 false，档位保持不变。仅作用于当前会话。
+        /// </summary>
+        public bool SelectPermissionMode(PermissionMode mode)
+        {
+            PermissionMode next = PermissionPolicy.Normalize(mode);
+            if (next == _permissionMode)
+            {
+                return true;
+            }
+
+            if (next == PermissionMode.FullAccess)
+            {
+                bool confirmed = _dialogs != null && _dialogs.Confirm(
+                    "切换到完全权限？",
+                    "完全权限下不再弹出工具审批：命令可以直接读写工作区之外的文件、删除文件或访问网络。"
+                        + Environment.NewLine + Environment.NewLine
+                        + "只在确认当前任务与内容来源可信时使用；切换后可以随时在输入框切回“仅工作区”。",
+                    "仍要切换",
+                    "取消",
+                    true);
+                if (!confirmed)
+                {
+                    return false;
+                }
+            }
+
+            SetPermissionModeState(next, true);
+            return true;
+        }
+
+        private PermissionChoice FindPermissionChoice(PermissionMode mode)
+        {
+            foreach (PermissionChoice choice in PermissionChoices)
+            {
+                if (choice.Mode == mode)
+                {
+                    return choice;
+                }
+            }
+
+            return PermissionChoices.Count > 0 ? PermissionChoices[1] : null;
+        }
+
+        /// <summary>
+        /// 只同步状态与选择标记；<paramref name="updateSession"/> 为 true 时才写回会话。
+        /// 会话自己的事件 / 快照回到 UI 时用 false，避免又触发一次 SetPermissionMode。
+        /// </summary>
+        private void SetPermissionModeState(PermissionMode mode, bool updateSession)
+        {
+            PermissionMode next = PermissionPolicy.Normalize(mode);
+            bool changed = _permissionMode != next;
+            _permissionMode = next;
+
+            foreach (PermissionChoice choice in PermissionChoices)
+            {
+                choice.SetSelected(choice.Mode == next);
+            }
+
+            if (updateSession)
+            {
+                IAgentSession session = CurrentSession;
+                if (session != null)
+                {
+                    try
+                    {
+                        session.SetPermissionMode(next);
+                    }
+                    catch (Exception exception)
+                    {
+                        _app.Logger.Warn("conversation.permission", "切换权限档位失败：" + exception.Message);
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                OnPropertyChanged(nameof(SelectedPermissionMode));
+                OnPropertyChanged(nameof(SelectedPermissionLabel));
+                OnPropertyChanged(nameof(SelectedPermissionIconKey));
+                OnPropertyChanged(nameof(IsFullAccess));
+                OnPropertyChanged(nameof(PermissionToolTip));
+            }
+        }
+
         public string SendToolTip
         {
             get
@@ -672,6 +896,11 @@ namespace MiaoWu.App.ViewModels
                 if (ModelOptions.Count == 0)
                 {
                     return "尚未配置模型，请在“功能设置 > 模型”中添加";
+                }
+
+                if (IsContinueMode)
+                {
+                    return "继续会话（Enter）";
                 }
 
                 return IsRunning ? "发送（排队）" : "发送（Enter）";
@@ -833,6 +1062,9 @@ namespace MiaoWu.App.ViewModels
                 {
                     OnPropertyChanged(nameof(CanSend));
                     OnPropertyChanged(nameof(IsIdle));
+                    OnPropertyChanged(nameof(IsContinueMode));
+                    OnPropertyChanged(nameof(ShowSendButton));
+                    OnPropertyChanged(nameof(CanPauseSession));
                     OnPropertyChanged(nameof(SendToolTip));
                     CommandManager.InvalidateRequerySuggested();
                 }
@@ -842,6 +1074,56 @@ namespace MiaoWu.App.ViewModels
         public bool IsIdle
         {
             get { return !_isRunning; }
+        }
+
+        /// <summary>会话是否处于暂停态；跨重启从快照恢复。</summary>
+        public bool IsPaused
+        {
+            get { return _isPaused; }
+        }
+
+        /// <summary>
+        /// 暂停且输入框为空时，发送键变成「继续」；一旦输入了别的文字 / 图片就恢复成发送。
+        /// </summary>
+        public bool IsContinueMode
+        {
+            get
+            {
+                return _isPaused
+                    && !_isRunning
+                    && string.IsNullOrWhiteSpace(_draft)
+                    && ComposerImages.Count == 0;
+            }
+        }
+
+        /// <summary>空闲且不是继续态时显示普通发送键；暂停空输入时让位给「继续」。</summary>
+        public bool ShowSendButton
+        {
+            get { return !_isRunning && !IsContinueMode; }
+        }
+
+        /// <summary>当前轮次正在跑、且尚未暂停时，组头右侧给出暂停按钮。</summary>
+        public bool CanPauseSession
+        {
+            get { return _isRunning && HasSession && !_isPaused; }
+        }
+
+        private void SetPausedState(bool paused)
+        {
+            if (_isPaused == paused)
+            {
+                return;
+            }
+
+            _isPaused = paused;
+            OnPropertyChanged(nameof(IsPaused));
+            OnPropertyChanged(nameof(IsContinueMode));
+            OnPropertyChanged(nameof(ShowSendButton));
+            OnPropertyChanged(nameof(CanPauseSession));
+            OnPropertyChanged(nameof(CanSend));
+            OnPropertyChanged(nameof(ComposerPlaceholder));
+            OnPropertyChanged(nameof(SendToolTip));
+            CommandManager.InvalidateRequerySuggested();
         }
 
         public bool HasSession
@@ -910,7 +1192,9 @@ namespace MiaoWu.App.ViewModels
             {
                 return _workspace != null
                     && !_isBusy
-                    && (!string.IsNullOrWhiteSpace(_draft) || ComposerImages.Count > 0);
+                    && (_isPaused
+                        || !string.IsNullOrWhiteSpace(_draft)
+                        || ComposerImages.Count > 0);
             }
         }
 
@@ -1004,6 +1288,8 @@ namespace MiaoWu.App.ViewModels
             Draft = string.Empty;
             ComposerImages.Clear();
             OnPropertyChanged(nameof(HasComposerImages));
+            OnPropertyChanged(nameof(IsContinueMode));
+            OnPropertyChanged(nameof(ShowSendButton));
             OnPropertyChanged(nameof(CanSend));
             OnPropertyChanged(nameof(Workspace));
             OnPropertyChanged(nameof(HasWorkspace));
@@ -1042,6 +1328,7 @@ namespace MiaoWu.App.ViewModels
                     sessionId,
                     _selectedModel == null ? null : _selectedModel.ProviderId,
                     _selectedModel == null ? null : _selectedModel.ModelId);
+                options.PermissionMode = _permissionMode;
                 IAgentSession session = await _app.Runtime.GetOrCreateAsync(options, CancellationToken.None);
                 if (version != _attachVersion)
                 {
@@ -1051,6 +1338,9 @@ namespace MiaoWu.App.ViewModels
                 _pump = new SessionEventPump(session, _dispatcher, ApplyEvent, ApplySnapshot);
                 _pump.Start();
                 _isAttached = true;
+
+                // 已存在的会话保留自己的权限档位；新会话按 options 的默认值创建。
+                SetPermissionModeState(session.PermissionMode, false);
 
                 // 新会话在“首次发送”前就打开了计划模式：会话创建后补上。
                 if (_pendingPlanMode && !session.PlanMode)
@@ -1134,7 +1424,10 @@ namespace MiaoWu.App.ViewModels
             _openGroup = null;
             _turnUser = null;
             IsRunning = false;
+            SetPausedState(false);
             StatusText = null;
+            // 权限是会话级状态：离开会话就回到安全默认，避免下一段新会话继承完全权限。
+            SetPermissionModeState(PermissionMode.WorkspaceWrite, false);
             ComposerDock.Reset();
             ComposerTriggers.Reset();
             ApplySessionFlags(false, false);
@@ -1146,6 +1439,8 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(IsEmpty));
             OnPropertyChanged(nameof(CanSend));
+            OnPropertyChanged(nameof(IsContinueMode));
+            OnPropertyChanged(nameof(ShowSendButton));
             OnPropertyChanged(nameof(SendToolTip));
         }
 
@@ -1268,6 +1563,14 @@ namespace MiaoWu.App.ViewModels
             }
 
             string text = (_draft ?? string.Empty).Trim();
+            bool continueSession = IsContinueMode;
+
+            // 暂停且输入框为空：发送键就是「继续」，发一条“继续”把会话从暂停里带出来。
+            if (continueSession)
+            {
+                text = "继续";
+            }
+
             if (text.Length == 0 && ComposerImages.Count == 0)
             {
                 return;
@@ -1352,9 +1655,12 @@ namespace MiaoWu.App.ViewModels
 
                     await session.SendAsync(input, AgentSendMode.Queue, CancellationToken.None);
                     IsRunning = true;
+                    SetPausedState(false);
 
                     ComposerImages.Clear();
                     OnPropertyChanged(nameof(HasComposerImages));
+                    OnPropertyChanged(nameof(IsContinueMode));
+                    OnPropertyChanged(nameof(ShowSendButton));
                     OnPropertyChanged(nameof(CanSend));
 
                     // 已经发出消息，这个会话不再是“还没操作的空白新会话”。
@@ -1448,6 +1754,8 @@ namespace MiaoWu.App.ViewModels
             if (changed)
             {
                 OnPropertyChanged(nameof(HasComposerImages));
+                OnPropertyChanged(nameof(IsContinueMode));
+                OnPropertyChanged(nameof(ShowSendButton));
                 OnPropertyChanged(nameof(CanSend));
                 CommandManager.InvalidateRequerySuggested();
             }
@@ -1563,6 +1871,8 @@ namespace MiaoWu.App.ViewModels
 
             ComposerImages.Add(image);
             OnPropertyChanged(nameof(HasComposerImages));
+            OnPropertyChanged(nameof(IsContinueMode));
+            OnPropertyChanged(nameof(ShowSendButton));
             OnPropertyChanged(nameof(CanSend));
             CommandManager.InvalidateRequerySuggested();
         }
@@ -1777,6 +2087,30 @@ namespace MiaoWu.App.ViewModels
 
             IsRunning = false;
             StatusText = "已停止";
+        }
+
+        /// <summary>
+        /// 组头右侧的「暂停」：取消当前轮次并把会话落成暂停态。与「停止」的区别是
+        /// 暂停会保留「继续」入口，下一次发送（或点继续）自动恢复。
+        /// </summary>
+        public async Task PauseSessionAsync()
+        {
+            IAgentSession session = CurrentSession;
+            if (session == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await session.PauseAsync(true, CancellationToken.None);
+                SetPausedState(true);
+                StatusText = "已暂停";
+            }
+            catch (Exception exception)
+            {
+                AddNotice("暂停失败", exception.Message, true);
+            }
         }
 
         public async Task RetryLastAsync()
@@ -2060,7 +2394,9 @@ namespace MiaoWu.App.ViewModels
             _turnUser = null;
 
             _title = snapshot.Title;
+            SetPausedState(snapshot.IsPaused);
             IsRunning = snapshot.State == AgentSessionState.Running || snapshot.State == AgentSessionState.Cancelling;
+            SetPermissionModeState(snapshot.PermissionMode, false);
             UpdateMeter(snapshot.Meter);
 
             var snapshotMessages = snapshot.Messages ?? new List<AgentMessage>();
@@ -2096,7 +2432,7 @@ namespace MiaoWu.App.ViewModels
                 DateTimeOffset at = Items.Count > 0
                     ? Items[Items.Count - 1].Timestamp
                     : DateTimeOffset.UtcNow;
-                CloseProcessGroup(true, at);
+                CloseProcessGroup(true, at, false, false, IsPaused);
             }
             else
             {
@@ -2110,6 +2446,7 @@ namespace MiaoWu.App.ViewModels
                     if (_openGroup != null)
                     {
                         current.SetHasProcessGroup();
+                        _openGroup.SetPausable(CanPauseSession);
                         AssistantChatItemViewModel streaming = Items
                             .OfType<AssistantChatItemViewModel>()
                             .LastOrDefault(a => a.IsStreaming);
@@ -2125,6 +2462,13 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(IsEmpty));
             OnPropertyChanged(nameof(HasRetryTarget));
             OnPropertyChanged(nameof(CanSend));
+            OnPropertyChanged(nameof(IsContinueMode));
+            OnPropertyChanged(nameof(ShowSendButton));
+            if (IsPaused && !IsRunning)
+            {
+                StatusText = "已暂停";
+            }
+
             CommandManager.InvalidateRequerySuggested();
         }
 
@@ -2137,12 +2481,37 @@ namespace MiaoWu.App.ViewModels
                     || stateChanged.State == AgentSessionState.Cancelling;
                 if (!IsRunning)
                 {
-                    CloseProcessGroup(true, new DateTimeOffset(_clock()));
+                    CloseProcessGroup(true, new DateTimeOffset(_clock()), false, false, IsPaused);
                 }
 
                 StatusText = stateChanged.State == AgentSessionState.Cancelling
-                    ? "正在停止…"
-                    : null;
+                    ? (IsPaused ? "正在暂停…" : "正在停止…")
+                    : (IsPaused ? "已暂停" : null);
+                return;
+            }
+
+            var pausedChanged = evt as SessionPausedChangedEvent;
+            if (pausedChanged != null)
+            {
+                SetPausedState(pausedChanged.Paused);
+                if (!pausedChanged.Paused)
+                {
+                    if (!IsRunning)
+                    {
+                        StatusText = null;
+                    }
+                }
+                else
+                {
+                    // 暂停已经生效，组头不再提供暂停入口；等 RunCancelled 把组头定格为「已暂停」。
+                    if (_openGroup != null)
+                    {
+                        _openGroup.SetPausable(false);
+                    }
+
+                    StatusText = "已暂停";
+                }
+
                 return;
             }
 
@@ -2176,6 +2545,14 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged(nameof(PlanModeLabel));
                 OnPropertyChanged(nameof(PlanModeToolTip));
                 CommandManager.InvalidateRequerySuggested();
+                return;
+            }
+
+            // 权限档位由会话侧切换（例如将来自动降级）时，输入框胶囊跟着更新。
+            var permissionModeChanged = evt as PermissionModeChangedEvent;
+            if (permissionModeChanged != null)
+            {
+                SetPermissionModeState(permissionModeChanged.Mode, false);
                 return;
             }
 
@@ -2251,16 +2628,18 @@ namespace MiaoWu.App.ViewModels
             if (cancelled != null)
             {
                 IsRunning = false;
+                bool paused = IsPaused;
                 AssistantChatItemViewModel assistant;
                 if (cancelled.AssistantMessageId != null
                     && _assistantItems.TryGetValue(cancelled.AssistantMessageId, out assistant))
                 {
-                    assistant.MarkInterrupted();
+                    assistant.MarkInterrupted(paused);
                     MoveFinalThinking(assistant);
                 }
 
-                CompleteTurn(new DateTimeOffset(_clock()), false, true);
-                CloseProcessGroup(true, new DateTimeOffset(_clock()), false, true);
+                CompleteTurn(new DateTimeOffset(_clock()), false, !paused, paused);
+                CloseProcessGroup(true, new DateTimeOffset(_clock()), false, !paused, paused);
+                StatusText = paused ? "已暂停" : "已停止";
                 RaiseHasRetry();
                 return;
             }
@@ -2838,6 +3217,7 @@ namespace MiaoWu.App.ViewModels
             {
                 group = new ProcessGroupViewModel(assistant.Timestamp, IsRunning);
                 group.Emptied += OnGroupEmptied;
+                group.SetPausable(CanPauseSession);
                 int index = Items.IndexOf(assistant);
                 Items.Insert(index < 0 ? Items.Count : index, group);
                 _openGroup = group;
@@ -2860,6 +3240,7 @@ namespace MiaoWu.App.ViewModels
             {
                 group = new ProcessGroupViewModel(card.Timestamp, IsRunning);
                 group.Emptied += OnGroupEmptied;
+                group.SetPausable(CanPauseSession);
                 Items.Add(group);
                 _openGroup = group;
             }
@@ -2877,12 +3258,19 @@ namespace MiaoWu.App.ViewModels
         /// 一轮结束 / 最终答案 / 新的用户消息：当前组收起并记下收尾时刻与结局，
         /// 后续过程另起一组。时刻必须由调用方传入，回放时才能得到真实用时。
         /// </summary>
-        private void CloseProcessGroup(bool collapse, DateTimeOffset at, bool failed = false, bool stopped = false)
+        private void CloseProcessGroup(
+            bool collapse,
+            DateTimeOffset at,
+            bool failed = false,
+            bool stopped = false,
+            bool paused = false)
         {
             if (_openGroup == null)
             {
                 return;
             }
+
+            _openGroup.SetPausable(false);
 
             // 从轮次开始就挂着的占位组头，如果整轮没有任何过程成员，
             // 结束时不保留一行空的「已完成」：改用问题气泡下方的完成用时。
@@ -2896,7 +3284,7 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            _openGroup.Complete(at, failed, stopped);
+            _openGroup.Complete(at, failed, stopped, paused);
             if (collapse)
             {
                 _openGroup.CollapseAfterTurn();
@@ -3341,19 +3729,20 @@ namespace MiaoWu.App.ViewModels
 
             var group = new ProcessGroupViewModel(user.Timestamp, true);
             group.Emptied += OnGroupEmptied;
+            group.SetPausable(CanPauseSession);
             int index = Items.IndexOf(user);
             Items.Insert(index < 0 ? Items.Count : index + 1, group);
             _openGroup = group;
         }
 
-        private void CompleteTurn(DateTimeOffset at, bool failed = false, bool stopped = false)
+        private void CompleteTurn(DateTimeOffset at, bool failed = false, bool stopped = false, bool paused = false)
         {
             if (_turnUser == null)
             {
                 return;
             }
 
-            _turnUser.CompleteTurn(at, failed, stopped);
+            _turnUser.CompleteTurn(at, failed, stopped, paused);
             _turnUser = null;
         }
 
