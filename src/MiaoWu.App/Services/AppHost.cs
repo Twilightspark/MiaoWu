@@ -6,7 +6,10 @@ using MiaoWu.App.ViewModels;
 using MiaoWu.App.Views;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents;
+using MiaoWu.Core.Workspaces;
+using MiaoWu.Infrastructure;
 using MiaoWu.Infrastructure.Storage;
+using MiaoWu.Infrastructure.Versions;
 
 namespace MiaoWu.App.Services
 {
@@ -25,6 +28,7 @@ namespace MiaoWu.App.Services
         private MainWindow _mainWindow;
         private TrayService _tray;
         private Pet.PetHost _pet;
+        private VersionScheduler _versionScheduler;
         private bool _hiddenNoticeShown;
         private bool _disposed;
 
@@ -64,6 +68,7 @@ namespace MiaoWu.App.Services
 
             MainViewModel.ExitRequested += OnMainViewModelExitRequested;
             MainViewModel.HiddenToTray += OnHiddenToTray;
+            MainViewModel.Left.PropertyChanged += OnLeftPaneChanged;
         }
 
         public event EventHandler ExitRequested;
@@ -122,6 +127,7 @@ namespace MiaoWu.App.Services
                 () => MainViewModel.Conversation != null && MainViewModel.Conversation.HasSession
                     ? MainViewModel.Conversation.SessionId
                     : null);
+            _pet.OpenRequested += OnPetOpenRequested;
             if (MainViewModel.Conversation != null)
             {
                 MainViewModel.Conversation.PropertyChanged += OnPetSessionChanged;
@@ -135,6 +141,9 @@ namespace MiaoWu.App.Services
 
             // 自动更新默认开启：先等两分钟再检查，之后每四小时一次；设置里关掉即停止。
             MainViewModel.StartAutoUpdate();
+
+            // 工作区版本历史：当前工作区有路径就启动自动保存（开关在设置里，默认开）。
+            RestartVersionScheduler();
         }
 
         public void ShowMainWindow()
@@ -179,6 +188,7 @@ namespace MiaoWu.App.Services
 
             _disposed = true;
             MainViewModel.PrepareExit();
+            MainViewModel.Left.PropertyChanged -= OnLeftPaneChanged;
 
             try
             {
@@ -222,7 +232,76 @@ namespace MiaoWu.App.Services
             {
             }
 
+            if (_versionScheduler != null)
+            {
+                try
+                {
+                    await _versionScheduler.FlushAsync();
+                }
+                catch (Exception)
+                {
+                }
+
+                _versionScheduler.Dispose();
+                _versionScheduler = null;
+            }
+
             _services.Dispose();
+        }
+
+        /// <summary>
+        /// 切换工作区：版本库跟着工作区走，停掉旧的自动保存、按新工作区重建。
+        /// 开关关闭时也保持调度器（tick 自己看设置），这样设置里重新打开不需要重启。
+        /// </summary>
+        private void RestartVersionScheduler()
+        {
+            if (_versionScheduler != null)
+            {
+                try
+                {
+                    _versionScheduler.Dispose();
+                }
+                catch (Exception)
+                {
+                }
+
+                _versionScheduler = null;
+            }
+
+            Workspace workspace = MainViewModel.Left == null
+                || MainViewModel.Left.ActiveWorkspace == null
+                ? null
+                : MainViewModel.Left.ActiveWorkspace.Model;
+
+            if (workspace == null || string.IsNullOrWhiteSpace(workspace.Path))
+            {
+                return;
+            }
+
+            try
+            {
+                _versionScheduler = new VersionScheduler(
+                    workspace.Path,
+                    _services.GetVersionService(workspace),
+                    () => _services.Settings.Agent.Versions,
+                    SystemClock.Instance,
+                    _services.Logger);
+                _versionScheduler.Start();
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn(
+                    "versions.scheduler",
+                    "自动保存启动失败：" + exception.Message);
+            }
+        }
+
+        private void OnLeftPaneChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (string.Equals(e.PropertyName, "ActiveWorkspace", StringComparison.Ordinal))
+            {
+                RestartVersionScheduler();
+            }
         }
 
         /// <summary>
@@ -371,6 +450,12 @@ namespace MiaoWu.App.Services
             }
 
             _pet.ResetWork();
+        }
+
+        /// <summary>桌宠右键菜单「打开窗口」：和托盘「打开主窗口」走同一条路径。</summary>
+        private void OnPetOpenRequested(object sender, EventArgs e)
+        {
+            ShowMainWindow();
         }
 
         /// <summary>托盘切桌宠开/关：写回 config.json 后立即生效，不需要打开设置页。</summary>

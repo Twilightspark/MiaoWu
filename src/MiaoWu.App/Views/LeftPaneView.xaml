@@ -88,9 +88,18 @@
             </Style.Triggers>
         </Style>
 
+        <!-- 左栏图标 + 文字的标签行：行盒收到自然行高，图标与文字才能在同一行里居中对齐。
+             `Text.ListRow` / `Text.LeftSection` 的 20 行盒在 BlockLineHeight 下会把 12.5px
+             汉字压到行盒下半，16 高的图标按盒居中就会明显偏高。 -->
+        <Style x:Key="Text.LeftRowLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.ListRow}">
+            <Setter Property="LineHeight" Value="{StaticResource Font.Row.Label.Line}" />
+        </Style>
+        <Style x:Key="Text.LeftSectionLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.LeftSection}">
+            <Setter Property="LineHeight" Value="{StaticResource Font.Row.Label.Line}" />
+        </Style>
+
         <!-- 整页入口（定时任务 / 能力市场）：页面打开时用选中底，两个入口用同一套状态。 -->
-        <Style x:Key="Button.NavPage" TargetType="Button" BasedOn="{StaticResource Button.NavItem}">
-            <Setter Property="Background" Value="Transparent" />
+        <Style x:Key="Button.NavPage" TargetType="Button" BasedOn="{StaticResource Button.NavItem}">            <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -166,7 +175,7 @@
                     <TextBlock Margin="8,0,0,0"
                                VerticalAlignment="Center"
                                Text="{x:Static res:Strings.NewWorkspace}"
-                               Style="{StaticResource Text.ListRow}"
+                               Style="{StaticResource Text.LeftRowLabel}"
                                Foreground="{DynamicResource Brush.OnAccent}" />
                 </StackPanel>
             </Button>
@@ -199,7 +208,7 @@
                                Margin="8,0,0,0"
                                VerticalAlignment="Center"
                                Text="{x:Static res:Strings.ScheduledTasks}"
-                               Style="{StaticResource Text.ListRow}"
+                               Style="{StaticResource Text.LeftRowLabel}"
                                Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Grid>
             </Button>
@@ -215,7 +224,7 @@
                       Fill="{DynamicResource Brush.Text3}" />
                 <TextBlock Margin="8,0,0,0"
                            Text="{x:Static res:Strings.Workspace}"
-                           Style="{StaticResource Text.LeftSection}"
+                           Style="{StaticResource Text.LeftSectionLabel}"
                            VerticalAlignment="Center" />
             </StackPanel>
 
@@ -312,7 +321,7 @@
                                                    VerticalAlignment="Center"
                                                    Text="{Binding Name}"
                                                    ToolTip="{Binding Path}"
-                                                   Style="{StaticResource Text.ListRow}"
+                                                   Style="{StaticResource Text.LeftRowLabel}"
                                                    TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource Brush.Text2}"
                                                    Visibility="{Binding IsRenaming, Converter={StaticResource InverseBoolToVisibility}}" />
@@ -771,7 +780,7 @@
                                    Margin="8,0,0,0"
                                    VerticalAlignment="Center"
                                    Text="{x:Static res:Strings.CapabilityMarket}"
-                                   Style="{StaticResource Text.ListRow}"
+                                   Style="{StaticResource Text.LeftRowLabel}"
                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Grid>
                 </Button>
@@ -799,7 +808,7 @@
                                        Margin="8,0,0,0"
                                        VerticalAlignment="Center"
                                        Text="{x:Static res:Strings.Settings}"
-                                       Style="{StaticResource Text.ListRow}" />
+                                       Style="{StaticResource Text.LeftRowLabel}" />
                         </Grid>
                     </Button>
 

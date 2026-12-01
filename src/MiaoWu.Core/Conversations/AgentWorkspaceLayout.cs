@@ -18,6 +18,7 @@ namespace MiaoWu.Core.Conversations
     /// ├─ sessions\        # index.json + {sessionId}.jsonl
     /// ├─ goals\           # {sessionId}.json：会话目标状态
     /// ├─ attachments\     # 会话附件（P3.5）
+    /// ├─ versions\        # 工作区版本库（内容寻址快照，见 docs/18）
     /// └─ cache\           # 可随时删除的派生缓存
     /// </code>
     /// 本类只计算路径，不创建目录；创建由基础设施层在首次写入时完成。
@@ -38,6 +39,7 @@ namespace MiaoWu.Core.Conversations
         public const string SessionsDirectoryName = "sessions";
         public const string GoalsDirectoryName = "goals";
         public const string AttachmentsDirectoryName = "attachments";
+        public const string VersionsDirectoryName = "versions";
         public const string CacheDirectoryName = "cache";
         public const string IndexFileName = "index.json";
         public const string SessionFileExtension = ".jsonl";
@@ -100,6 +102,12 @@ namespace MiaoWu.Core.Conversations
             return Path.Combine(GetAgentDirectory(workspacePath), GoalsDirectoryName);
         }
 
+        /// <summary>工作区版本库目录（<c>.miaowu\versions</c>），见 <see cref="Versions.VersionStoreLayout"/>。</summary>
+        public static string GetVersionsDirectory(string workspacePath)
+        {
+            return Path.Combine(GetAgentDirectory(workspacePath), VersionsDirectoryName);
+        }
+
         /// <summary>
         /// 会话目标状态文件的完整路径。和会话 JSONL 一样校验 ID，防止路径逃出
         /// <c>.miaowu\goals</c>。
@@ -155,6 +163,7 @@ namespace MiaoWu.Core.Conversations
                 Path.Combine(agent, SessionsDirectoryName),
                 Path.Combine(agent, GoalsDirectoryName),
                 Path.Combine(agent, AttachmentsDirectoryName),
+                Path.Combine(agent, VersionsDirectoryName),
                 Path.Combine(agent, CacheDirectoryName)
             };
         }

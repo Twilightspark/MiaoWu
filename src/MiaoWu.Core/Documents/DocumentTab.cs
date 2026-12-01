@@ -10,7 +10,16 @@ namespace MiaoWu.Core.Documents
         File,
         Diff,
         CommandOutput,
-        ToolTimeline
+        ToolTimeline,
+
+        /// <summary>右栏“查看文件”：工作区文件树，不参与配置持久化。</summary>
+        FileBrowser,
+
+        /// <summary>右栏“新建终端”：命令面板，不参与配置持久化。</summary>
+        Terminal,
+
+        /// <summary>右栏“版本历史”：工作区快照列表，不参与配置持久化。</summary>
+        Versions
     }
 
     /// <summary>

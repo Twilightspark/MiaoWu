@@ -142,6 +142,13 @@ namespace MiaoWu.Infrastructure.Exports
             switch (message.Role)
             {
                 case AgentMessageRole.User:
+                    // 「继续」请求没有正文：导出里不写一个空的「## 用户」小标题，
+                    // 也不写继续动作本身——它不携带任何用户说的话。
+                    if (message.GetText().Length == 0 && !HasImageBlocks(message))
+                    {
+                        return;
+                    }
+
                     builder.AppendLine("## 用户");
                     builder.AppendLine();
                     builder.AppendLine(message.GetText());
@@ -347,6 +354,25 @@ namespace MiaoWu.Infrastructure.Exports
 
             string value = builder.ToString().Trim();
             return value.Length == 0 ? "会话" : value;
+        }
+
+        /// <summary>用户消息里是否带图片附件（图片-only 的问题也要导出）。</summary>
+        private static bool HasImageBlocks(AgentMessage message)
+        {
+            if (message.Blocks == null)
+            {
+                return false;
+            }
+
+            foreach (AgentContentBlock block in message.Blocks)
+            {
+                if (block != null && string.Equals(block.Type, "image", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

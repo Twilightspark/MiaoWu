@@ -291,6 +291,12 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
+    <!-- 读数 pill 里的文字：同一档字号，行高收到自然行高，图标与文字才能按盒居中对齐
+         （20 行盒在 BlockLineHeight 下会把字压到下半）。 -->
+    <Style x:Key="Text.DockPill" TargetType="TextBlock" BasedOn="{StaticResource Text.Dock}">
+        <Setter Property="LineHeight" Value="{StaticResource Font.Dock.PillLine}" />
+    </Style>
+
     <Style x:Key="Text.Empty" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="FontSize" Value="{StaticResource Font.Empty.Size}" />
         <Setter Property="LineHeight" Value="{StaticResource Font.Empty.Line}" />
@@ -1293,6 +1299,74 @@
     <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}"
            TargetType="Separator"
            BasedOn="{StaticResource Menu.Separator}" />
+
+    <!-- 右栏开始页：功能卡与两行文字。卡片是 96 高的浅色描边块，
+         悬停只换底色与描边，不做投影；键盘焦点用 1px accent 描边。 -->
+    <Style x:Key="Text.Start.Title" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="FontSize" Value="{StaticResource Font.Start.Title.Size}" />
+        <Setter Property="LineHeight" Value="{StaticResource Font.Start.Title.Line}" />
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+        <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+    </Style>
+
+    <Style x:Key="Text.Start.Body" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="FontSize" Value="{StaticResource Font.Empty.Size}" />
+        <Setter Property="LineHeight" Value="{StaticResource Font.Empty.Line}" />
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+    </Style>
+
+    <Style x:Key="Button.StartCard" TargetType="Button">
+        <Setter Property="Height" Value="{StaticResource Metric.Start.Card.Height}" />
+        <Setter Property="Padding" Value="{StaticResource Pad.Start.Card}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{DynamicResource Brush.Canvas}"
+                            BorderBrush="{DynamicResource Brush.Line2}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource Radius.Start.Card}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Line3}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 右栏功能页的页内工具行：40 高、底部一条发丝线，右侧放主操作。 -->
+    <Style x:Key="Function.Toolbar" TargetType="Border">
+        <Setter Property="Height" Value="{StaticResource Metric.Function.Toolbar.Height}" />
+        <Setter Property="Padding" Value="{StaticResource Pad.Function.Toolbar}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
 
     <!-- 栏位内卡片：错误、二进制、设置浮层。不使用投影。 -->
     <Style x:Key="Panel.Card" TargetType="Border">

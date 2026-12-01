@@ -53,6 +53,29 @@ namespace MiaoWu.App.ViewModels
             get { return Model.IsFileTab; }
         }
 
+        /// <summary>文件 / diff / 命令输出：沿用中栏文档操作栏与查找条。</summary>
+        public bool IsDocumentTab
+        {
+            get
+            {
+                return Kind == DocumentTabKind.File
+                    || Kind == DocumentTabKind.Diff
+                    || Kind == DocumentTabKind.CommandOutput;
+            }
+        }
+
+        /// <summary>右栏功能页：文件树 / 终端 / 版本，不写配置、不参与查找。</summary>
+        public bool IsFunctionTab
+        {
+            get { return !IsDocumentTab; }
+        }
+
+        /// <summary>功能页标题短，124 宽即可；文档标签仍用 168 保留文件名。</summary>
+        public double TabWidth
+        {
+            get { return IsDocumentTab ? TabStripPolicy.TabWidth : 124; }
+        }
+
         public string ToolTip { get; private set; }
 
         public DocumentContentViewModel Content
@@ -99,6 +122,15 @@ namespace MiaoWu.App.ViewModels
         public void ReplaceContent(DocumentContentViewModel content)
         {
             Content = content;
+        }
+
+        /// <summary>页签被选中时把激活信号转给内容；内容自己决定是否重读。</summary>
+        public void ActivateContent()
+        {
+            if (_content != null)
+            {
+                _content.OnActivated();
+            }
         }
 
         public void NotifyMetaChanged()

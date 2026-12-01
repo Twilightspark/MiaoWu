@@ -241,6 +241,13 @@ namespace MiaoWu.App.ViewModels
         private readonly ObservableCollection<JobChipItemViewModel> _jobs =
             new ObservableCollection<JobChipItemViewModel>();
 
+        /// <summary>输入卡上方在等的排队消息；运行中发送不再直接插进消息流。</summary>
+        private readonly ObservableCollection<QueuedPromptViewModel> _queuedPrompts =
+            new ObservableCollection<QueuedPromptViewModel>();
+
+        /// <summary>多条排队时默认收起，只显示「N 条排队消息」；单条直接显示内容。</summary>
+        private bool _isQueueExpanded;
+
         private bool _isJobsOpen;
         private string _selectedJobId;
         private string _selectedJobOutput;
@@ -343,6 +350,26 @@ namespace MiaoWu.App.ViewModels
 
             SendCommand = new RelayCommand(() => FireAndForget(SendAsync()), () => CanSend);
             StopCommand = new RelayCommand(() => FireAndForget(StopAsync()), () => IsRunning);
+            SteerQueuedPromptCommand = new RelayCommand(
+                parameter => FireAndForget(SteerQueuedPromptAsync(parameter as QueuedPromptViewModel)),
+                parameter => IsRunning && parameter is QueuedPromptViewModel);
+            EditQueuedPromptCommand = new RelayCommand(
+                parameter => BeginQueuedPromptEdit(parameter as QueuedPromptViewModel),
+                parameter => parameter is QueuedPromptViewModel);
+            SaveQueuedPromptEditCommand = new RelayCommand(
+                parameter => FireAndForget(SaveQueuedPromptEditAsync(parameter as QueuedPromptViewModel)),
+                parameter => parameter is QueuedPromptViewModel);
+            CancelQueuedPromptEditCommand = new RelayCommand(
+                parameter => CancelQueuedPromptEdit(parameter as QueuedPromptViewModel),
+                parameter => parameter is QueuedPromptViewModel);
+            RemoveQueuedPromptCommand = new RelayCommand(
+                parameter => FireAndForget(RemoveQueuedPromptAsync(parameter as QueuedPromptViewModel)),
+                parameter =>
+                {
+                    var item = parameter as QueuedPromptViewModel;
+                    return item != null && item.CanAct;
+                });
+            ToggleQueueCommand = new RelayCommand(ToggleQueue, () => QueuedPromptCount > 1);
             PauseSessionCommand = new RelayCommand(
                 () => FireAndForget(PauseSessionAsync()),
                 () => CanPauseSession);
@@ -472,6 +499,97 @@ namespace MiaoWu.App.ViewModels
 
         /// <summary>输入框下方三个读数：会话统计 / Token 用量 / 上下文已用。</summary>
         public ComposerDockViewModel ComposerDock { get; }
+
+        /// <summary>输入卡上方的队列条：运行中继续发送的消息先在这里等。</summary>
+        public ObservableCollection<QueuedPromptViewModel> QueuedPrompts
+        {
+            get { return _queuedPrompts; }
+        }
+
+        /// <summary>排队条右侧「撤回」：参数是 <see cref="QueuedPromptViewModel"/>。</summary>
+        public RelayCommand RemoveQueuedPromptCommand { get; }
+
+        /// <summary>排队条右侧「插入」：把这条消息插到当前轮次的下一步。</summary>
+        public RelayCommand SteerQueuedPromptCommand { get; }
+
+        /// <summary>排队条右侧「编辑」：行内改文字，保存后仍是同一条排队消息。</summary>
+        public RelayCommand EditQueuedPromptCommand { get; }
+
+        /// <summary>行内编辑的保存 / 取消；参数都是 <see cref="QueuedPromptViewModel"/>。</summary>
+        public RelayCommand SaveQueuedPromptEditCommand { get; }
+
+        public RelayCommand CancelQueuedPromptEditCommand { get; }
+
+        /// <summary>多条排队时的展开 / 收起。</summary>
+        public RelayCommand ToggleQueueCommand { get; }
+
+        public bool HasQueuedPrompts
+        {
+            get { return _queuedPrompts.Count > 0; }
+        }
+
+        /// <summary>多条排队时显示可折叠的数量头；单条直接显示内容行。</summary>
+        public bool HasMultipleQueuedPrompts
+        {
+            get { return _queuedPrompts.Count > 1; }
+        }
+
+        public int QueuedPromptCount
+        {
+            get { return _queuedPrompts.Count; }
+        }
+
+        /// <summary>单条时直接显示内容；多条时默认只显示数量，点开才展开列表。</summary>
+        public bool ShowQueuedPromptRows
+        {
+            get { return _queuedPrompts.Count == 1 || _isQueueExpanded; }
+        }
+
+        public bool IsQueueExpanded
+        {
+            get { return _isQueueExpanded; }
+            private set
+            {
+                if (SetProperty(ref _isQueueExpanded, value))
+                {
+                    OnPropertyChanged(nameof(ShowQueuedPromptRows));
+                }
+            }
+        }
+
+        public string QueuedPromptsHeader
+        {
+            get { return _queuedPrompts.Count + " 条排队消息"; }
+        }
+
+        /// <summary>队列条的读屏名：单条也报内容，多条报数量与状态。</summary>
+        public string QueuedPromptsAutomationName
+        {
+            get
+            {
+                if (_queuedPrompts.Count == 0)
+                {
+                    return "没有排队消息";
+                }
+
+                int steering = 0;
+                foreach (QueuedPromptViewModel item in _queuedPrompts)
+                {
+                    if (item.IsSteering)
+                    {
+                        steering++;
+                    }
+                }
+
+                string name = _queuedPrompts.Count + " 条排队消息";
+                if (steering > 0)
+                {
+                    name += "，" + steering + " 条已插入当前会话";
+                }
+
+                return name;
+            }
+        }
 
         /// <summary>标题栏「后台任务」下拉的行：运行中在前，已结束在后。</summary>
         public ObservableCollection<JobChipItemViewModel> Jobs
@@ -618,7 +736,10 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>输入框工具行右侧只显示临时状态；上下文用量改由下方读数承载。</summary>
+        /// <summary>
+        /// 临时状态文案（重试 / 压缩 / 停止 / 失败说明等），显示在会话标题行右端；
+        /// 输入卡内部不再承载任何提示文字，上下文用量由下方读数行负责。
+        /// </summary>
         public string HeaderText
         {
             get { return _statusText; }
@@ -1418,6 +1539,7 @@ namespace MiaoWu.App.ViewModels
             IsRunning = false;
             SetPausedState(false);
             StatusText = null;
+            ApplyQueue(null);
             // 权限是会话级状态：离开会话就回到安全默认，避免下一段新会话继承完全权限。
             SetPermissionModeState(PermissionMode.WorkspaceWrite, false);
             ComposerDock.Reset();
@@ -1472,7 +1594,7 @@ namespace MiaoWu.App.ViewModels
                 _pendingNewSessionId = sessionId;
                 _pendingNewWorkspace = _workspace;
 
-                StatusText = "已新建会话";
+                // 新建会话不播状态：欢迎态本身就是“已经建好了”，输入卡里不该出现任何提示。
                 SessionListChanged?.Invoke(this, EventArgs.Empty);
                 FocusComposer();
             }
@@ -1547,6 +1669,275 @@ namespace MiaoWu.App.ViewModels
             _pendingNewWorkspace = null;
         }
 
+        /// <summary>
+        /// 用会话排队区的权威快照重绘队列条。按消息 id 复用行对象，状态变化（普通排队 → 已插入）
+        /// 不会让整行重新解码图片；条数变化只在数量文案与展开态上体现。
+        /// </summary>
+        public void ApplyQueue(IReadOnlyList<AgentQueuedInput> inputs)
+        {
+            List<AgentQueuedInput> items = inputs == null
+                ? new List<AgentQueuedInput>()
+                : new List<AgentQueuedInput>(inputs);
+
+            var existing = new Dictionary<string, QueuedPromptViewModel>(StringComparer.Ordinal);
+            foreach (QueuedPromptViewModel item in _queuedPrompts)
+            {
+                existing[item.MessageId] = item;
+            }
+
+            _queuedPrompts.Clear();
+
+            foreach (AgentQueuedInput input in items)
+            {
+                if (input == null || string.IsNullOrEmpty(input.MessageId))
+                {
+                    continue;
+                }
+
+                QueuedPromptViewModel row;
+                if (existing.TryGetValue(input.MessageId, out row))
+                {
+                    existing.Remove(input.MessageId);
+                    row.Apply(input);
+                }
+                else
+                {
+                    row = new QueuedPromptViewModel(input);
+                }
+
+                row.ShowSeparator = _queuedPrompts.Count > 0;
+                _queuedPrompts.Add(row);
+            }
+
+            // 排队从多条变成一条 / 空时自动收起，避免留下一个没有列表的展开头。
+            if (_queuedPrompts.Count <= 1)
+            {
+                IsQueueExpanded = false;
+            }
+
+            bool single = _queuedPrompts.Count == 1;
+            foreach (QueuedPromptViewModel row in _queuedPrompts)
+            {
+                row.ShowLead = single;
+            }
+
+            OnPropertyChanged(nameof(HasQueuedPrompts));
+            OnPropertyChanged(nameof(HasMultipleQueuedPrompts));
+            OnPropertyChanged(nameof(QueuedPromptCount));
+            OnPropertyChanged(nameof(QueuedPromptsHeader));
+            OnPropertyChanged(nameof(QueuedPromptsAutomationName));
+            OnPropertyChanged(nameof(ShowQueuedPromptRows));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void ToggleQueue()
+        {
+            if (_queuedPrompts.Count <= 1)
+            {
+                IsQueueExpanded = false;
+                return;
+            }
+
+            IsQueueExpanded = !_isQueueExpanded;
+        }
+
+        /// <summary>时间线已经拿到这条用户消息：队列条上的回执行同步移除。</summary>
+        private void RemoveQueuedRow(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId))
+            {
+                return;
+            }
+
+            for (int i = _queuedPrompts.Count - 1; i >= 0; i--)
+            {
+                if (!string.Equals(_queuedPrompts[i].MessageId, messageId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                _queuedPrompts.RemoveAt(i);
+                bool single = _queuedPrompts.Count == 1;
+                for (int j = 0; j < _queuedPrompts.Count; j++)
+                {
+                    _queuedPrompts[j].ShowSeparator = j > 0;
+                    _queuedPrompts[j].ShowLead = single;
+                }
+
+                if (_queuedPrompts.Count <= 1)
+                {
+                    IsQueueExpanded = false;
+                }
+
+                OnPropertyChanged(nameof(HasQueuedPrompts));
+                OnPropertyChanged(nameof(HasMultipleQueuedPrompts));
+                OnPropertyChanged(nameof(QueuedPromptCount));
+                OnPropertyChanged(nameof(QueuedPromptsHeader));
+                OnPropertyChanged(nameof(QueuedPromptsAutomationName));
+                OnPropertyChanged(nameof(ShowQueuedPromptRows));
+                CommandManager.InvalidateRequerySuggested();
+                return;
+            }
+        }
+
+        /// <summary>进入某条排队消息的行内编辑；同一时刻只允许编辑一行。</summary>
+        public void BeginQueuedPromptEdit(QueuedPromptViewModel item)
+        {
+            if (item == null)
+            {
+                return;
+            }
+
+            foreach (QueuedPromptViewModel row in _queuedPrompts)
+            {
+                if (!ReferenceEquals(row, item))
+                {
+                    row.CancelEdit();
+                }
+            }
+
+            item.BeginEdit();
+        }
+
+        /// <summary>保存排队消息的新文字；失败时留在编辑态并给出提示。</summary>
+        public Task SaveQueuedPromptEditAsync(QueuedPromptViewModel item)
+        {
+            IAgentSession session = CurrentSession;
+            if (item == null || session == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            string text = (item.EditText ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                StatusText = "排队消息不能为空。";
+                return Task.CompletedTask;
+            }
+
+            try
+            {
+                if (!session.UpdateQueuedInput(item.MessageId, text))
+                {
+                    StatusText = "这条消息已经开始执行，无法编辑。";
+                    item.CancelEdit();
+                }
+                else
+                {
+                    item.EndEdit();
+                }
+
+                ApplyQueue(session.GetQueuedInputs());
+            }
+            catch (Exception exception)
+            {
+                AddNotice("修改失败", exception.Message, true);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public void CancelQueuedPromptEdit(QueuedPromptViewModel item)
+        {
+            if (item != null)
+            {
+                item.CancelEdit();
+            }
+        }
+
+        /// <summary>撤回一条还没开始执行的排队消息；会话侧会把它从收件箱移除。</summary>
+        public Task RemoveQueuedPromptAsync(QueuedPromptViewModel item)
+        {
+            IAgentSession session = CurrentSession;
+            if (item == null || session == null || item.IsSteering)
+            {
+                return Task.CompletedTask;
+            }
+
+            try
+            {
+                if (!session.RemoveQueuedInput(item.MessageId))
+                {
+                    StatusText = "这条消息已经开始执行，无法撤回。";
+                }
+
+                ApplyQueue(session.GetQueuedInputs());
+            }
+            catch (Exception exception)
+            {
+                AddNotice("撤回失败", exception.Message, true);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>把排队消息人工插到当前轮次的下一步（DSH 的 steer）。</summary>
+        public Task SteerQueuedPromptAsync(QueuedPromptViewModel item)
+        {
+            IAgentSession session = CurrentSession;
+            if (item == null || session == null || item.IsSteering)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (!IsRunning)
+            {
+                StatusText = "当前没有正在执行的轮次，消息会按普通排队依次发送。";
+                return Task.CompletedTask;
+            }
+
+            try
+            {
+                if (!session.SteerQueuedInput(item.MessageId))
+                {
+                    StatusText = "这条消息已经开始执行，无法插入。";
+                }
+
+                ApplyQueue(session.GetQueuedInputs());
+            }
+            catch (Exception exception)
+            {
+                AddNotice("插入失败", exception.Message, true);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        private AgentInput BuildInput(
+            string clientId,
+            string text,
+            IReadOnlyList<ComposerImageAttachment> images,
+            bool isContinuation = false)
+        {
+            var blocks = new List<AgentContentBlock>();
+            if (!isContinuation)
+            {
+                blocks.Add(new AgentContentBlock { Type = "text", Text = text });
+            }
+
+            if (images != null)
+            {
+                foreach (ComposerImageAttachment image in images)
+                {
+                    blocks.Add(new AgentContentBlock
+                    {
+                        Type = "image",
+                        MimeType = image.MimeType,
+                        Data = image.Base64Data
+                    });
+                }
+            }
+
+            return new AgentInput
+            {
+                ClientMessageId = clientId,
+                IsContinuation = isContinuation,
+                Blocks = blocks,
+                ProviderId = _selectedModel == null ? null : _selectedModel.ProviderId,
+                ModelId = _selectedModel == null ? null : _selectedModel.ModelId
+            };
+        }
+
         public async Task SendAsync()
         {
             if (_isBusy)
@@ -1557,13 +1948,14 @@ namespace MiaoWu.App.ViewModels
             string text = (_draft ?? string.Empty).Trim();
             bool continueSession = IsContinueMode;
 
-            // 暂停且输入框为空：发送键就是「继续」，发一条“继续”把会话从暂停里带出来。
+            // 「继续」不写任何文字：DSH 的手动继续也是发一条空 user/message，
+            // 由它开新一轮，模型看到的上下文与暂停前一致。
             if (continueSession)
             {
-                text = "继续";
+                text = string.Empty;
             }
 
-            if (text.Length == 0 && ComposerImages.Count == 0)
+            if (text.Length == 0 && ComposerImages.Count == 0 && !continueSession)
             {
                 return;
             }
@@ -1580,6 +1972,15 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            // 正在执行时发送不再把气泡直接插进消息流：先进入会话收件箱，在输入卡上方等。
+            IAgentSession running = CurrentSession;
+            bool queueWhileRunning = running != null && IsRunning && !IsPaused;
+            if (queueWhileRunning && QueuedPromptCount >= 4)
+            {
+                StatusText = "最多排队 4 条消息，先停止当前回答。";
+                return;
+            }
+
             _isBusy = true;
             _isSending = true;
             OnPropertyChanged(nameof(CanSend));
@@ -1587,6 +1988,8 @@ namespace MiaoWu.App.ViewModels
 
             // 发送前把附件钉住：清空草稿会连带清掉 ComposerImages，回调里不能再读集合。
             var outgoingImages = ComposerImages.ToList();
+            UserChatItemViewModel optimistic = null;
+            string clientId = null;
 
             try
             {
@@ -1610,41 +2013,33 @@ namespace MiaoWu.App.ViewModels
                     return;
                 }
 
-                string clientId = "m_" + Guid.NewGuid().ToString("N").Substring(0, 12);
-                var optimistic = new UserChatItemViewModel(clientId, text, _clock(), _clipboard);
-                optimistic.SetImages(outgoingImages);
-                CloseProcessGroup(true, optimistic.Timestamp);
-                Items.Add(optimistic);
-                _userItems[clientId] = optimistic;
-                ComposerTriggers.Close(false);
-                Draft = string.Empty;
-                OnPropertyChanged(nameof(IsEmpty));
+                clientId = "m_" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                AgentInput input = BuildInput(clientId, text, outgoingImages, continueSession);
 
-                try
+                if (queueWhileRunning)
                 {
-                    var blocks = new List<AgentContentBlock>
-                    {
-                        new AgentContentBlock { Type = "text", Text = text }
-                    };
+                    // 排队：气泡不出现、执行过程组不在这里收尾；等轮次结束（或人工插入后
+                    // 到步骤边界）时由会话发布 MessageStarted，消息才会按落盘顺序进入消息流。
+                    ComposerTriggers.Close(false);
+                    Draft = string.Empty;
+                    await session.SendAsync(input, AgentSendMode.Queue, CancellationToken.None);
+                    ApplyQueue(session.GetQueuedInputs());
 
-                    foreach (ComposerImageAttachment image in outgoingImages)
-                    {
-                        blocks.Add(new AgentContentBlock
-                        {
-                            Type = "image",
-                            MimeType = image.MimeType,
-                            Data = image.Base64Data
-                        });
-                    }
+                    ComposerImages.Clear();
+                    OnPropertyChanged(nameof(HasComposerImages));
+                    OnPropertyChanged(nameof(IsContinueMode));
+                    OnPropertyChanged(nameof(ShowSendButton));
+                    OnPropertyChanged(nameof(CanSend));
+                    FocusComposer();
+                    return;
+                }
 
-                    var input = new AgentInput
-                    {
-                        ClientMessageId = clientId,
-                        Blocks = blocks,
-                        ProviderId = _selectedModel == null ? null : _selectedModel.ProviderId,
-                        ModelId = _selectedModel == null ? null : _selectedModel.ModelId
-                    };
-
+                if (continueSession)
+                {
+                    // 继续同样不插气泡：这一轮由会话落下的空用户消息当锚点，
+                    // 消息流里只出现一行轻量的继续记录与新的执行过程组。
+                    ComposerTriggers.Close(false);
+                    Draft = string.Empty;
                     await session.SendAsync(input, AgentSendMode.Queue, CancellationToken.None);
                     IsRunning = true;
                     SetPausedState(false);
@@ -1654,29 +2049,48 @@ namespace MiaoWu.App.ViewModels
                     OnPropertyChanged(nameof(IsContinueMode));
                     OnPropertyChanged(nameof(ShowSendButton));
                     OnPropertyChanged(nameof(CanSend));
-
-                    // 已经发出消息，这个会话不再是“还没操作的空白新会话”。
-                    if (string.Equals(_pendingNewSessionId, _sessionId, StringComparison.Ordinal))
-                    {
-                        ClearPendingNewSession();
-                    }
-
                     FocusComposer();
+                    return;
                 }
-                catch (AgentRunException exception)
+
+                optimistic = new UserChatItemViewModel(clientId, text, _clock(), _clipboard);
+                optimistic.SetImages(outgoingImages);
+                CloseProcessGroup(true, optimistic.Timestamp);
+                Items.Add(optimistic);
+                _userItems[clientId] = optimistic;
+                ComposerTriggers.Close(false);
+                Draft = string.Empty;
+                OnPropertyChanged(nameof(IsEmpty));
+
+                await session.SendAsync(input, AgentSendMode.Queue, CancellationToken.None);
+                IsRunning = true;
+                SetPausedState(false);
+
+                ComposerImages.Clear();
+                OnPropertyChanged(nameof(HasComposerImages));
+                OnPropertyChanged(nameof(IsContinueMode));
+                OnPropertyChanged(nameof(ShowSendButton));
+                OnPropertyChanged(nameof(CanSend));
+
+                // 已经发出消息，这个会话不再是“还没操作的空白新会话”。
+                if (string.Equals(_pendingNewSessionId, _sessionId, StringComparison.Ordinal))
                 {
-                    Items.Remove(optimistic);
-                    _userItems.Remove(clientId);
-                    RestoreDraft(text);
-                    AddNotice("发送失败", exception.Error == null ? exception.Message : exception.Error.Message, true);
+                    ClearPendingNewSession();
                 }
-                catch (Exception exception)
-                {
-                    Items.Remove(optimistic);
-                    _userItems.Remove(clientId);
-                    RestoreDraft(text);
-                    AddNotice("发送失败", exception.Message, true);
-                }
+
+                FocusComposer();
+            }
+            catch (AgentRunException exception)
+            {
+                RollbackOptimistic(optimistic, clientId);
+                RestoreDraft(text);
+                AddNotice("发送失败", exception.Error == null ? exception.Message : exception.Error.Message, true);
+            }
+            catch (Exception exception)
+            {
+                RollbackOptimistic(optimistic, clientId);
+                RestoreDraft(text);
+                AddNotice("发送失败", exception.Message, true);
             }
             finally
             {
@@ -1685,6 +2099,20 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged(nameof(CanSend));
                 OnPropertyChanged(nameof(IsEmpty));
                 CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        private void RollbackOptimistic(UserChatItemViewModel optimistic, string clientId)
+        {
+            if (optimistic == null)
+            {
+                return;
+            }
+
+            Items.Remove(optimistic);
+            if (clientId != null)
+            {
+                _userItems.Remove(clientId);
             }
         }
 
@@ -2066,6 +2494,7 @@ namespace MiaoWu.App.ViewModels
             if (session == null)
             {
                 IsRunning = false;
+                ApplyQueue(null);
                 return;
             }
 
@@ -2078,6 +2507,7 @@ namespace MiaoWu.App.ViewModels
             }
 
             IsRunning = false;
+            ApplyQueue(null);
             StatusText = "已停止";
         }
 
@@ -2097,7 +2527,7 @@ namespace MiaoWu.App.ViewModels
             {
                 await session.PauseAsync(true, CancellationToken.None);
                 SetPausedState(true);
-                StatusText = "已暂停";
+                ApplyQueue(null);
             }
             catch (Exception exception)
             {
@@ -2390,6 +2820,7 @@ namespace MiaoWu.App.ViewModels
             IsRunning = snapshot.State == AgentSessionState.Running || snapshot.State == AgentSessionState.Cancelling;
             SetPermissionModeState(snapshot.PermissionMode, false);
             UpdateMeter(snapshot.Meter);
+            ApplyQueue(snapshot.QueuedInputs);
 
             var snapshotMessages = snapshot.Messages ?? new List<AgentMessage>();
             int compactionBoundary = snapshot.Compaction == null
@@ -2458,7 +2889,8 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(ShowSendButton));
             if (IsPaused && !IsRunning)
             {
-                StatusText = "已暂停";
+                // 暂停态不往标题行写“已暂停”：组的定格与输入卡的「继续」已经是全部提示。
+                StatusText = null;
             }
 
             CommandManager.InvalidateRequerySuggested();
@@ -2478,7 +2910,7 @@ namespace MiaoWu.App.ViewModels
 
                 StatusText = stateChanged.State == AgentSessionState.Cancelling
                     ? (IsPaused ? "正在暂停…" : "正在停止…")
-                    : (IsPaused ? "已暂停" : null);
+                    : null;
                 return;
             }
 
@@ -2500,8 +2932,6 @@ namespace MiaoWu.App.ViewModels
                     {
                         _openGroup.SetPausable(false);
                     }
-
-                    StatusText = "已暂停";
                 }
 
                 return;
@@ -2548,9 +2978,19 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            var queueChanged = evt as SessionQueueChangedEvent;
+            if (queueChanged != null)
+            {
+                ApplyQueue(queueChanged.Items);
+                return;
+            }
+
             var messageStarted = evt as MessageStartedEvent;
             if (messageStarted != null)
             {
+                // 排队项被轮次领取时先把它从队列条移除，再按时间线插入用户气泡；
+                // 这一步在服务端落盘之后，所以不会再把执行过程组从中间切开。
+                RemoveQueuedRow(messageStarted.Message == null ? null : messageStarted.Message.Id);
                 ApplyMessage(messageStarted.Message, false);
                 return;
             }
@@ -2631,7 +3071,7 @@ namespace MiaoWu.App.ViewModels
 
                 CompleteTurn(new DateTimeOffset(_clock()), false, !paused, paused);
                 CloseProcessGroup(true, new DateTimeOffset(_clock()), false, !paused, paused);
-                StatusText = paused ? "已暂停" : "已停止";
+                StatusText = paused ? null : "已停止";
                 RaiseHasRetry();
                 return;
             }
@@ -2720,6 +3160,10 @@ namespace MiaoWu.App.ViewModels
                         CloseProcessGroup(true, message.CreatedAt);
                         var item = new UserChatItemViewModel(message.Id, message.GetText(), message.CreatedAt, _clipboard);
                         item.SetImagesFromBlocks(message.Blocks);
+                        item.IsContinuation = string.Equals(
+                            message.Source,
+                            AgentMessageSources.Continue,
+                            StringComparison.Ordinal);
                         Items.Add(item);
                         _userItems[message.Id] = item;
                         OnPropertyChanged(nameof(IsEmpty));

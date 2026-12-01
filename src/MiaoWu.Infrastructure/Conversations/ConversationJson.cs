@@ -155,6 +155,7 @@ namespace MiaoWu.Infrastructure.Conversations
 
             AddIfNotEmpty(node, "toolCallId", message.ToolCallId);
             AddIfNotEmpty(node, "toolName", message.ToolName);
+            AddIfNotEmpty(node, "source", message.Source);
             if (message.IsError)
             {
                 node["isError"] = JsonValue.From(true);
@@ -188,6 +189,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 ErrorMessage = GetString(node, "error"),
                 ToolCallId = GetString(node, "toolCallId"),
                 ToolName = GetString(node, "toolName"),
+                Source = GetString(node, "source"),
                 IsError = GetBoolean(node, "isError")
             };
 
@@ -376,6 +378,8 @@ namespace MiaoWu.Infrastructure.Conversations
                     node["messageCount"] = JsonValue.From(entry.MessageCount);
                     AddIfNotEmpty(node, "lastModel", entry.LastModel);
                     AddIfNotEmpty(node, "preview", entry.Preview);
+                    AddIfNotEmpty(node, "parentSessionId", entry.ParentSessionId);
+                    AddIfNotEmpty(node, "forkedFromMessageId", entry.ForkedFromMessageId);
                     sessions.Add(node);
                 }
             }
@@ -437,7 +441,9 @@ namespace MiaoWu.Infrastructure.Conversations
                     IsPaused = GetBoolean(node, "paused"),
                     MessageCount = GetInt(node, "messageCount"),
                     LastModel = GetString(node, "lastModel"),
-                    Preview = GetString(node, "preview")
+                    Preview = GetString(node, "preview"),
+                    ParentSessionId = GetString(node, "parentSessionId"),
+                    ForkedFromMessageId = GetString(node, "forkedFromMessageId")
                 });
             }
 

@@ -200,6 +200,51 @@ namespace MiaoWu.Infrastructure.Storage
                 value.ToolOutput.SpillToFile = GetBool(toolOutput, "spillToFile", value.ToolOutput.SpillToFile);
             }
 
+            JsonValue versions = node.Get("versions");
+            if (versions != null && versions.Kind == JsonKind.Object)
+            {
+                value.Versions.Enabled = GetBool(versions, "enabled", value.Versions.Enabled);
+                value.Versions.IntervalMinutes = GetInt(
+                    versions,
+                    "intervalMinutes",
+                    value.Versions.IntervalMinutes);
+                value.Versions.CaptureOnTurnStart = GetBool(
+                    versions,
+                    "captureOnTurnStart",
+                    value.Versions.CaptureOnTurnStart);
+                value.Versions.MaxSnapshots = GetInt(
+                    versions,
+                    "maxSnapshots",
+                    value.Versions.MaxSnapshots);
+                value.Versions.MaxBytes = GetLong(
+                    versions,
+                    "maxBytes",
+                    value.Versions.MaxBytes);
+                value.Versions.MaxFileBytes = GetInt(
+                    versions,
+                    "maxFileBytes",
+                    value.Versions.MaxFileBytes);
+                value.Versions.SensitiveExcludes = GetBool(
+                    versions,
+                    "sensitiveExcludes",
+                    value.Versions.SensitiveExcludes);
+
+                JsonValue excludes = versions.Get("excludes");
+                if (excludes != null && excludes.Kind == JsonKind.Array)
+                {
+                    value.Versions.Excludes.Clear();
+                    foreach (JsonValue item in excludes.Items)
+                    {
+                        if (item != null
+                            && item.Kind == JsonKind.String
+                            && !string.IsNullOrWhiteSpace(item.AsString()))
+                        {
+                            value.Versions.Excludes.Add(item.AsString());
+                        }
+                    }
+                }
+            }
+
             JsonValue skillPaths = node.Get("skillPaths");
             if (skillPaths != null && skillPaths.Kind == JsonKind.Array)
             {
@@ -369,6 +414,27 @@ namespace MiaoWu.Infrastructure.Storage
             toolOutput["spillToFile"] = JsonValue.From(agentValue.ToolOutput.SpillToFile);
             agent["toolOutput"] = toolOutput;
 
+            JsonValue versions = JsonValue.NewObject();
+            versions["enabled"] = JsonValue.From(agentValue.Versions.Enabled);
+            versions["intervalMinutes"] = JsonValue.From(agentValue.Versions.IntervalMinutes);
+            versions["captureOnTurnStart"] = JsonValue.From(agentValue.Versions.CaptureOnTurnStart);
+            versions["maxSnapshots"] = JsonValue.From(agentValue.Versions.MaxSnapshots);
+            versions["maxBytes"] = JsonValue.From(agentValue.Versions.MaxBytes);
+            versions["maxFileBytes"] = JsonValue.From(agentValue.Versions.MaxFileBytes);
+            versions["sensitiveExcludes"] = JsonValue.From(agentValue.Versions.SensitiveExcludes);
+
+            var excludes = JsonValue.NewArray();
+            foreach (string pattern in agentValue.Versions.Excludes ?? new System.Collections.Generic.List<string>())
+            {
+                if (!string.IsNullOrWhiteSpace(pattern))
+                {
+                    excludes.Add(JsonValue.From(pattern));
+                }
+            }
+
+            versions["excludes"] = excludes;
+            agent["versions"] = versions;
+
             var skillPaths = JsonValue.NewArray();
             if (agentValue.SkillPaths != null)
             {
@@ -440,6 +506,12 @@ namespace MiaoWu.Infrastructure.Storage
         {
             JsonValue value = parent == null ? null : parent.Get(key);
             return value == null ? fallback : value.AsInt(fallback);
+        }
+
+        private static long GetLong(JsonValue parent, string key, long fallback)
+        {
+            JsonValue value = parent == null ? null : parent.Get(key);
+            return value == null ? fallback : value.AsLong(fallback);
         }
 
         private static bool GetBool(JsonValue parent, string key, bool fallback)

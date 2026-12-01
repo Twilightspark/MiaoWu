@@ -17,9 +17,13 @@
         WindowStartupLocation="Manual">
     <!-- 两层画刷：切换片段时新片段在下层淡入、旧片段在上层淡出。
          不投影、不加边框，整张窗口只有猫本身可见。 -->
-    <Grid x:Name="Root">
+    <Grid x:Name="Root" RenderTransformOrigin="0.5,1">
+        <!-- 两个独立变换：Hop 只做点击弹跳的 Y 位移，Squash 只做落地压扁（以脚底为原点）。 -->
         <Grid.RenderTransform>
-            <TranslateTransform x:Name="Hop" />
+            <TransformGroup>
+                <ScaleTransform x:Name="Squash" ScaleX="1" ScaleY="1" />
+                <TranslateTransform x:Name="Hop" />
+            </TransformGroup>
         </Grid.RenderTransform>
 
         <Rectangle x:Name="FramePrimary"

@@ -228,14 +228,12 @@ namespace MiaoWu.Tests.Pets
 
             PetSettings pet = UiSettingsPolicy.NormalizePet(new PetSettings
             {
-                Packs = ids,
-                PackSourceUrl = "  https://mirror.example.com/pets/index.json  "
+                Packs = ids
             });
 
             Assert.True(pet.PacksEnabled);
             Assert.Equal(PetSettings.MaxPacks, pet.Packs.Count);
             Assert.Equal("click-extra", pet.Packs[0]);
-            Assert.Equal("https://mirror.example.com/pets/index.json", pet.PackSourceUrl);
         }
 
         private PetPackInstaller CreateInstaller()

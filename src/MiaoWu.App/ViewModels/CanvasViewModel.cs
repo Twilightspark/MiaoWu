@@ -10,11 +10,13 @@ using MiaoWu.App.Mvvm;
 using MiaoWu.App.Resources;
 using MiaoWu.App.Services;
 using MiaoWu.Core.Abstractions;
+using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Documents;
 using MiaoWu.Core.Files;
 using MiaoWu.Core.Markdown;
 using MiaoWu.Core.Settings;
 using MiaoWu.Core.Text;
+using MiaoWu.Core.Versions;
 using MiaoWu.Core.Workspaces;
 
 namespace MiaoWu.App.ViewModels
@@ -29,6 +31,13 @@ namespace MiaoWu.App.ViewModels
         private readonly IClipboardService _clipboard;
         private readonly IFilePicker _filePicker;
         private readonly MarkdownAstCache _markdownCache;
+        private readonly IFileCatalog _fileCatalog;
+        private readonly AppServices _services;
+        private readonly Func<Workspace> _workspaceProvider;
+        private readonly Func<string> _sessionIdProvider;
+        private readonly Func<PermissionMode> _permissionProvider;
+        private readonly Func<string, string, string, string, bool, bool> _confirm;
+        private readonly Func<DateTimeOffset> _now;
         private readonly ObservableCollection<DocumentTabViewModel> _tabs;
 
         private DocumentTabViewModel _selectedTab;
@@ -44,12 +53,25 @@ namespace MiaoWu.App.ViewModels
             IFilePicker filePicker,
             MarkdownAstCache markdownCache,
             UiSettings settings,
-            DateTime now)
+            DateTime now,
+            IFileCatalog fileCatalog = null,
+            AppServices services = null,
+            Func<Workspace> workspaceProvider = null,
+            Func<string> sessionIdProvider = null,
+            Func<PermissionMode> permissionProvider = null,
+            Func<string, string, string, string, bool, bool> confirm = null)
         {
             _previewService = previewService ?? throw new ArgumentNullException(nameof(previewService));
             _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
             _filePicker = filePicker ?? throw new ArgumentNullException(nameof(filePicker));
             _markdownCache = markdownCache ?? throw new ArgumentNullException(nameof(markdownCache));
+            _fileCatalog = fileCatalog;
+            _services = services;
+            _workspaceProvider = workspaceProvider;
+            _sessionIdProvider = sessionIdProvider;
+            _permissionProvider = permissionProvider;
+            _confirm = confirm;
+            _now = () => new DateTimeOffset(now);
 
             _tabs = new ObservableCollection<DocumentTabViewModel>();
 
@@ -59,6 +81,10 @@ namespace MiaoWu.App.ViewModels
                 () => CloseTab(SelectedTab),
                 () => SelectedTab != null);
             AddTabCommand = new RelayCommand(OpenFileFromPicker);
+            ShowStartCommand = new RelayCommand(ShowStart);
+            OpenFileBrowserCommand = new RelayCommand(OpenFileBrowser, HasWorkspace);
+            OpenTerminalCommand = new RelayCommand(OpenTerminal, HasWorkspace);
+            OpenVersionsCommand = new RelayCommand(OpenVersions, HasWorkspace);
             RefreshCommand = new RelayCommand(ReloadSelectedTab, () => SelectedTab != null && SelectedTab.IsFileTab);
             FindCommand = new RelayCommand(ToggleFind, () => CanFind);
             CloseFindCommand = new RelayCommand(CloseFind);
@@ -114,6 +140,10 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(HasTabs));
                 OnPropertyChanged(nameof(IsEmpty));
+                OnPropertyChanged(nameof(IsStartVisible));
+                OnPropertyChanged(nameof(ShowStartHint));
+                OnPropertyChanged(nameof(ShowDocumentToolbar));
+                OnPropertyChanged(nameof(ShowFindBar));
                 OnPropertyChanged(nameof(CanFind));
                 OnPropertyChanged(nameof(ShowTruncationNotice));
                 OnPropertyChanged(nameof(TruncationText));
@@ -122,6 +152,11 @@ namespace MiaoWu.App.ViewModels
                 if (IsFindOpen)
                 {
                     ApplyFind();
+                }
+
+                if (_selectedTab != null)
+                {
+                    _selectedTab.ActivateContent();
                 }
 
                 CommandManager.InvalidateRequerySuggested();
@@ -136,6 +171,29 @@ namespace MiaoWu.App.ViewModels
         public bool IsEmpty
         {
             get { return _tabs.Count == 0; }
+        }
+
+        /// <summary>没有选中标签时右栏显示“开始”页；从开始页点标签会重新选中。</summary>
+        public bool IsStartVisible
+        {
+            get { return _selectedTab == null; }
+        }
+
+        /// <summary>没有工作区时开始页底部给一行提示，卡片仍可点但功能页会说明原因。</summary>
+        public bool ShowStartHint
+        {
+            get { return CurrentWorkspace() == null; }
+        }
+
+        /// <summary>文件 / diff / 命令输出才显示刷新、查找、加入对话这条操作栏。</summary>
+        public bool ShowDocumentToolbar
+        {
+            get { return _selectedTab != null && _selectedTab.IsDocumentTab; }
+        }
+
+        public bool ShowFindBar
+        {
+            get { return ShowDocumentToolbar && _isFindOpen; }
         }
 
         public bool CanFind
@@ -210,6 +268,15 @@ namespace MiaoWu.App.ViewModels
         public RelayCommand CloseSelectedTabCommand { get; }
 
         public RelayCommand AddTabCommand { get; }
+
+        /// <summary>回到右栏“开始”页；标签保持打开，再点标签即可返回。</summary>
+        public RelayCommand ShowStartCommand { get; }
+
+        public RelayCommand OpenFileBrowserCommand { get; }
+
+        public RelayCommand OpenTerminalCommand { get; }
+
+        public RelayCommand OpenVersionsCommand { get; }
 
         public RelayCommand RefreshCommand { get; }
 
@@ -320,6 +387,130 @@ namespace MiaoWu.App.ViewModels
             RaiseStateChanged();
         }
 
+        /// <summary>回到开始页：保留已打开标签，只清空选中项。</summary>
+        public void ShowStart()
+        {
+            SelectedTab = null;
+        }
+
+        /// <summary>开始页“查看文件”：打开工作区文件树页签。</summary>
+        public void OpenFileBrowser()
+        {
+            if (CurrentWorkspace() == null)
+            {
+                return;
+            }
+
+            OpenFunctionTab(
+                DocumentTabKind.FileBrowser,
+                Strings.FileBrowserTitle,
+                () => new FileBrowserDocumentViewModel(this, _fileCatalog, _workspaceProvider));
+        }
+
+        /// <summary>开始页“新建终端”：打开命令面板；命令仍走工具审批与命令沙箱。</summary>
+        public void OpenTerminal()
+        {
+            if (CurrentWorkspace() == null)
+            {
+                return;
+            }
+
+            OpenFunctionTab(
+                DocumentTabKind.Terminal,
+                Strings.TerminalTitle,
+                () => new TerminalDocumentViewModel(
+                    _services,
+                    _workspaceProvider,
+                    _sessionIdProvider,
+                    _permissionProvider));
+        }
+
+        /// <summary>开始页“版本历史”：打开当前工作区的版本列表。</summary>
+        public void OpenVersions()
+        {
+            if (CurrentWorkspace() == null)
+            {
+                return;
+            }
+
+            OpenFunctionTab(
+                DocumentTabKind.Versions,
+                Strings.VersionsTitle,
+                () => new VersionsDocumentViewModel(
+                    _workspaceProvider,
+                    GetVersionService,
+                    _confirm,
+                    _now));
+        }
+
+        /// <summary>
+        /// 工作区切换：文件树 / 终端 / 版本页都绑定旧工作区，直接关掉；
+        /// 文件预览标签与既有行为一致，保留。
+        /// </summary>
+        public void OnWorkspaceChanged()
+        {
+            foreach (DocumentTabViewModel tab in _tabs.ToList())
+            {
+                if (tab.IsFunctionTab)
+                {
+                    CloseTab(tab);
+                }
+            }
+
+            OnPropertyChanged(nameof(ShowStartHint));
+            OnPropertyChanged(nameof(IsStartVisible));
+            OnPropertyChanged(nameof(ShowDocumentToolbar));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private IWorkspaceVersionService GetVersionService()
+        {
+            Workspace workspace = CurrentWorkspace();
+            if (workspace == null || _services == null)
+            {
+                return null;
+            }
+
+            return _services.GetVersionService(workspace);
+        }
+
+        private Workspace CurrentWorkspace()
+        {
+            return _workspaceProvider == null ? null : _workspaceProvider();
+        }
+
+        private bool HasWorkspace()
+        {
+            return CurrentWorkspace() != null;
+        }
+
+        private void OpenFunctionTab(
+            DocumentTabKind kind,
+            string title,
+            Func<DocumentContentViewModel> contentFactory)
+        {
+            DocumentTabViewModel existing = _tabs.FirstOrDefault(t => t.Kind == kind);
+            if (existing != null)
+            {
+                SelectedTab = existing;
+                return;
+            }
+
+            if (_tabs.Count >= TabStripPolicy.MaxTabs)
+            {
+                CloseTab(_tabs[0]);
+            }
+
+            var model = DocumentTab.CreateStatic(kind, title);
+            var tab = new DocumentTabViewModel(this, model, contentFactory(), title);
+            _tabs.Add(tab);
+            SelectedTab = tab;
+
+            OnPropertyChanged(nameof(HasTabs));
+            OnPropertyChanged(nameof(IsEmpty));
+            RaiseStateChanged();
+        }
+
         public void CloseTab(DocumentTabViewModel tab)
         {
             if (tab == null)
@@ -412,6 +603,12 @@ namespace MiaoWu.App.ViewModels
             var tabs = new List<DocumentTab>();
             foreach (DocumentTabViewModel tab in _tabs)
             {
+                // 文件树 / 终端 / 版本是会话内的工作面板，不写进配置；重启后回到开始页。
+                if (tab.IsFunctionTab)
+                {
+                    continue;
+                }
+
                 if (tab.Content != null)
                 {
                     tab.Model.ScrollOffset = tab.Content.ScrollOffset;

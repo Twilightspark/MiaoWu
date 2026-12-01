@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using MiaoWu.App.Services;
@@ -26,13 +27,18 @@ namespace MiaoWu.App.Pet
         private readonly AppServices _services;
         private readonly PetInputMonitor _input;
         private readonly DispatcherTimer _stateTimer;
+        private readonly DispatcherTimer _throwTimer;
+        private readonly Stopwatch _throwClock = new Stopwatch();
         private readonly Func<string> _activeSessionId;
         private readonly Dispatcher _dispatcher;
+        private readonly PetPhysicsOptions _physics = PetPhysicsOptions.Default;
 
         private PetManifest _manifest;
         private PetWindow _window;
         private PetFramePlayer _player;
         private PetBehavior _behavior;
+        private PetThrowSimulation _throw;
+        private bool _hidden;
         private bool _applied;
         private bool _disposed;
 
@@ -68,9 +74,17 @@ namespace MiaoWu.App.Pet
             _stateTimer.Interval = TimeSpan.FromSeconds(1);
             _stateTimer.Tick += OnStateTick;
 
+            // 抛出后的轨迹用 15ms 的帧回调推进：物理自己按 dt 细分，掉帧也不会穿地。
+            _throwTimer = new DispatcherTimer(DispatcherPriority.Render);
+            _throwTimer.Interval = TimeSpan.FromMilliseconds(15);
+            _throwTimer.Tick += OnThrowTick;
+
             _services.PetSettingsChanged += OnPetSettingsChanged;
             _services.Activities.Activity += OnAgentActivity;
         }
+
+        /// <summary>右键菜单「打开窗口」：主窗口由 AppHost 负责，这里只把意图转出去。</summary>
+        public event EventHandler OpenRequested;
 
         /// <summary>按当前设置启动、刷新或收起桌宠。设置页改动与启动都走这里。</summary>
         public void Apply()
@@ -79,6 +93,10 @@ namespace MiaoWu.App.Pet
             {
                 return;
             }
+
+            // 任何一次「按设置应用」都重新露出来：右键菜单的隐藏只是本次会话里收起窗口，
+            // 用户在托盘或设置 → 宠物里再打开时，走的正是这条路。
+            _hidden = false;
 
             try
             {
@@ -106,6 +124,7 @@ namespace MiaoWu.App.Pet
         {
             try
             {
+                SettleThrow();
                 if (_window != null && _window.IsVisible)
                 {
                     _window.Hide();
@@ -117,6 +136,78 @@ namespace MiaoWu.App.Pet
             }
             catch (Exception)
             {
+            }
+        }
+
+        /// <summary>右键菜单藏的桌宠：只是本次会话里收起窗口，不改 <c>ui.pet.enabled</c>。</summary>
+        public bool IsHiddenByMenu
+        {
+            get { return _hidden; }
+        }
+
+        /// <summary>
+        /// 右键菜单「隐藏桌宠」：收起窗口并停掉在输入 / 状态机，但保留素材与设置。
+        /// 想再看到它，托盘「桌面宠物」或设置 → 宠物里重新应用一次即可（<see cref="Apply"/> 会清掉隐藏态）。
+        /// </summary>
+        public void HideByMenu()
+        {
+            if (_disposed || _hidden)
+            {
+                return;
+            }
+
+            _hidden = true;
+            try
+            {
+                SettleThrow();
+                if (_window != null)
+                {
+                    _window.CloseMenu();
+                    _window.PetShown = false;
+                    _window.RefreshMenu();
+                    _window.Hide();
+                }
+
+                _input.Stop();
+                _stateTimer.Stop();
+                _services.Logger.Info("pet.menu", "桌宠已从右键菜单隐藏；可在托盘或设置 → 宠物里重新显示。");
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("pet.menu", "桌宠隐藏失败：" + exception.Message);
+            }
+        }
+
+        /// <summary>右键菜单「显示桌宠」（菜单本身只会在可见时弹出，这里给状态回滚与验收用）。</summary>
+        public void ShowByMenu()
+        {
+            if (_disposed || !_hidden)
+            {
+                return;
+            }
+
+            _hidden = false;
+            try
+            {
+                if (_window == null || !_applied)
+                {
+                    // 没有窗口 / 素材时交给 Apply 决定；这里只把标记放开。
+                    return;
+                }
+
+                _window.PetShown = true;
+                _window.RefreshMenu();
+                if (!_window.IsVisible)
+                {
+                    _window.Show();
+                }
+
+                _input.Start();
+                _stateTimer.Start();
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("pet.menu", "桌宠显示失败：" + exception.Message);
             }
         }
 
@@ -189,6 +280,9 @@ namespace MiaoWu.App.Pet
             {
                 _window.Show();
             }
+
+            _window.PetShown = true;
+            _window.RefreshMenu();
 
             _input.Start();
             _stateTimer.Start();
@@ -263,6 +357,8 @@ namespace MiaoWu.App.Pet
             _window.Clicked += OnPetClicked;
             _window.DragStarted += OnPetDragStarted;
             _window.DragFinished += OnPetDragFinished;
+            _window.OpenWindowRequested += OnOpenWindowRequested;
+            _window.HideToggleRequested += OnHideToggleRequested;
             _player.Completed += OnClipCompleted;
 
             double scale = PetGeometry.NormalizeScale(settings.Scale);
@@ -544,6 +640,9 @@ namespace MiaoWu.App.Pet
 
         private void OnPetClicked(object sender, EventArgs e)
         {
+            // 飞行中被点一下：先落地停稳，再按「被摸」反应，否则状态会卡在拖拽里。
+            SettleThrow();
+
             if (_behavior == null)
             {
                 return;
@@ -554,6 +653,8 @@ namespace MiaoWu.App.Pet
 
         private void OnPetDragStarted(object sender, EventArgs e)
         {
+            // 抓住飞在半空的猫：立刻停住轨迹，不让它一边飞一边跟着鼠标。
+            StopThrow();
             if (_behavior == null)
             {
                 return;
@@ -562,11 +663,169 @@ namespace MiaoWu.App.Pet
             _behavior.BeginDrag(DateTime.UtcNow);
         }
 
-        private void OnPetDragFinished(object sender, EventArgs e)
+        /// <summary>
+        /// 松手：慢放就原地停下（和以前一样只记位置），甩起来就进入抛掷轨迹，
+        /// 撞到工作区边缘反弹、落地压扁，停稳后才写回位置。
+        /// </summary>
+        private void OnPetDragFinished(object sender, PetDragFinishedEventArgs e)
         {
             if (_behavior == null || _window == null)
             {
                 return;
+            }
+
+            ClampWindowIntoWorkArea();
+
+            double velocityX = e == null ? 0 : e.VelocityX;
+            double velocityY = e == null ? 0 : e.VelocityY;
+            double speed = Math.Sqrt(velocityX * velocityX + velocityY * velocityY);
+            if (speed >= _physics.ThrowThreshold && TryBeginThrow(velocityX, velocityY))
+            {
+                return;
+            }
+
+            FinishDrag();
+        }
+
+        /// <summary>
+        /// 按松手速度与窗口当前位置建一条抛掷轨迹。坐标用脚底锚点（<see cref="PetGeometry"/>），
+        /// 身体宽度按画布宽度的 1/4 估，撞墙位置才不会比画布边缘差出一大截。
+        /// </summary>
+        private bool TryBeginThrow(double velocityX, double velocityY)
+        {
+            if (_manifest == null || _window == null)
+            {
+                return false;
+            }
+
+            PetSettings settings = _services.Settings.Ui.Pet ?? UiSettingsPolicy.NormalizePet(null);
+            double scale = PetGeometry.NormalizeScale(settings.Scale);
+
+            double anchorLeft;
+            double anchorTop;
+            PetGeometry.GetAnchor(_manifest, scale, _window.Left, _window.Top, out anchorLeft, out anchorTop);
+
+            Rect work = SystemParameters.WorkArea;
+            double halfWidth = Math.Max(24.0, Math.Min(_manifest.CanvasWidth * scale * 0.25, 140.0));
+            double height = Math.Max(24.0, _manifest.AnchorY * scale);
+
+            _throw = new PetThrowSimulation(
+                _physics,
+                work.Left,
+                work.Top,
+                work.Right,
+                work.Bottom,
+                halfWidth,
+                height,
+                anchorLeft,
+                anchorTop,
+                velocityX,
+                velocityY);
+
+            // 被甩出去时继续播拖拽片段（悬空晃），落地前不要切回待机。
+            if (_player != null)
+            {
+                _player.Resume();
+            }
+
+            _throwClock.Restart();
+            _throwTimer.Start();
+            _services.Logger.Info(
+                "pet.throw",
+                "桌宠被抛出：速度 " + Math.Round(Math.Sqrt(velocityX * velocityX + velocityY * velocityY))
+                + " DIP/s。");
+            return true;
+        }
+
+        private void OnThrowTick(object sender, EventArgs e)
+        {
+            PetThrowSimulation flight = _throw;
+            if (flight == null || _window == null || _manifest == null)
+            {
+                StopThrow();
+                FinishDrag();
+                return;
+            }
+
+            double seconds = _throwClock.Elapsed.TotalSeconds;
+            _throwClock.Restart();
+
+            PetThrowStep step;
+            try
+            {
+                step = flight.Step(seconds);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("pet.throw", "桌宠抛掷推进失败：" + exception.Message);
+                StopThrow();
+                FinishDrag();
+                return;
+            }
+
+            PlaceAtAnchor(flight.AnchorLeft, flight.AnchorTop);
+            if (step.Bounced)
+            {
+                // 撞左右边缘压横轴，落地 / 撞天花板压纵轴。
+                _window.PlaySquash(step.ImpactSpeed, step.Surface == PetImpactSurface.Wall);
+            }
+
+            if (flight.IsAtRest)
+            {
+                StopThrow();
+                FinishDrag();
+            }
+        }
+
+        private void StopThrow()
+        {
+            try
+            {
+                _throwTimer.Stop();
+            }
+            catch (Exception)
+            {
+            }
+
+            _throwClock.Stop();
+            _throw = null;
+        }
+
+        /// <summary>飞行中被打断（隐藏、被抓住、被点）：先结算落地位置，再让状态机退出拖拽态。</summary>
+        private void SettleThrow()
+        {
+            if (_throw == null)
+            {
+                return;
+            }
+
+            StopThrow();
+            FinishDrag();
+        }
+
+        /// <summary>脚底锚点 → 窗口左上角，飞行中每帧都按当前倍率换算一次。</summary>
+        private void PlaceAtAnchor(double anchorLeft, double anchorTop)
+        {
+            if (_window == null || _manifest == null)
+            {
+                return;
+            }
+
+            PetSettings settings = _services.Settings.Ui.Pet ?? UiSettingsPolicy.NormalizePet(null);
+            double scale = PetGeometry.NormalizeScale(settings.Scale);
+
+            double left;
+            double top;
+            PetGeometry.GetWindowOrigin(_manifest, scale, anchorLeft, anchorTop, out left, out top);
+            _window.PlaceAt(left, top);
+        }
+
+        /// <summary>把窗口夹回工作区，至少留 48 的可抓取范围；返回是否真的移动过。</summary>
+        private bool ClampWindowIntoWorkArea()
+        {
+            if (_window == null)
+            {
+                return false;
             }
 
             Rect work = SystemParameters.WorkArea;
@@ -586,12 +845,26 @@ namespace MiaoWu.App.Pet
             if (Math.Abs(left - _window.Left) > 0.5 || Math.Abs(top - _window.Top) > 0.5)
             {
                 _window.PlaceAt(left, top);
+                return true;
             }
+
+            return false;
+        }
+
+        /// <summary>拖拽 / 抛掷结束：记住位置并让状态机退出拖拽态。</summary>
+        private void FinishDrag()
+        {
+            if (_behavior == null || _window == null)
+            {
+                return;
+            }
+
+            ClampWindowIntoWorkArea();
 
             PetSettings pet = _services.Settings.Ui.Pet;
             pet.HasPosition = true;
-            pet.Left = left;
-            pet.Top = top;
+            pet.Left = _window.Left;
+            pet.Top = _window.Top;
             try
             {
                 _services.SaveSettings();
@@ -602,6 +875,27 @@ namespace MiaoWu.App.Pet
             }
 
             _behavior.EndDrag(DateTime.UtcNow);
+        }
+
+        private void OnOpenWindowRequested(object sender, EventArgs e)
+        {
+            EventHandler handler = OpenRequested;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+        }
+
+        private void OnHideToggleRequested(object sender, EventArgs e)
+        {
+            if (_hidden)
+            {
+                ShowByMenu();
+            }
+            else
+            {
+                HideByMenu();
+            }
         }
 
         private void OnClipCompleted(object sender, EventArgs e)
@@ -755,6 +1049,8 @@ namespace MiaoWu.App.Pet
         {
             _ambient = false;
             _ambientDueUtc = DateTime.MaxValue;
+            _hidden = false;
+            StopThrow();
             try
             {
                 _input.Stop();
@@ -782,6 +1078,8 @@ namespace MiaoWu.App.Pet
                 _window.Clicked -= OnPetClicked;
                 _window.DragStarted -= OnPetDragStarted;
                 _window.DragFinished -= OnPetDragFinished;
+                _window.OpenWindowRequested -= OnOpenWindowRequested;
+                _window.HideToggleRequested -= OnHideToggleRequested;
                 try
                 {
                     _window.Close();

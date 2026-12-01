@@ -13,20 +13,27 @@ Pipeline per source file:
    backdrop is not ``#00FF00`` but its greenness is near constant across the
    gradient, while the character's is negative, so one soft threshold keys the
    whole gradient and the light patch with it;
-3. despill the residual green fringe and square the alpha ramp to thin the
-   bright halo the light patch leaves around the paws;
-4. keep only the connected blob that contains the frame centre - this drops
+3. **decontaminate** the semi-transparent edge: estimate the backdrop behind the
+   subject from the alpha=0 pixels and un-mix ``C = a·Cs + (1-a)·B``, which turns
+   the fur/backdrop blend (green spill, bright light-patch rim, 4:2:0 chroma
+   bleed) back into plain fur colour;
+4. **choke** the matte by one source pixel so the outermost ring is fully
+   transparent and no backdrop colour can be composited there at all;
+5. keep only the connected blob that contains the frame centre - this drops
    the watermark and any stray speck of backdrop that keyed as solid;
-5. align the whole source to a shared anchor (median foot position for a
+6. align the whole source to a shared anchor (median foot position for a
    standing clip, frame 0's feet for a clip that starts standing) so two clips
    cut from different videos do not jump when the pet switches between them;
-6. downscale premultiplied (straight-alpha resampling produces fringes), pack
+7. downscale **premultiplied** (straight-alpha resampling pulls the bright
+   backdrop RGB that transparent pixels still carry into the silhouette), pack
    the frames horizontally, and write ``pet.json`` next to the sheets.
 
 The sheets are the bulk of the installer, so every sheet is written as an
 8-bit palette PNG: 256 adaptive entries carry both colour and alpha (the pet is
 a flat-shaded illustration, so 256 entries are visually lossless at 1x) and the
-file comes out about six times smaller than the RGBA original.
+file comes out about six times smaller than the RGBA original.  Floyd-Steinberg
+is *off* by default: dithering scatters the soft alpha ramp into isolated
+speckles, which reads as a hairy/fuzzy rim on the desktop.
 
 The canvas is *fixed* in ``sources.json`` rather than derived from the clips:
 remote action packs are baked in a separate run and have to land on exactly the
@@ -273,14 +280,22 @@ def keep_centre_blob(alpha: np.ndarray, settings: dict | None = None) -> np.ndar
     return alpha * grown.astype(np.float32)
 
 
-def bleed_edge(rgb: np.ndarray, alpha: np.ndarray, passes: int = 6) -> np.ndarray:
+def bleed_edge(rgb: np.ndarray, alpha: np.ndarray, passes: int = 6,
+               solid: float = 0.85, ceiling: float = 0.85) -> np.ndarray:
     """Replace fringe colour with the nearest solid colour inside the subject.
 
     A keyed edge pixel is a blend of fur and backdrop, so it always looks like a
     pale rim over a dark desktop.  Painting the fringe with the interior colour
     and keeping only its alpha removes the rim without eating the silhouette.
+
+    填充必须逐轮把**已经填好的颜色**往外传：早先的版本每轮都从原始 ``rgb``
+    取色，于是只有紧贴实体的一圈是干净的内侧颜色，再往外的渐变带仍然是
+    「毛 + 背景」的混色 —— 缩小到 200px 之后就是那圈看得见的亮边。
+
+    ``ceiling`` 之上只填到 ``solid`` 为止：开了去混色之后中段的颜色已经还原
+    成毛色，不该再被内侧颜色抹平（那样会吃掉胡须和长毛的尖）。
     """
-    known = alpha > 0.85
+    known = alpha > max(solid, ceiling)
     if not known.any():
         return rgb
 
@@ -299,20 +314,89 @@ def bleed_edge(rgb: np.ndarray, alpha: np.ndarray, passes: int = 6) -> np.ndarra
                 yd = slice(max(-dy, 0), height + min(-dy, 0))
                 xs = slice(max(dx, 0), width + min(dx, 0))
                 xd = slice(max(-dx, 0), width + min(-dx, 0))
-                take = known[ys, xs] & pending[yd, xd]
+                take = filled[ys, xs] & pending[yd, xd]
                 if not take.any():
                     continue
                 view_rgb = work[yd, xd]
                 view_fill = filled[yd, xd]
-                view_rgb[take] = rgb[ys, xs][take]
+                view_rgb[take] = work[ys, xs][take]
                 view_fill |= take
-        # 上一轮新填的像素作为下一轮的种子。
-        known = filled.copy()
 
-    fringe = (alpha > 0.02) & (alpha <= 0.85)
+    fringe = (alpha > 0.02) & (alpha <= ceiling)
     out = rgb.copy()
     out[fringe] = work[fringe]
     return out
+
+
+def box_blur(plane: np.ndarray, radius: int) -> np.ndarray:
+    """Separable box blur through an integral image (BCL/Pillow 都没有 F 模式滤波）。"""
+    r = max(1, int(radius))
+    padded = np.pad(plane, r + 1, mode="edge")
+    integral = np.pad(padded.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    k = 2 * r + 1
+    height, width = plane.shape
+    return (integral[k:k + height, k:k + width] - integral[0:height, k:k + width]
+            - integral[k:k + height, 0:width] + integral[0:height, 0:width]) / float(k * k)
+
+
+def background_plate(rgb: np.ndarray, alpha: np.ndarray,
+                     radius: int = 24, shrink: int = 8) -> np.ndarray:
+    """Estimate the backdrop *behind* the subject by normalised convolution.
+
+    背景是平滑的灰绿渐变（加一块亮椭圆光斑），所以只要把 alpha≈0 的像素加权
+    模糊出去，就能拿到被主体挡住的那块背景颜色。缩小 8 倍再做，比全分辨率
+    便宜 64 倍，对渐变没有精度问题。
+    """
+    background = alpha <= 0.02
+    height, width = alpha.shape
+    small_size = (max(8, width // shrink), max(8, height // shrink))
+    small_rgb = np.asarray(
+        Image.fromarray(rgb.clip(0, 255).astype(np.uint8), "RGB")
+        .resize(small_size, Image.BOX)).astype(np.float32)
+    small_mask = np.asarray(
+        Image.fromarray((background * 255).astype(np.uint8), "L")
+        .resize(small_size, Image.BOX)).astype(np.float32) / 255.0
+
+    numerator = np.dstack([box_blur(small_rgb[:, :, c] * small_mask, radius)
+                           for c in range(3)])
+    denominator = box_blur(small_mask, radius)
+    plate = numerator / np.maximum(denominator, 1e-3)[:, :, None]
+    missing = denominator < 1e-3
+    if missing.any():
+        known = small_rgb[small_mask > 0.5]
+        plate[missing] = (np.median(known, axis=0) if len(known)
+                          else np.median(small_rgb.reshape(-1, 3), axis=0))
+    return np.asarray(
+        Image.fromarray(plate.clip(0, 255).astype(np.uint8), "RGB")
+        .resize((width, height), Image.BILINEAR)).astype(np.float32)
+
+
+def decontaminate(rgb: np.ndarray, alpha: np.ndarray, plate: np.ndarray,
+                  floor: float = 0.35, strength: float = 1.0) -> np.ndarray:
+    """Un-mix the backdrop out of semi-transparent edge pixels.
+
+    抠像的 alpha 是覆盖率，边缘像素满足 ``C = a·Cs + (1 - a)·B``；把 B 减掉再
+    除以 a 就还原出主体自己的颜色。这一步同时干掉绿溢色、光斑造成的亮边和
+    视频 4:2:0 色度下采样渗进轮廓的那一圈，比单纯"往内取色"更接近真实毛色。
+    """
+    if strength <= 0:
+        return rgb
+    a = np.maximum(alpha, floor)[:, :, None]
+    unmixed = np.clip((rgb - (1.0 - alpha[:, :, None]) * plate) / a, 0.0, 255.0)
+    return rgb * (1.0 - strength) + unmixed * strength
+
+
+def choke_alpha(alpha: np.ndarray, pixels: int) -> np.ndarray:
+    """Erode the matte by whole source pixels ("matte choke").
+
+    收缩之后，轮廓外侧那 1px 永远是纯透明的，背景色没有机会被合成出来 ——
+    剩下的抗锯齿由最后那次缩小重采样负责，所以边缘不会变硬。
+    """
+    if pixels <= 0:
+        return alpha
+    shrunk = Image.fromarray((alpha * 255.0).astype(np.uint8), "L")
+    shrunk = shrunk.filter(ImageFilter.MinFilter(pixels * 2 + 1))
+    return np.asarray(shrunk).astype(np.float32) / 255.0
 
 
 def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -335,10 +419,25 @@ def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
 
     # 二次方压一下半透明带：光斑在爪边留下的亮边 alpha 落在 0.5~0.9，
     # 这一下把它们推到 0 附近，代价是软边略薄（用连通域外扩补回来）。
-    alpha = np.power(alpha, settings.get("gamma", 2.0))
+    alpha = np.clip(np.power(alpha, settings.get("gamma", 2.0)), 0.0, 1.0)
 
-    # 把边缘像素的颜色换成内侧颜色，去掉"淡绿/发白"的一圈光晕。
-    rgb = bleed_edge(np.dstack([r, g, b]), alpha, int(settings.get("bleed", 8)))
+    rgb = np.dstack([r, g, b])
+
+    # 去背景混色：按「覆盖率」把背景从半透明像素里解出来，绿溢色、光斑亮边
+    # 和色度下采样渗色都在这一步被还原成毛色本身。
+    decontam = float(settings.get("decontam", 1.0))
+    if decontam > 0:
+        plate = background_plate(rgb, alpha)
+        rgb = decontaminate(rgb, alpha, plate,
+                            float(settings.get("decontamFloor", 0.35)), decontam)
+
+    # 兜底：alpha 太低（解出来不可信）的那一圈换成最近的内侧颜色。开了去混色
+    # 之后上游颜色已经是毛色，所以只洗最外面这一条尾巴，别把胡须抹平。
+    ceiling = float(settings.get("bleedCeiling", 0.20 if decontam > 0 else 0.85))
+    rgb = bleed_edge(rgb, alpha, int(settings.get("bleed", 8)), ceiling=ceiling)
+
+    # 收 1 个源像素的轮廓：外侧那圈已经不参与合成了，毛边没有落脚处。
+    alpha = choke_alpha(alpha, int(settings.get("choke", 1)))
 
     alpha = keep_centre_blob(alpha, settings)
 
@@ -401,9 +500,19 @@ def resample(rgba: np.ndarray, scale: float) -> Image.Image:
         return img
     w = max(1, int(round(rgba.shape[1] * scale)))
     h = max(1, int(round(rgba.shape[0] * scale)))
-    pre = img.convert("RGBa")           # premultiplied
-    pre = pre.resize((w, h), Image.LANCZOS)
-    return pre.convert("RGBA")
+    return resize_premultiplied(img, (w, h))
+
+
+def resize_premultiplied(img: Image.Image, size: tuple[int, int],
+                         resample: Image.Resampling = Image.LANCZOS) -> Image.Image:
+    """Resize in straight alpha *after* weighting colour by alpha.
+
+    ``RGBa`` 是预乘模式，Pillow 的 ``resize`` 会自己按 alpha 加权，转回 RGBA
+    时再除回去 —— 透明像素里残留的背景色因此不会渗进轮廓。这就是那条 1px
+    亮边的最后一段来源：整张 plate 里 alpha=0 的位置仍然保留着亮背景的 RGB。
+    """
+    premultiplied = img.convert("RGBa").resize(size, resample)
+    return premultiplied.convert("RGBA")
 
 
 # --------------------------------------------------------------------------
@@ -641,7 +750,7 @@ def render_clip(clip: dict, sources: dict[str, dict], canvas: dict) -> dict | No
         plate = Image.new("RGBA", (src_w, src_h), (0, 0, 0, 0))
         plate.paste(Image.fromarray(rgba, "RGBA"),
                     (-int(round(left)), -int(round(top))))
-        tile = plate.resize((cw, ch), Image.LANCZOS)
+        tile = resize_premultiplied(plate, (cw, ch))
         tiles.append(tile)
         masks.append(frame_mask(tile))
 
@@ -679,12 +788,16 @@ def render_clip(clip: dict, sources: dict[str, dict], canvas: dict) -> dict | No
     }
 
 
-def save_sheet(tiles: list[Image.Image], path: Path, palette: int) -> int:
+def save_sheet(tiles: list[Image.Image], path: Path, palette: int,
+               dither: bool = False) -> int:
     """Pack the frames horizontally and write an 8-bit palette PNG.
 
     256 adaptive entries carry colour *and* alpha in one pass (``fastoctree``
     quantises all four channels), which keeps the soft keyed edge intact while
     cutting the file to roughly a sixth of the RGBA sheet.
+
+    默认关掉 Floyd-Steinberg：抖动会把半透明边缘打散成一粒粒的孤立像素，
+    在桌面上看就是"毛边/砂粒"。有 256 个槽位，平涂插画不抖也不会出色带。
     """
     cw = tiles[0].width
     ch = tiles[0].height
@@ -695,12 +808,12 @@ def save_sheet(tiles: list[Image.Image], path: Path, palette: int) -> int:
     if palette and palette >= 8:
         sheet = sheet.quantize(colors=int(palette),
                                method=Image.FASTOCTREE,
-                               dither=Image.FLOYDSTEINBERG)
+                               dither=Image.FLOYDSTEINBERG if dither else Image.NONE)
     sheet.save(str(path), optimize=True)
     return path.stat().st_size
 
 
-def command_build(config: dict, preview: bool, palette: int) -> None:
+def command_build(config: dict, preview: bool, palette: int, dither: bool = False) -> None:
     if BUILD_ROOT.is_dir():
         shutil.rmtree(BUILD_ROOT)
     BUILD_ROOT.mkdir(parents=True, exist_ok=True)
@@ -729,7 +842,7 @@ def command_build(config: dict, preview: bool, palette: int) -> None:
         tiles = rendered["tiles"]
         worst = max(worst, rendered["clipped"])
         sheet_name = rendered["manifest"]["sheet"]
-        size = save_sheet(tiles, BUILD_ROOT / sheet_name, palette)
+        size = save_sheet(tiles, BUILD_ROOT / sheet_name, palette, dither)
         if palette and palette >= 8:
             rendered["manifest"]["palette"] = int(palette)
         manifest["clips"].append(rendered["manifest"])
@@ -757,7 +870,7 @@ def command_build(config: dict, preview: bool, palette: int) -> None:
           % (total / (1024.0 * 1024.0), palette if palette else "off"))
 
 
-def command_pack(config: dict, preview: bool, palette: int) -> None:
+def command_pack(config: dict, preview: bool, palette: int, dither: bool = False) -> None:
     """Bake every pack in packs.json into a zip + refresh the published index.
 
     Pack clips land on the same pinned canvas as the base pack, so the app can
@@ -791,7 +904,7 @@ def command_pack(config: dict, preview: bool, palette: int) -> None:
             if rendered is None:
                 continue
             worst = max(worst, rendered["clipped"])
-            save_sheet(rendered["tiles"], out_dir / rendered["manifest"]["sheet"], palette)
+            save_sheet(rendered["tiles"], out_dir / rendered["manifest"]["sheet"], palette, dither)
             rendered["manifest"]["palette"] = int(palette)
             clips.append(rendered["manifest"])
             if preview:
@@ -880,6 +993,9 @@ def main() -> int:
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--palette", type=int, default=PALETTE_COLORS,
                         help="palette colours per sheet (0 keeps 32-bit RGBA)")
+    parser.add_argument("--dither", action="store_true",
+                        help="Floyd-Steinberg the palette (default off: dithering "
+                             "speckles the keyed edge)")
     args = parser.parse_args()
 
     os.chdir(REPO_ROOT)
@@ -887,9 +1003,9 @@ def main() -> int:
     if args.command == "probe":
         command_probe(config)
     elif args.command == "pack":
-        command_pack(config, args.preview, args.palette)
+        command_pack(config, args.preview, args.palette, args.dither)
     else:
-        command_build(config, args.preview, args.palette)
+        command_build(config, args.preview, args.palette, args.dither)
     return 0
 
 

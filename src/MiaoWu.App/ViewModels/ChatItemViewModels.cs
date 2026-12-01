@@ -63,6 +63,7 @@ namespace MiaoWu.App.ViewModels
         private readonly IClipboardService _clipboard;
         private string _text;
         private bool _isPending;
+        private bool _isContinuation;
         private DateTimeOffset? _turnStartedAt;
         private DateTimeOffset? _turnEndedAt;
         private bool _turnHasGroup;
@@ -95,6 +96,35 @@ namespace MiaoWu.App.ViewModels
         {
             get { return _isPending; }
             set { SetProperty(ref _isPending, value); }
+        }
+
+        /// <summary>
+        /// 「继续」请求：暂停后点继续发出的空消息。它不进右对齐气泡，只留一行
+        /// 轻量的“继续”记录，用来给这一轮的计时与执行过程组当锚点（对齐 DSH 的继续请求记录）。
+        /// </summary>
+        public bool IsContinuation
+        {
+            get { return _isContinuation; }
+            set
+            {
+                if (SetProperty(ref _isContinuation, value))
+                {
+                    OnPropertyChanged(nameof(ShowBubble));
+                    OnPropertyChanged(nameof(ShowContinueMark));
+                    OnPropertyChanged(nameof(AutomationName));
+                }
+            }
+        }
+
+        /// <summary>普通提问才画气泡；「继续」记录只是一行字。</summary>
+        public bool ShowBubble
+        {
+            get { return !_isContinuation; }
+        }
+
+        public bool ShowContinueMark
+        {
+            get { return _isContinuation; }
         }
 
         /// <summary>本轮是否正在跑；结束（完成 / 失败 / 停止）后为 false。</summary>
@@ -132,7 +162,7 @@ namespace MiaoWu.App.ViewModels
 
         public override string AutomationName
         {
-            get { return "用户消息"; }
+            get { return _isContinuation ? "继续请求" : "用户消息"; }
         }
 
         /// <summary>新的一轮从用户消息时刻起算；重试同一问题时重新开始。</summary>

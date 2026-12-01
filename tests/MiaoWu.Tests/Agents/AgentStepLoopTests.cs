@@ -8,6 +8,7 @@ using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents;
 using MiaoWu.Core.Agents.Goals;
 using MiaoWu.Core.Agents.Tools;
+using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
 using MiaoWu.Infrastructure;
@@ -200,6 +201,276 @@ namespace MiaoWu.Tests.Agents
             Assert.True(steerIndex > 0, "插话没有进入消息历史。");
             Assert.True(answerIndex > steerIndex, "插话应排在下一步的请求之前。");
             Assert.Single(messages, m => m.Role == AgentMessageRole.User && m.GetText() == "补充一句");
+        }
+
+        [Fact]
+        public async Task QueuedInputWaitsOutsideHistoryUntilItsRunStarts()
+        {
+            var executor = new GatedExecutor();
+            IAgentSession session = await CreateSessionAsync(executor, ReadDefinitions());
+
+            _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
+            {
+                Id = "call_1",
+                Name = "read",
+                ArgumentsJson = "{\"path\":\"a.txt\"}"
+            });
+            _api.EnqueueText("第一轮结束。");
+            _api.EnqueueText("第二轮回答。");
+
+            AgentRun first = await session.SendAsync(TextInput("第一问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitForAsync(() => executor.Entered == 1, TimeSpan.FromSeconds(5));
+            AgentRun second = await session.SendAsync(TextInput("第二问"), AgentSendMode.Queue, CancellationToken.None);
+
+            // 排队输入在当前轮次的历史里不可见：既不会进消息流，也不会被下一次请求提前带上。
+            Assert.DoesNotContain(
+                session.Snapshot().Messages,
+                m => m.Role == AgentMessageRole.User && m.GetText() == "第二问");
+            AgentQueuedInput queued = Assert.Single(session.GetQueuedInputs());
+            Assert.Equal("第二问", queued.Text);
+            Assert.False(queued.IsSteering);
+            Assert.Equal(1, session.Snapshot().PendingCount);
+
+            executor.Release();
+            await WaitAsync(first.Completion);
+            await WaitAsync(second.Completion);
+            await WaitIdleAsync(session);
+
+            List<AgentMessage> messages = session.Snapshot().Messages;
+            int firstIndex = messages.FindIndex(m => m.GetText() == "第一问");
+            int secondIndex = messages.FindIndex(m => m.GetText() == "第二问");
+            Assert.True(firstIndex >= 0, "第一问没有进入历史。");
+            Assert.True(secondIndex > firstIndex, "排队消息应在第一轮之后才进入历史。");
+            Assert.Equal("第二轮回答。", messages.Last().GetText());
+            Assert.Empty(session.GetQueuedInputs());
+        }
+
+        [Fact]
+        public async Task UpdateQueuedInputReplacesTextBeforeRunStarts()
+        {
+            var executor = new GatedExecutor();
+            IAgentSession session = await CreateSessionAsync(executor, ReadDefinitions());
+
+            _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
+            {
+                Id = "call_1",
+                Name = "read",
+                ArgumentsJson = "{\"path\":\"a.txt\"}"
+            });
+            _api.EnqueueText("第一轮结束。");
+            _api.EnqueueText("修改后的回答。");
+
+            AgentRun first = await session.SendAsync(TextInput("第一问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitForAsync(() => executor.Entered == 1, TimeSpan.FromSeconds(5));
+            AgentRun second = await session.SendAsync(TextInput("旧文字"), AgentSendMode.Queue, CancellationToken.None);
+
+            AgentQueuedInput queued = Assert.Single(session.GetQueuedInputs());
+            Assert.True(session.UpdateQueuedInput(queued.MessageId, "新文字"));
+            Assert.Equal("新文字", Assert.Single(session.GetQueuedInputs()).Text);
+
+            // 空文字与已领走的消息都不允许改。
+            Assert.False(session.UpdateQueuedInput(queued.MessageId, "  "));
+            Assert.False(session.UpdateQueuedInput("m_missing", "随便"));
+
+            executor.Release();
+            await WaitAsync(first.Completion);
+            await WaitAsync(second.Completion);
+            await WaitIdleAsync(session);
+
+            List<AgentMessage> messages = session.Snapshot().Messages;
+            Assert.Contains(messages, m => m.Role == AgentMessageRole.User && m.GetText() == "新文字");
+            Assert.DoesNotContain(messages, m => m.Role == AgentMessageRole.User && m.GetText() == "旧文字");
+            Assert.Equal("修改后的回答。", messages.Last().GetText());
+            Assert.False(session.UpdateQueuedInput(queued.MessageId, "再来一次"));
+        }
+
+        [Fact]
+        public async Task RemoveQueuedInputDropsMessageAndReleasesPendingSlot()
+        {
+            var executor = new GatedExecutor();
+            IAgentSession session = await CreateSessionAsync(executor, ReadDefinitions());
+
+            _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
+            {
+                Id = "call_1",
+                Name = "read",
+                ArgumentsJson = "{\"path\":\"a.txt\"}"
+            });
+            _api.EnqueueText("第一轮结束。");
+            _api.EnqueueText("不该被消费的回答。");
+
+            AgentRun first = await session.SendAsync(TextInput("第一问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitForAsync(() => executor.Entered == 1, TimeSpan.FromSeconds(5));
+            AgentRun second = await session.SendAsync(TextInput("要撤回的一问"), AgentSendMode.Queue, CancellationToken.None);
+
+            AgentQueuedInput queued = Assert.Single(session.GetQueuedInputs());
+            Assert.True(session.RemoveQueuedInput(queued.MessageId));
+            Assert.Empty(session.GetQueuedInputs());
+            Assert.Equal(0, session.Snapshot().PendingCount);
+            await WaitAsync(second.Completion);
+
+            executor.Release();
+            await WaitAsync(first.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.DoesNotContain("要撤回的一问", session.Snapshot().Messages.Select(m => m.GetText()));
+            Assert.Equal(1, _api.Remaining);
+        }
+
+        [Fact]
+        public async Task SteerQueuedInputMovesMessageToNextStepBoundary()
+        {
+            var executor = new GatedExecutor();
+            IAgentSession session = await CreateSessionAsync(executor, ReadDefinitions());
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
+            {
+                Id = "call_1",
+                Name = "read",
+                ArgumentsJson = "{\"path\":\"a.txt\"}"
+            });
+            _api.EnqueueText("收到插话后的回答。");
+
+            AgentRun first = await session.SendAsync(TextInput("原始问题"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitForAsync(() => executor.Entered == 1, TimeSpan.FromSeconds(5));
+            AgentRun queuedRun = await session.SendAsync(
+                TextInput("补充一句"),
+                AgentSendMode.Queue,
+                CancellationToken.None);
+
+            AgentQueuedInput queued = Assert.Single(session.GetQueuedInputs());
+            Assert.True(session.SteerQueuedInput(queued.MessageId));
+
+            AgentQueuedInput steering = Assert.Single(session.GetQueuedInputs());
+            Assert.True(steering.IsSteering);
+            Assert.DoesNotContain(
+                session.Snapshot().Messages,
+                m => m.Role == AgentMessageRole.User && m.GetText() == "补充一句");
+
+            executor.Release();
+            await WaitAsync(first.Completion);
+            await WaitIdleAsync(session);
+
+            List<AgentMessage> messages = session.Snapshot().Messages;
+            int assistantIndex = messages.FindIndex(
+                m => m.Role == AgentMessageRole.Assistant && m.GetText().Length == 0);
+            int steerIndex = messages.FindIndex(
+                m => m.Role == AgentMessageRole.User && m.GetText() == "补充一句");
+            int answerIndex = messages.FindIndex(
+                m => m.GetText() == "收到插话后的回答。");
+
+            Assert.True(steerIndex > assistantIndex, "插话应排在上一步的助手消息之后。");
+            Assert.True(answerIndex > steerIndex, "插话应排在下一步的请求之前。");
+            Assert.Empty(session.GetQueuedInputs());
+
+            IReadOnlyList<AgentEvent> events = sink.Events;
+            int toolDone = IndexOf(events, e => e is ToolExecutionCompletedEvent);
+            int steerStarted = IndexOf(events, e =>
+                e is MessageStartedEvent
+                && ((MessageStartedEvent)e).Message != null
+                && ((MessageStartedEvent)e).Message.GetText() == "补充一句");
+            Assert.True(toolDone >= 0 && steerStarted > toolDone,
+                "插话应在当前步骤的工具执行完成之后才发布。");
+            Assert.True(IndexOf(events, e => e is SessionQueueChangedEvent) >= 0);
+            Assert.NotNull(queuedRun);
+        }
+
+        /// <summary>
+        /// 暂停后的「继续」对齐 DSH：发一条空的用户消息开新一轮，请求里不添加任何继续文本，
+        /// 历史里只留一条没有内容块的锚点（轮次计时与执行过程组都挂在它下面）。
+        /// </summary>
+        [Fact]
+        public async Task ContinuationResumesWithAnEmptyUserMessageAndNoContinueText()
+        {
+            IAgentSession session = await CreateSessionAsync(new ImmediateExecutor(), ReadDefinitions());
+
+            _api.EnqueueText("第一轮回答。");
+            AgentRun first = await session.SendAsync(TextInput("第一问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(first.Completion);
+            await WaitIdleAsync(session);
+
+            await session.PauseAsync(true, CancellationToken.None);
+            Assert.True(session.IsPaused);
+
+            _api.EnqueueText("接着做完了。");
+            AgentRun second = await session.SendAsync(
+                new AgentInput
+                {
+                    ClientMessageId = "m_continue",
+                    Blocks = new List<AgentContentBlock>(),
+                    IsContinuation = true
+                },
+                AgentSendMode.Queue,
+                CancellationToken.None);
+            await WaitAsync(second.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.False(session.IsPaused);
+
+            // 历史里有一条空用户消息当锚点，没有文本块，也没被塞进「继续」两个字。
+            AgentMessage anchor = Assert.Single(
+                session.Snapshot().Messages,
+                m => m.Role == AgentMessageRole.User && m.Source == AgentMessageSources.Continue);
+            Assert.Empty(anchor.Blocks);
+            Assert.Equal(string.Empty, anchor.GetText());
+
+            // 这一轮的请求与暂停前等价：只有「第一问」一条用户文本。
+            LlmRequest request = _api.LastRequest;
+            Assert.NotNull(request);
+            Assert.Equal(1, request.Messages.Count(m => m.Role == "user"));
+            Assert.DoesNotContain(
+                request.Messages,
+                m => m.Content.Any(c => c.Type == "text" && (c.Text ?? string.Empty).Contains("继续")));
+            Assert.Equal("接着做完了。", session.Snapshot().Messages.Last().GetText());
+        }
+
+        /// <summary>继续请求的 source 要落盘：重新进入会话后那一行仍是轻量记录，不是空气泡。</summary>
+        [Fact]
+        public async Task ContinuationAnchorSurvivesTranscriptReplay()
+        {
+            IAgentSession session = await CreateSessionAsync(new ImmediateExecutor(), ReadDefinitions());
+
+            _api.EnqueueText("第一轮回答。");
+            AgentRun first = await session.SendAsync(TextInput("第一问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(first.Completion);
+            await WaitIdleAsync(session);
+
+            await session.PauseAsync(true, CancellationToken.None);
+            _api.EnqueueText("接着做完了。");
+            AgentRun second = await session.SendAsync(
+                new AgentInput
+                {
+                    ClientMessageId = "m_continue",
+                    Blocks = new List<AgentContentBlock>(),
+                    IsContinuation = true
+                },
+                AgentSendMode.Queue,
+                CancellationToken.None);
+            await WaitAsync(second.Completion);
+            await WaitIdleAsync(session);
+
+            ConversationTranscript transcript = await _store.LoadAsync(
+                session.Snapshot().SessionId,
+                CancellationToken.None);
+            AgentMessage anchor = Assert.Single(
+                transcript.Messages,
+                m => m.Role == AgentMessageRole.User && m.Source == AgentMessageSources.Continue);
+            Assert.Empty(anchor.Blocks);
+        }
+
+        private static int IndexOf(IReadOnlyList<AgentEvent> events, Func<AgentEvent, bool> predicate)
+        {
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (predicate(events[i]))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         [Fact]

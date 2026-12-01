@@ -29,6 +29,19 @@
         <Border Background="Transparent" />
     </DataTemplate>
 
+    <!-- 右栏功能页：工作区文件树 / 命令终端 / 版本历史 -->
+    <DataTemplate DataType="{x:Type vm:FileBrowserDocumentViewModel}">
+        <views:FileBrowserView />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:TerminalDocumentViewModel}">
+        <views:TerminalPanelView />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:VersionsDocumentViewModel}">
+        <views:VersionsPanelView />
+    </DataTemplate>
+
     <DataTemplate DataType="{x:Type vm:MarkdownDocumentViewModel}">
         <views:MarkdownDocumentView />
     </DataTemplate>

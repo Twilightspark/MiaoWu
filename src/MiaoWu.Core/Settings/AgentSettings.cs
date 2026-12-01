@@ -102,6 +102,7 @@ namespace MiaoWu.Core.Settings
             MaxParallelReadTools = 4;
             ApprovalPolicy = ToolApprovalPolicy.Ask;
             ToolOutput = new ToolOutputSettings();
+            Versions = new WorkspaceVersionSettings();
             SkillsEnabled = true;
             ContextFilesEnabled = true;
             AutoTitle = true;
@@ -158,6 +159,9 @@ namespace MiaoWu.Core.Settings
         public ToolApprovalPolicy ApprovalPolicy { get; set; }
 
         public ToolOutputSettings ToolOutput { get; set; }
+
+        /// <summary>工作区版本历史（自动保存 / 每轮提问检查点 / 容量上限）。</summary>
+        public WorkspaceVersionSettings Versions { get; set; }
 
         public bool SkillsEnabled { get; set; }
 
@@ -224,6 +228,7 @@ namespace MiaoWu.Core.Settings
                         MaxBytes = ToolOutput.MaxBytes,
                         SpillToFile = ToolOutput.SpillToFile
                     },
+                Versions = Versions == null ? new WorkspaceVersionSettings() : Versions.Clone(),
                 SkillsEnabled = SkillsEnabled,
                 SkillPaths = SkillPaths == null ? null : new List<string>(SkillPaths),
                 ContextFilesEnabled = ContextFilesEnabled,
@@ -277,6 +282,8 @@ namespace MiaoWu.Core.Settings
 
             value.ToolOutput.MaxLines = Clamp(value.ToolOutput.MaxLines, 100, 10000, 2000);
             value.ToolOutput.MaxBytes = Clamp(value.ToolOutput.MaxBytes, 4096, 1048576, 51200);
+
+            value.Versions = WorkspaceVersionSettings.Normalize(value.Versions);
 
             if (value.SkillPaths == null)
             {

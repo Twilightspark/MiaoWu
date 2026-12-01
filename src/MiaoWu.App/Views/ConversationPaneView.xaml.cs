@@ -1118,6 +1118,69 @@ namespace MiaoWu.App.Views
             }
         }
 
+        /// <summary>进入排队消息的行内编辑后把焦点交给输入框，并把全文选中方便整体替换。</summary>
+        private void OnQueueEditorLoaded(object sender, RoutedEventArgs e)
+        {
+            FocusQueueEditor(sender as TextBox);
+        }
+
+        /// <summary>编辑行从隐藏变可见时再抢一次焦点（模板加载时它还是收起状态）。</summary>
+        private void OnQueueEditorVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (e.NewValue is bool && (bool)e.NewValue)
+            {
+                FocusQueueEditor(sender as TextBox);
+            }
+        }
+
+        private static void FocusQueueEditor(TextBox box)
+        {
+            if (box == null || !box.IsVisible)
+            {
+                return;
+            }
+
+            box.Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    if (box.IsVisible)
+                    {
+                        box.Focus();
+                        box.SelectAll();
+                    }
+                }),
+                DispatcherPriority.Input);
+        }
+
+        /// <summary>排队消息行内编辑：Enter 保存、Shift+Enter 换行、Esc 取消。</summary>
+        private void OnQueueEditorKeyDown(object sender, KeyEventArgs e)
+        {
+            // 输入法组词期间 WPF 报 ImeProcessed；候选回车不能当成保存。
+            if (e.Key == Key.ImeProcessed || e.Key == Key.System)
+            {
+                return;
+            }
+
+            var box = sender as TextBox;
+            var row = box == null ? null : box.DataContext as QueuedPromptViewModel;
+            var viewModel = DataContext as ConversationViewModel;
+            if (row == null || viewModel == null)
+            {
+                return;
+            }
+
+            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+            {
+                e.Handled = true;
+                viewModel.SaveQueuedPromptEditCommand.Execute(row);
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                viewModel.CancelQueuedPromptEditCommand.Execute(row);
+            }
+        }
+
         private static T FindChild<T>(DependencyObject parent) where T : DependencyObject
         {
             if (parent == null)

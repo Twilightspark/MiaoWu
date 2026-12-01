@@ -179,7 +179,14 @@ namespace MiaoWu.App.ViewModels
                 filePicker,
                 new MarkdownAstCache(),
                 _settings.Ui,
-                now());
+                now(),
+                fileCatalog,
+                _services,
+                () => Left.ActiveWorkspace == null ? null : Left.ActiveWorkspace.Model,
+                () => Conversation == null ? null : Conversation.SessionId,
+                () => Conversation == null ? PermissionMode.WorkspaceWrite : Conversation.SelectedPermissionMode,
+                (title, message, confirmText, cancelText, destructive) =>
+                    ConfirmPrompt.Confirm(title, message, confirmText, cancelText, destructive));
 
             Overlay = new OverlayViewModel();
             ClosePrompt = new ClosePromptViewModel();
@@ -1225,6 +1232,11 @@ namespace MiaoWu.App.ViewModels
             string workspaceId = model == null ? null : model.Id;
             bool workspaceChanged = !string.Equals(_lastWorkspaceId, workspaceId, StringComparison.Ordinal);
             _lastWorkspaceId = workspaceId;
+            if (workspaceChanged && Canvas != null)
+            {
+                Canvas.OnWorkspaceChanged();
+            }
+
             if (workspaceChanged && Market != null && Market.IsOpen)
             {
                 Market.OnWorkspaceChanged();

@@ -69,9 +69,17 @@ namespace MiaoWu.App.ViewModels
             get { return _meter.Usage != null && _meter.Usage.Total > 0; }
         }
 
+        /// <summary>
+        /// 上下文读数只在会话里已经有对话消息时才出现：新会话的占用全是系统提示与工具定义的
+        /// 基线（常见 3%），对用户没有参考价值，欢迎态下方不该挂一个环形图标。
+        /// </summary>
         public bool HasContext
         {
-            get { return _meter.Context != null && _meter.Context.HasData; }
+            get
+            {
+                SessionContextUsage context = _meter.Context;
+                return context != null && context.HasData && context.MessageTokens > 0;
+            }
         }
 
         public bool HasAny

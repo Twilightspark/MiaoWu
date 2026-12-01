@@ -615,4 +615,184 @@
   <data name="DocumentScrollAutomation" xml:space="preserve">
     <value>文档正文</value>
   </data>
+  <data name="StartTitle" xml:space="preserve">
+    <value>开始</value>
+  </data>
+  <data name="StartAutomation" xml:space="preserve">
+    <value>右栏开始页</value>
+  </data>
+  <data name="StartHint" xml:space="preserve">
+    <value>也可以把文件拖到对话里，或直接让智能体处理。</value>
+  </data>
+  <data name="StartOpenFilesTitle" xml:space="preserve">
+    <value>查看文件</value>
+  </data>
+  <data name="StartOpenFilesBody" xml:space="preserve">
+    <value>浏览会话工作区的文件</value>
+  </data>
+  <data name="StartTerminalTitle" xml:space="preserve">
+    <value>新建终端</value>
+  </data>
+  <data name="StartTerminalBody" xml:space="preserve">
+    <value>在会话工作区运行命令</value>
+  </data>
+  <data name="StartVersionsTitle" xml:space="preserve">
+    <value>版本历史</value>
+  </data>
+  <data name="StartVersionsBody" xml:space="preserve">
+    <value>查看工作区的版本记录</value>
+  </data>
+  <data name="StartNoWorkspace" xml:space="preserve">
+    <value>请先在左栏选择或新建一个工作区。</value>
+  </data>
+  <data name="FileBrowserTitle" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="FileBrowserRefresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="FileBrowserEmpty" xml:space="preserve">
+    <value>这个工作区还没有文件。</value>
+  </data>
+  <data name="FileBrowserNoWorkspace" xml:space="preserve">
+    <value>请先在左栏选择或新建一个工作区。</value>
+  </data>
+  <data name="FileBrowserAutomation" xml:space="preserve">
+    <value>工作区文件</value>
+  </data>
+  <data name="TerminalTitle" xml:space="preserve">
+    <value>终端</value>
+  </data>
+  <data name="TerminalInputHint" xml:space="preserve">
+    <value>输入命令，Enter 运行</value>
+  </data>
+  <data name="TerminalRun" xml:space="preserve">
+    <value>运行</value>
+  </data>
+  <data name="TerminalStop" xml:space="preserve">
+    <value>停止</value>
+  </data>
+  <data name="TerminalClear" xml:space="preserve">
+    <value>清空</value>
+  </data>
+  <data name="TerminalReady" xml:space="preserve">
+    <value>就绪</value>
+  </data>
+  <data name="TerminalRunning" xml:space="preserve">
+    <value>正在运行…</value>
+  </data>
+  <data name="TerminalNoWorkspace" xml:space="preserve">
+    <value>请先在左栏选择或新建一个工作区。</value>
+  </data>
+  <data name="TerminalNeedsSession" xml:space="preserve">
+    <value>命令需要挂在会话上执行，请先打开一个会话。</value>
+  </data>
+  <data name="TerminalSandboxedHint" xml:space="preserve">
+    <value>默认权限：命令在受限沙箱内执行，只能写工作区。</value>
+  </data>
+  <data name="TerminalFullAccessHint" xml:space="preserve">
+    <value>完全权限：命令不受沙箱限制，请确认命令来源。</value>
+  </data>
+  <data name="TerminalUnavailable" xml:space="preserve">
+    <value>终端服务未就绪。</value>
+  </data>
+  <data name="TerminalAutomation" xml:space="preserve">
+    <value>终端输出</value>
+  </data>
+  <data name="VersionsTitle" xml:space="preserve">
+    <value>版本历史</value>
+  </data>
+  <data name="VersionsSaveNow" xml:space="preserve">
+    <value>立即保存</value>
+  </data>
+  <data name="VersionsRefresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="VersionsEmptyTitle" xml:space="preserve">
+    <value>还没有版本</value>
+  </data>
+  <data name="VersionsEmptyBody" xml:space="preserve">
+    <value>每 10 分钟会自动记录；也可以现在保存一个。</value>
+  </data>
+  <data name="VersionsNoWorkspace" xml:space="preserve">
+    <value>请先在左栏选择或新建一个工作区。</value>
+  </data>
+  <data name="VersionsNoSelection" xml:space="preserve">
+    <value>选择一个版本查看详情。</value>
+  </data>
+  <data name="VersionsCurrent" xml:space="preserve">
+    <value>当前</value>
+  </data>
+  <data name="VersionsRestore" xml:space="preserve">
+    <value>恢复到此版本</value>
+  </data>
+  <data name="VersionsRestoreTitle" xml:space="preserve">
+    <value>恢复到这个版本？</value>
+  </data>
+  <data name="VersionsRestoreConfirm" xml:space="preserve">
+    <value>恢复</value>
+  </data>
+  <data name="VersionsSaved" xml:space="preserve">
+    <value>已保存一个新版本。</value>
+  </data>
+  <data name="VersionsRestored" xml:space="preserve">
+    <value>已恢复；恢复前的状态已保存为新版本。</value>
+  </data>
+  <data name="VersionsLoadFailed" xml:space="preserve">
+    <value>读取版本历史失败：</value>
+  </data>
+  <data name="VersionsBusy" xml:space="preserve">
+    <value>版本库正忙，请稍后再试。</value>
+  </data>
+  <data name="VersionsDetailFiles" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="VersionsChangedFiles" xml:space="preserve">
+    <value>变更文件</value>
+  </data>
+  <data name="VersionsAutoPaused" xml:space="preserve">
+    <value>自动保存已暂停</value>
+  </data>
+  <data name="VersionsAutoOff" xml:space="preserve">
+    <value>自动保存已关闭</value>
+  </data>
+  <data name="VersionsAutomation" xml:space="preserve">
+    <value>版本列表</value>
+  </data>
+  <data name="VersionsStatusFormat" xml:space="preserve">
+    <value>已用 {0} / {1} · 最近保存 {2}</value>
+  </data>
+  <data name="VersionsRestorePlanFormat" xml:space="preserve">
+    <value>将修改 {0} 个、恢复 {1} 个、删除 {2} 个文件。&#10;当前状态会先保存为一个新版本，随时可以回来。</value>
+  </data>
+  <data name="VersionFileCountFormat" xml:space="preserve">
+    <value>{0} 个文件</value>
+  </data>
+  <data name="VersionChangesFormat" xml:space="preserve">
+    <value>新增 {0} · 修改 {1} · 删除 {2}</value>
+  </data>
+  <data name="VersionTriggerAuto" xml:space="preserve">
+    <value>自动保存</value>
+  </data>
+  <data name="VersionTriggerManual" xml:space="preserve">
+    <value>手动保存</value>
+  </data>
+  <data name="VersionTriggerPreRestore" xml:space="preserve">
+    <value>回退前保存</value>
+  </data>
+  <data name="VersionTriggerSessionStart" xml:space="preserve">
+    <value>会话开始</value>
+  </data>
+  <data name="VersionTriggerStartup" xml:space="preserve">
+    <value>启动时</value>
+  </data>
+  <data name="VersionTriggerExit" xml:space="preserve">
+    <value>退出时</value>
+  </data>
+  <data name="VersionTriggerEdit" xml:space="preserve">
+    <value>编辑提问前</value>
+  </data>
+  <data name="VersionsUnavailable" xml:space="preserve">
+    <value>版本历史服务未就绪。</value>
+  </data>
 </root>

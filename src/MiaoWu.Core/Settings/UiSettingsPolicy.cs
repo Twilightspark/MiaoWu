@@ -139,9 +139,6 @@ namespace MiaoWu.Core.Settings
         /// </summary>
         public bool PacksEnabled { get; set; }
 
-        /// <summary>动作包索引地址；空表示用内置的官方地址。</summary>
-        public string PackSourceUrl { get; set; }
-
         /// <summary>已启用的动作包 id；已下载但不在列表里的包只是躺在磁盘上。</summary>
         public List<string> Packs { get; set; }
 
@@ -157,7 +154,6 @@ namespace MiaoWu.Core.Settings
                 Left = Left,
                 Top = Top,
                 PacksEnabled = PacksEnabled,
-                PackSourceUrl = PackSourceUrl,
                 Packs = Packs == null ? new List<string>() : new List<string>(Packs)
             };
         }
@@ -335,10 +331,6 @@ namespace MiaoWu.Core.Settings
                 value.Left = 0;
                 value.Top = 0;
             }
-
-            value.PackSourceUrl = string.IsNullOrWhiteSpace(value.PackSourceUrl)
-                ? null
-                : value.PackSourceUrl.Trim();
 
             var packs = new List<string>();
             if (value.Packs != null)

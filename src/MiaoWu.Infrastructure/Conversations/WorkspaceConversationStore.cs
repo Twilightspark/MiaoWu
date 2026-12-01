@@ -664,35 +664,257 @@ namespace MiaoWu.Infrastructure.Conversations
             return Task.CompletedTask;
         }
 
-        public Task DeleteAsync(string sessionId, CancellationToken cancellationToken)
+        public Task AppendTurnCheckpointAsync(
+            string sessionId,
+            MiaoWu.Core.Versions.TurnCheckpoint checkpoint,
+            CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             RequireSessionId(sessionId);
+            if (checkpoint == null
+                || !MiaoWu.Core.Versions.VersionIds.IsValid(checkpoint.SnapshotId))
+            {
+                throw new ArgumentException("检查点缺少合法的快照 id。", nameof(checkpoint));
+            }
 
-            string path = AgentWorkspaceLayout.GetSessionFilePath(_workspacePath, sessionId);
+            string path = RequireSessionFile(sessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
             lock (GetSessionGate(sessionId))
             {
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
+                JsonValue body = JsonValue.NewObject();
+                body["snapshot"] = JsonValue.From(checkpoint.SnapshotId);
+                body["turn"] = JsonValue.From(checkpoint.Turn);
+                AppendEvent(sessionId, path, now, "turn.checkpoint", body);
 
-                long ignored;
-                _lastSequences.TryRemove(sessionId, out ignored);
-
+                // 检查点不影响消息计数，只顺带把会话的更新时间往前推。
                 lock (_indexGate)
                 {
                     ConversationIndex index = GetIndexUnsafe();
-                    index.Sessions.RemoveAll(e => string.Equals(
-                        e.SessionId,
-                        sessionId,
-                        StringComparison.Ordinal));
-                    MarkIndexDirty(index, persist: true);
+                    ConversationIndexEntry entry = FindEntry(index, sessionId);
+                    if (entry != null)
+                    {
+                        entry.UpdatedAt = now;
+                        MarkIndexDirty(index, persist: true);
+                    }
                 }
             }
 
             return Task.CompletedTask;
         }
+
+        /// <summary>
+        /// 从一条用户提问处把会话分叉成新文件：只复制这条提问之前的消息前缀，
+        /// 新会话首行带 <c>fork</c> 元数据；原会话完全不受影响。
+        /// </summary>
+        public Task<string> ForkAsync(
+            string sessionId,
+            string atMessageId,
+            string title,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(sessionId);
+            if (string.IsNullOrWhiteSpace(atMessageId))
+            {
+                throw new ArgumentException("分叉点的消息 ID 不能为空。", nameof(atMessageId));
+            }
+
+            EnsureCreated();
+            string sourcePath = AgentWorkspaceLayout.GetSessionFilePath(_workspacePath, sessionId);
+
+            lock (GetSessionGate(sessionId))
+            {
+                if (!File.Exists(sourcePath))
+                {
+                    return Task.FromResult<string>(null);
+                }
+
+                ConversationTranscript source = Replay(sessionId, sourcePath);
+                int split = -1;
+                for (int i = 0; i < source.Messages.Count; i++)
+                {
+                    AgentMessage candidate = source.Messages[i];
+                    if (candidate != null
+                        && candidate.Role == AgentMessageRole.User
+                        && string.Equals(candidate.Id, atMessageId, StringComparison.Ordinal))
+                    {
+                        split = i;
+                        break;
+                    }
+                }
+
+                if (split < 0)
+                {
+                    return Task.FromResult<string>(null);
+                }
+
+                var prefix = source.Messages.GetRange(0, split);
+                DateTimeOffset now = _clock.UtcNow;
+                string newId = CreateUniqueSessionId();
+                string newTitle = string.IsNullOrWhiteSpace(title)
+                    ? BuildBranchTitle(source, sessionId)
+                    : NormalizeTitle(title);
+
+                string path = AgentWorkspaceLayout.GetSessionFilePath(_workspacePath, newId);
+                long sequence = 0;
+                var builder = new StringBuilder();
+
+                JsonValue created = JsonValue.NewObject();
+                created["title"] = JsonValue.From(newTitle);
+                created["workspaceId"] = JsonValue.From(_workspaceId);
+
+                if (!string.IsNullOrEmpty(source.ProviderId) || !string.IsNullOrEmpty(source.ModelId))
+                {
+                    JsonValue model = JsonValue.NewObject();
+                    AddIfNotEmpty(model, "providerId", source.ProviderId);
+                    AddIfNotEmpty(model, "modelId", source.ModelId);
+                    created["model"] = model;
+                }
+
+                JsonValue fork = JsonValue.NewObject();
+                fork["from"] = JsonValue.From(sessionId);
+                fork["at"] = JsonValue.From(atMessageId);
+                fork["atSeq"] = JsonValue.From(split);
+                created["fork"] = fork;
+                AppendLine(builder, ref sequence, now, "session.created", created);
+
+                foreach (AgentMessage message in prefix)
+                {
+                    if (message == null)
+                    {
+                        continue;
+                    }
+
+                    JsonValue added = JsonValue.NewObject();
+                    added["message"] = ConversationJson.WriteMessage(message);
+                    AppendLine(builder, ref sequence, now, "message.added", added);
+
+                    if (message.Role == AgentMessageRole.Assistant
+                        && (message.Status == AgentMessageStatus.Completed
+                            || message.Status == AgentMessageStatus.Failed))
+                    {
+                        JsonValue completed = JsonValue.NewObject();
+                        completed["messageId"] = JsonValue.From(message.Id);
+                        completed["blocks"] = WriteBlocks(message.Blocks);
+                        if (message.Usage != null)
+                        {
+                            completed["usage"] = ConversationJson.WriteUsage(message.Usage);
+                        }
+
+                        if (message.Status == AgentMessageStatus.Failed)
+                        {
+                            completed["error"] = ConversationJson.WriteError(AgentError.Create(
+                                AgentErrorKind.Unknown,
+                                message.ErrorMessage ?? "分支前缀里的失败消息"));
+                        }
+                        else
+                        {
+                            completed["stopReason"] = JsonValue.From(
+                                ConversationJson.StopReasonToText(message.StopReason ?? StopReason.Stop));
+                        }
+
+                        AddIfNotEmpty(completed, "modelId", message.ModelId);
+                        AddIfNotEmpty(completed, "providerId", message.ProviderId);
+                        AppendLine(
+                            builder,
+                            ref sequence,
+                            now,
+                            message.Status == AgentMessageStatus.Failed ? "message.failed" : "message.completed",
+                            completed);
+                    }
+                }
+
+                // 压缩记录越界就丢弃：新分支按完整前缀重算上下文。
+                AgentCompaction compaction = source.Compaction;
+                if (compaction != null
+                    && !string.IsNullOrEmpty(compaction.LastCoveredMessageId)
+                    && PrefixContains(prefix, compaction.LastCoveredMessageId)
+                    && compaction.CoveredMessages <= prefix.Count)
+                {
+                    JsonValue compacted = JsonValue.NewObject();
+                    compacted["summary"] = JsonValue.From(compaction.Summary);
+                    compacted["coveredMessages"] = JsonValue.From(compaction.CoveredMessages);
+                    compacted["lastCoveredMessageId"] = JsonValue.From(compaction.LastCoveredMessageId);
+                    compacted["compactedAt"] = JsonValue.From(
+                        ConversationJson.FormatTimestamp(compaction.CompactedAt));
+                    AppendLine(builder, ref sequence, now, "session.compacted", compacted);
+                }
+
+                WriteNewSessionFile(path, builder.ToString());
+
+                var entry = new ConversationIndexEntry
+                {
+                    SessionId = newId,
+                    WorkspaceId = _workspaceId,
+                    Title = newTitle,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    IsPinned = false,
+                    IsArchived = false,
+                    MessageCount = prefix.Count,
+                    LastModel = BuildModelRef(source.ProviderId, source.ModelId),
+                    Preview = BuildPrefixPreview(prefix),
+                    ParentSessionId = sessionId,
+                    ForkedFromMessageId = atMessageId
+                };
+
+                UpsertEntry(entry, true);
+                return Task.FromResult(newId);
+            }
+        }
+
+        /// <summary>
+        /// 删除会话；如果它是某个分支的父会话，会连同整棵子树一起删除（docs/18 §7.4）。
+        /// 运行中的分支由调用方（运行时 / 左栏）先拒绝，存储层不做静默取消。
+        /// </summary>
+        public Task DeleteAsync(string sessionId, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(sessionId);
+
+            var doomed = new List<string>();
+            lock (_indexGate)
+            {
+                ConversationIndex index = GetIndexUnsafe();
+                CollectSubtree(index, sessionId, doomed);
+            }
+
+            foreach (string id in doomed)
+            {
+                string path = AgentWorkspaceLayout.GetSessionFilePath(_workspacePath, id);
+                lock (GetSessionGate(id))
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                        {
+                            File.Delete(path);
+                        }
+                    }
+                    catch (IOException)
+                    {
+                        // 被占用时保留文件；索引重建会把它补回来。
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
+
+                    long ignored;
+                    _lastSequences.TryRemove(id, out ignored);
+                }
+            }
+
+            lock (_indexGate)
+            {
+                ConversationIndex index = GetIndexUnsafe();
+                index.Sessions.RemoveAll(e => e != null && doomed.Contains(e.SessionId));
+                MarkIndexDirty(index, persist: true);
+            }
+
+            return Task.CompletedTask;
+        }
+
 
         private ConversationIndex GetIndexSnapshot()
         {
@@ -852,6 +1074,7 @@ namespace MiaoWu.Infrastructure.Conversations
 
             var byId = new Dictionary<string, AgentMessage>(StringComparer.Ordinal);
             var ordered = new List<AgentMessage>();
+            var pendingCheckpoints = new Queue<string>();
             DateTimeOffset lastTimestamp = now;
             int total = 0;
             bool sawSessionCreated = false;
@@ -923,8 +1146,28 @@ namespace MiaoWu.Infrastructure.Conversations
                             ApplyMeter(transcript, evt);
                             break;
 
+                        case "turn.checkpoint":
+                            {
+                                string checkpointSnapshot = ConversationJson.GetString(evt, "snapshot");
+                                if (MiaoWu.Core.Versions.VersionIds.IsValid(checkpointSnapshot))
+                                {
+                                    pendingCheckpoints.Enqueue(checkpointSnapshot);
+                                }
+
+                                break;
+                            }
+
                         case "message.added":
-                            ApplyMessageAdded(evt, timestamp, byId, ordered, ref total);
+                            AgentMessage added = ApplyMessageAdded(evt, timestamp, byId, ordered, ref total);
+                            if (added != null
+                                && added.Role == AgentMessageRole.User
+                                && pendingCheckpoints.Count > 0
+                                && !transcript.TurnSnapshots.ContainsKey(added.Id))
+                            {
+                                // 检查点按顺序绑定到它之后的第一条用户消息。
+                                transcript.TurnSnapshots[added.Id] = pendingCheckpoints.Dequeue();
+                            }
+
                             break;
 
                         case "message.completed":
@@ -1038,6 +1281,13 @@ namespace MiaoWu.Infrastructure.Conversations
                 transcript.WorkspaceId = workspaceId;
             }
 
+            JsonValue fork = evt.Get("fork");
+            if (fork != null && fork.Kind == JsonKind.Object)
+            {
+                transcript.ParentSessionId = ConversationJson.GetString(fork, "from");
+                transcript.ForkedFromMessageId = ConversationJson.GetString(fork, "at");
+            }
+
             ApplyModel(transcript, evt.Get("model"));
         }
 
@@ -1129,7 +1379,7 @@ namespace MiaoWu.Infrastructure.Conversations
             return value == null || value.Kind != JsonKind.Number ? 0 : value.AsLong(0);
         }
 
-        private static void ApplyMessageAdded(
+        private static AgentMessage ApplyMessageAdded(
             JsonValue evt,
             DateTimeOffset timestamp,
             Dictionary<string, AgentMessage> byId,
@@ -1139,7 +1389,7 @@ namespace MiaoWu.Infrastructure.Conversations
             AgentMessage message = ConversationJson.ReadMessage(evt.Get("message"));
             if (message == null)
             {
-                return;
+                return null;
             }
 
             if (message.CreatedAt == default(DateTimeOffset))
@@ -1158,12 +1408,13 @@ namespace MiaoWu.Infrastructure.Conversations
                 }
 
                 byId[message.Id] = message;
-                return;
+                return message;
             }
 
             byId.Add(message.Id, message);
             ordered.Add(message);
             total++;
+            return message;
         }
 
         private static void ApplyMessageCompleted(
@@ -1533,7 +1784,9 @@ namespace MiaoWu.Infrastructure.Conversations
                 IsPaused = transcript.IsPaused,
                 MessageCount = transcript.MessageCount,
                 LastModel = BuildModelRef(transcript.ProviderId, transcript.ModelId),
-                Preview = string.Empty
+                Preview = string.Empty,
+                ParentSessionId = transcript.ParentSessionId,
+                ForkedFromMessageId = transcript.ForkedFromMessageId
             };
 
             for (int i = transcript.Messages.Count - 1; i >= 0; i--)
@@ -1637,6 +1890,158 @@ namespace MiaoWu.Infrastructure.Conversations
         /// 崩溃可能在文件中间留下一行未写完的 JSON。追加前先补一个换行，
         /// 让半行独立成行，重放时被丢弃，而不是和新事件粘在一起。
         /// </summary>
+        /// <summary>分叉时按原事件形状写一行；序列号从 1 开始。</summary>
+        private static void AppendLine(
+            StringBuilder builder,
+            ref long sequence,
+            DateTimeOffset timestamp,
+            string type,
+            JsonValue body)
+        {
+            sequence++;
+            builder.Append(ConversationJson.BuildEventLine(sequence, timestamp, type, body));
+            builder.Append('\n');
+        }
+
+        private static bool PrefixContains(List<AgentMessage> prefix, string messageId)
+        {
+            foreach (AgentMessage message in prefix)
+            {
+                if (message != null && string.Equals(message.Id, messageId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>分叉写新文件：先写同目录临时文件并 flush，再改名，避免留下半份会话。</summary>
+        private static void WriteNewSessionFile(string path, string content)
+        {
+            string directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            string tempPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                byte[] bytes = Utf8NoBom.GetBytes(content ?? string.Empty);
+                using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+
+                File.Move(tempPath, path);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        File.Delete(tempPath);
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        /// <summary>默认分支标题「&lt;原标题&gt; · 分支 N」，N 是同一父会话下已有分支数 + 1。</summary>
+        private string BuildBranchTitle(ConversationTranscript source, string parentSessionId)
+        {
+            int count = 1;
+            lock (_indexGate)
+            {
+                ConversationIndex index = GetIndexUnsafe();
+                foreach (ConversationIndexEntry entry in index.Sessions)
+                {
+                    if (entry != null
+                        && string.Equals(entry.ParentSessionId, parentSessionId, StringComparison.Ordinal))
+                    {
+                        count++;
+                    }
+                }
+            }
+
+            string baseTitle = string.IsNullOrWhiteSpace(source.Title)
+                ? DefaultSessionTitle
+                : source.Title;
+            return NormalizeTitle(baseTitle + " · 分支 " + count);
+        }
+
+        private static string BuildPrefixPreview(List<AgentMessage> prefix)
+        {
+            for (int i = prefix.Count - 1; i >= 0; i--)
+            {
+                AgentMessage message = prefix[i];
+                if (message == null
+                    || message.Role != AgentMessageRole.Assistant
+                    || message.Status == AgentMessageStatus.Streaming)
+                {
+                    continue;
+                }
+
+                string text = message.GetText();
+                if (!string.IsNullOrEmpty(text))
+                {
+                    return ConversationJson.BuildPreview(text, MaxPreviewLength);
+                }
+            }
+
+            return string.Empty;
+        }
+
+        private string CreateUniqueSessionId()
+        {
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                string id = AgentWorkspaceLayout.CreateSessionId(_clock.UtcNow);
+                if (!File.Exists(AgentWorkspaceLayout.GetSessionFilePath(_workspacePath, id)))
+                {
+                    return id;
+                }
+            }
+
+            return AgentWorkspaceLayout.CreateSessionId(_clock.UtcNow.AddSeconds(1));
+        }
+
+        /// <summary>收集父会话与它的全部后代；用已收集集合防环。</summary>
+        private static void CollectSubtree(
+            ConversationIndex index,
+            string rootSessionId,
+            List<string> doomed)
+        {
+            if (index == null || index.Sessions == null)
+            {
+                doomed.Add(rootSessionId);
+                return;
+            }
+
+            doomed.Add(rootSessionId);
+            for (int scan = 0; scan < doomed.Count; scan++)
+            {
+                string parent = doomed[scan];
+                foreach (ConversationIndexEntry entry in index.Sessions)
+                {
+                    if (entry == null
+                        || string.IsNullOrEmpty(entry.ParentSessionId)
+                        || !string.Equals(entry.ParentSessionId, parent, StringComparison.Ordinal)
+                        || doomed.Contains(entry.SessionId))
+                    {
+                        continue;
+                    }
+
+                    doomed.Add(entry.SessionId);
+                }
+            }
+        }
+
         private static void EnsureTrailingNewline(string path)
         {
             if (!File.Exists(path))

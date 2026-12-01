@@ -15,6 +15,7 @@ namespace MiaoWu.Core.Conversations
         public ConversationTranscript()
         {
             Messages = new List<AgentMessage>();
+            TurnSnapshots = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         public string SessionId { get; set; }
@@ -22,6 +23,17 @@ namespace MiaoWu.Core.Conversations
         public string WorkspaceId { get; set; }
 
         public string Title { get; set; }
+
+        /// <summary>由哪条会话分叉而来；<see cref="ForkedFromMessageId"/> 是分叉的提问。</summary>
+        public string ParentSessionId { get; set; }
+
+        public string ForkedFromMessageId { get; set; }
+
+        /// <summary>
+        /// 重放时把每一轮 <c>turn.checkpoint</c> 绑定到它之后的第一条用户消息，
+        /// 得到「消息 id → 提问前的快照 id」。编辑历史提问时用它查目标。
+        /// </summary>
+        public Dictionary<string, string> TurnSnapshots { get; private set; }
 
         public string ProviderId { get; set; }
 
@@ -127,6 +139,12 @@ namespace MiaoWu.Core.Conversations
         /// <summary>最后一条助手文本的前 80 字，用于列表二次识别。</summary>
         public string Preview { get; set; }
 
+        /// <summary>分叉来源：父会话 id；主干会话为 <c>null</c>。</summary>
+        public string ParentSessionId { get; set; }
+
+        /// <summary>分叉来源：被编辑的那条用户消息 id。</summary>
+        public string ForkedFromMessageId { get; set; }
+
         public ConversationIndexEntry Clone()
         {
             return new ConversationIndexEntry
@@ -141,7 +159,9 @@ namespace MiaoWu.Core.Conversations
                 IsPaused = IsPaused,
                 MessageCount = MessageCount,
                 LastModel = LastModel,
-                Preview = Preview
+                Preview = Preview,
+                ParentSessionId = ParentSessionId,
+                ForkedFromMessageId = ForkedFromMessageId
             };
         }
     }
@@ -274,6 +294,28 @@ namespace MiaoWu.Core.Conversations
             string sessionId,
             System.Threading.CancellationToken cancellationToken);
 
+        /// <summary>
+        /// 追加一条轮次检查点（<c>turn.checkpoint</c>）：记录这一轮提问前的工作区快照。
+        /// 未知事件类型在旧版本重放时会被跳过，因此向后兼容；它不改变消息计数。
+        /// </summary>
+        System.Threading.Tasks.Task AppendTurnCheckpointAsync(
+            string sessionId,
+            MiaoWu.Core.Versions.TurnCheckpoint checkpoint,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 从某条用户提问处分叉出一个新会话：复制这条提问之前的消息前缀，
+        /// 新文件首行带 <c>fork</c> 元数据。返回新会话 id；找不到目标消息时返回 <c>null</c>。
+        /// </summary>
+        System.Threading.Tasks.Task<string> ForkAsync(
+            string sessionId,
+            string atMessageId,
+            string title,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 删除会话。如果它是某个分支的父会话，会连同整棵子树一起删除（见 docs/18 §7.4）。
+        /// </summary>
         System.Threading.Tasks.Task DeleteAsync(
             string sessionId,
             System.Threading.CancellationToken cancellationToken);

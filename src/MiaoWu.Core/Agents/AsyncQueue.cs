@@ -117,6 +117,97 @@ namespace MiaoWu.Core.Agents
             return drained;
         }
 
+        /// <summary>按入队顺序复制一份当前排队项，不做消费；用于 UI 队列条的快照。</summary>
+        public List<T> Snapshot()
+        {
+            lock (_gate)
+            {
+                return new List<T>(_items);
+            }
+        }
+
+        /// <summary>
+        /// 移除满足条件且仍未被消费的排队项，保持其余项的原顺序。
+        /// 已被 <see cref="DequeueAsync"/> 取走的项不在此列（调用方据此判断“来晚了”）。
+        /// </summary>
+        public List<T> RemoveWhere(Func<T, bool> match)
+        {
+            if (match == null)
+            {
+                throw new ArgumentNullException(nameof(match));
+            }
+
+            var removed = new List<T>();
+            lock (_gate)
+            {
+                if (_items.Count == 0)
+                {
+                    return removed;
+                }
+
+                int count = _items.Count;
+                var kept = new List<T>(count);
+                while (_items.Count > 0)
+                {
+                    T item = _items.Dequeue();
+                    if (match(item))
+                    {
+                        removed.Add(item);
+                    }
+                    else
+                    {
+                        kept.Add(item);
+                    }
+                }
+
+                foreach (T item in kept)
+                {
+                    _items.Enqueue(item);
+                }
+            }
+
+            // 与被移除项一一对应的许可要收回，否则下一次 DequeueAsync 会被空唤醒一次。
+            for (int i = 0; i < removed.Count; i++)
+            {
+                _signal.Wait(0);
+            }
+
+            return removed;
+        }
+
+        /// <summary>
+        /// 就地修改一条仍在排队、尚未被消费的项。返回 false 表示它已经被 <see cref="DequeueAsync"/> 取走。
+        /// 修改在队列锁内完成，因此不会与领取交错。
+        /// </summary>
+        public bool UpdateWhere(Func<T, bool> match, Action<T> update)
+        {
+            if (match == null)
+            {
+                throw new ArgumentNullException(nameof(match));
+            }
+
+            if (update == null)
+            {
+                throw new ArgumentNullException(nameof(update));
+            }
+
+            lock (_gate)
+            {
+                foreach (T item in _items)
+                {
+                    if (!match(item))
+                    {
+                        continue;
+                    }
+
+                    update(item);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public void Complete()
         {
             lock (_gate)

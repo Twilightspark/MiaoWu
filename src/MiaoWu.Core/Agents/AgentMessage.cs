@@ -4,6 +4,16 @@ using MiaoWu.Core.Models;
 
 namespace MiaoWu.Core.Agents
 {
+    /// <summary>用户消息的来源标记；持久化在 JSONL 的 <c>source</c> 字段上。</summary>
+    public static class AgentMessageSources
+    {
+        /// <summary>
+        /// 「继续」请求：暂停后点继续发出去的空用户消息。它只用来开新一轮，
+        /// 不带任何文本（DSH 的手动继续也是空 user/message，不写「继续」两个字）。
+        /// </summary>
+        public const string Continue = "continue";
+    }
+
     public enum AgentMessageRole
     {
         User,
@@ -129,6 +139,13 @@ namespace MiaoWu.Core.Agents
 
         public bool IsError { get; set; }
 
+        /// <summary>
+        /// 这条消息的来源。普通用户输入为空；「继续」请求是
+        /// <see cref="AgentMessageSources.Continue"/>——它带着这条空用户消息开新一轮、
+        /// 给轮次计时与执行过程组当锚点，但不含任何文本，也绝不会补一个「继续」字。
+        /// </summary>
+        public string Source { get; set; }
+
         public AgentMessage Clone()
         {
             var copy = new AgentMessage
@@ -146,6 +163,7 @@ namespace MiaoWu.Core.Agents
                 ToolCallId = ToolCallId,
                 ToolName = ToolName,
                 IsError = IsError,
+                Source = Source,
                 Blocks = new List<AgentContentBlock>()
             };
 
@@ -210,6 +228,22 @@ namespace MiaoWu.Core.Agents
             });
 
             return message;
+        }
+
+        /// <summary>
+        /// 「继续」请求的用户消息：没有内容块，因此在装配请求时被 <c>ToLlmMessage</c> 跳过，
+        /// 模型看到的上下文与暂停前完全一样，不会凭空多出一句「继续」。
+        /// 对齐 DSH 的手动继续（空 user/message，source.kind = retry）。
+        /// </summary>
+        public static AgentMessage CreateContinuationUser(string id)
+        {
+            return new AgentMessage
+            {
+                Id = id,
+                Role = AgentMessageRole.User,
+                Status = AgentMessageStatus.Completed,
+                Source = AgentMessageSources.Continue
+            };
         }
 
         public static AgentMessage CreateAssistantPlaceholder(
@@ -278,6 +312,12 @@ namespace MiaoWu.Core.Agents
 
         /// <summary>单条输入的推理等级覆盖；为空表示沿用会话 / 设置的默认档。</summary>
         public string ReasoningEffort { get; set; }
+
+        /// <summary>
+        /// 这条输入是暂停后的「继续」请求：允许没有文本，落盘成一条空用户消息，
+        /// 但不往模型请求里加任何内容（DSH 的手动继续同样不添加继续文本）。
+        /// </summary>
+        public bool IsContinuation { get; set; }
 
         public string GetText()
         {

@@ -33,6 +33,25 @@ namespace MiaoWu.Core.Agents
         Inject
     }
 
+    /// <summary>
+    /// 排队区里的一条用户输入：还没真正开始执行的消息。UI 用它在输入卡上方渲染
+    /// 「N 条等待」的队列条；<see cref="IsSteering"/> 为 true 表示已经人工插到当前轮次的
+    /// 下一步，正在等这一步的工具跑完。
+    /// </summary>
+    public sealed class AgentQueuedInput
+    {
+        public string MessageId { get; set; }
+
+        public string Text { get; set; }
+
+        public DateTimeOffset CreatedAt { get; set; }
+
+        /// <summary>原始内容块（含图片附件），UI 用它显示缩略图；只读副本。</summary>
+        public IReadOnlyList<AgentContentBlock> Blocks { get; set; }
+
+        public bool IsSteering { get; set; }
+    }
+
     public sealed class AgentSessionOptions
     {
         public AgentSessionOptions()
@@ -133,6 +152,13 @@ namespace MiaoWu.Core.Agents
         public bool AutoTitle { get; set; }
 
         /// <summary>
+        /// 每轮提问前的工作区检查点钩子：参数是（会话 id, 轮次, 取消令牌），
+        /// 返回快照 id；返回 <c>null</c> 表示没有开启版本历史或没有可用版本。
+        /// 钩子失败只记日志，不阻塞发送。
+        /// </summary>
+        public Func<string, int, CancellationToken, Task<string>> TurnCheckpointProvider { get; set; }
+
+        /// <summary>
         /// 会话事件的旁路观察者（桌宠等）。不进入 <see cref="IAgentSession.Subscribe"/>
         /// 的订阅表，所以不影响热会话淘汰；为 <c>null</c> 时只是多一次判空。
         /// </summary>
@@ -168,6 +194,12 @@ namespace MiaoWu.Core.Agents
         public AgentError LastError { get; set; }
 
         public int PendingCount { get; set; }
+
+        /// <summary>
+        /// 排队等待下一轮的用户输入（不含重试与目标自动续跑）。快照是只读投影，
+        /// 用于切换会话 / 订阅落后时重建输入卡上方的队列条。
+        /// </summary>
+        public IReadOnlyList<AgentQueuedInput> QueuedInputs { get; set; }
 
         public string Title { get; set; }
 
@@ -239,6 +271,30 @@ namespace MiaoWu.Core.Agents
         void SetPermissionMode(PermissionMode mode);
 
         Task<AgentRun> SendAsync(AgentInput input, AgentSendMode mode, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 排队区快照：等待下一轮的输入在前，已人工插到当前轮次下一步的在后。
+        /// 只包含用户自己发起的消息，不含重试与目标自动续跑。
+        /// </summary>
+        IReadOnlyList<AgentQueuedInput> GetQueuedInputs();
+
+        /// <summary>
+        /// 从排队区撤回一条还没开始执行的消息。返回 false 表示它已经被循环取走。
+        /// 撤回不会留下用户消息，也不会进入下一轮请求。
+        /// </summary>
+        bool RemoveQueuedInput(string messageId);
+
+        /// <summary>
+        /// 修改一条还没开始执行的排队消息的文字（图片附件保留）。
+        /// 返回 false 表示它已经被循环取走，或新文字为空。
+        /// </summary>
+        bool UpdateQueuedInput(string messageId, string text);
+
+        /// <summary>
+        /// 把一条排队输入人工插到当前轮次的下一步（DSH 的 steer）。
+        /// 轮次不在运行中、或消息已不在排队区时返回 false。
+        /// </summary>
+        bool SteerQueuedInput(string messageId);
 
         Task CancelAsync(bool clearPending, CancellationToken cancellationToken);
 

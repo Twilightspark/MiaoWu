@@ -341,7 +341,9 @@
                                   Style="{StaticResource Icon}"
                                   Data="{StaticResource Ico.ChevronDown}"
                                   Fill="{DynamicResource Brush.Text3}" />
+                            <!-- 展开按钮横跨两列：箭头只有 16px，只盖住文字列时点箭头是死区。 -->
                             <ToggleButton x:Name="ToggleButton"
+                                          Grid.ColumnSpan="2"
                                           Focusable="False"
                                           IsTabStop="False"
                                           ClickMode="Press"

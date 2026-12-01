@@ -83,6 +83,11 @@ namespace MiaoWu.App.ViewModels
             get { return false; }
         }
 
+        /// <summary>页签重新选中时调用；终端刷新权限提示、版本页按工作区重读。</summary>
+        public virtual void OnActivated()
+        {
+        }
+
         public virtual int Find(string query)
         {
             return 0;

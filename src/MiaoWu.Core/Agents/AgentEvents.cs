@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
@@ -136,6 +137,15 @@ namespace MiaoWu.Core.Agents
         public string Summary { get; set; }
 
         public int CoveredMessages { get; set; }
+    }
+
+    /// <summary>
+    /// 排队区变化（加入 / 撤回 / 插话 / 被循环取走）。UI 用它重绘输入卡上方的队列条；
+    /// 事件只给当前快照，不做增量运算。
+    /// </summary>
+    public sealed class SessionQueueChangedEvent : AgentEvent
+    {
+        public IReadOnlyList<AgentQueuedInput> Items { get; set; }
     }
 
     public sealed class SnapshotRequiredEvent : AgentEvent

@@ -70,7 +70,7 @@ namespace MiaoWu.Infrastructure.Pets
     /// </summary>
     public static class PetPackCatalog
     {
-        /// <summary>打包进程序的默认索引地址；设置页可以改成镜像或本地测试地址。</summary>
+        /// <summary>打包进程序的官方索引地址；设置页不再开放改来源。</summary>
         public const string DefaultIndexUrl =
             "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/index.json";
 

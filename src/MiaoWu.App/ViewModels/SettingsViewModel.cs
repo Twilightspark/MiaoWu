@@ -357,9 +357,6 @@ namespace MiaoWu.App.ViewModels
             TestProviderCommand = new RelayCommand(() => FireAndForget(TestProviderAsync()));
             FetchModelsCommand = new RelayCommand(() => FireAndForget(FetchModelsAsync()));
             CheckUpdateCommand = new RelayCommand(() => FireAndForget(CheckUpdateAsync()), () => CanCheckUpdate);
-            RefreshPetPacksCommand = new RelayCommand(
-                () => FireAndForget(LoadPetPacksAsync(true)),
-                () => !_isFetchingPetPacks);
 
             if (_updates != null)
             {
@@ -431,8 +428,6 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand CheckUpdateCommand { get; }
 
-        public RelayCommand RefreshPetPacksCommand { get; }
-
         public bool IsOpen
         {
             get { return _isOpen; }
@@ -450,8 +445,13 @@ namespace MiaoWu.App.ViewModels
                     OnPropertyChanged(nameof(SelectedPetSleep));
                     OnPropertyChanged(nameof(SelectedPetTopmost));
                     OnPropertyChanged(nameof(SelectedPetPacksEnabled));
-                    OnPropertyChanged(nameof(PetPackSourceUrl));
-                    OnPropertyChanged(nameof(PetPackSourceHint));
+                    // 每次打开设置都重新拉一次动作包索引：页面里没有手动刷新入口，
+                    // 失败后重新打开就是重试。
+                    _petPacksLoaded = false;
+                    if (IsPetPage)
+                    {
+                        EnsurePetPacksLoaded();
+                    }
                 }
             }
         }
@@ -848,41 +848,6 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>
-        /// 动作包索引地址。留空用内置的官方地址，填了就按填的取（公司镜像 / 自建托管）。
-        /// 失焦才写盘，避免每敲一个字符都存一次 config.json。
-        /// </summary>
-        public string PetPackSourceUrl
-        {
-            get { return _app.Settings.Ui.Pet.PackSourceUrl; }
-            set
-            {
-                string current = _app.Settings.Ui.Pet.PackSourceUrl;
-                string next = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-                if (string.Equals(current, next, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                _app.Settings.Ui.Pet.PackSourceUrl = next;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(PetPackSourceHint));
-                SaveSettings();
-            }
-        }
-
-        /// <summary>来源输入框下方的说明：没填时把内置地址显式写出来。</summary>
-        public string PetPackSourceHint
-        {
-            get
-            {
-                string configured = _app.Settings.Ui.Pet.PackSourceUrl;
-                return string.IsNullOrWhiteSpace(configured)
-                    ? "留空使用官方地址：" + PetPackCatalog.DefaultIndexUrl
-                    : "当前使用自定义地址。";
-            }
-        }
-
         public string PetPackStatus
         {
             get { return _petPackStatus; }
@@ -900,33 +865,7 @@ namespace MiaoWu.App.ViewModels
             get { return !string.IsNullOrEmpty(_petPackStatus); }
         }
 
-        public bool IsFetchingPetPacks
-        {
-            get { return _isFetchingPetPacks; }
-            private set
-            {
-                if (SetProperty(ref _isFetchingPetPacks, value))
-                {
-                    OnPropertyChanged(nameof(RefreshPetPacksText));
-                    RefreshPetPacksCommand.RaiseCanExecuteChanged();
-                }
-            }
-        }
-
-        public string RefreshPetPacksText
-        {
-            get { return _isFetchingPetPacks ? "读取中…" : "刷新"; }
-        }
-
-        private string ResolvePetPackSource()
-        {
-            string configured = _app.Settings.Ui.Pet.PackSourceUrl;
-            return string.IsNullOrWhiteSpace(configured)
-                ? PetPackCatalog.DefaultIndexUrl
-                : configured.Trim();
-        }
-
-        /// <summary>宠物页第一次打开时拉一次索引；之后靠「刷新」。</summary>
+        /// <summary>宠物页第一次打开时拉一次索引；失败不提示，重新打开设置会重试。</summary>
         private void EnsurePetPacksLoaded()
         {
             if (_petPacksLoaded || _isFetchingPetPacks)
@@ -941,40 +880,45 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            FireAndForget(LoadPetPacksAsync(false));
+            FireAndForget(LoadPetPacksAsync());
         }
 
-        private async Task LoadPetPacksAsync(bool force)
+        private async Task LoadPetPacksAsync()
         {
-            if (_isFetchingPetPacks || (!force && _petPacksLoaded))
+            if (_isFetchingPetPacks || _petPacksLoaded)
             {
                 return;
             }
 
-            IsFetchingPetPacks = true;
+            _isFetchingPetPacks = true;
             PetPackStatus = "正在读取动作包列表…";
             try
             {
                 PetPackFetchResult result = await _app.PetPacks
-                    .FetchCatalogAsync(ResolvePetPackSource(), CancellationToken.None);
+                    .FetchCatalogAsync(PetPackCatalog.DefaultIndexUrl, CancellationToken.None);
 
                 await RunOnUiAsync(() =>
                 {
                     _petPacksLoaded = result.Succeeded;
+                    if (!result.Succeeded)
+                    {
+                        // 索引读不到不在页面上报错：扩展动作只是可选素材，失败原因由
+                        // PetPackInstaller 写进日志；重新打开设置就是重试。
+                        PetPackStatus = null;
+                        return;
+                    }
+
                     RebuildPetPacks(result.Packs);
-                    PetPackStatus = result.Message;
+                    PetPackStatus = result.FromCache ? null : result.Message;
                 });
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                await RunOnUiAsync(() =>
-                {
-                    PetPackStatus = "读取动作包列表失败：" + exception.Message;
-                });
+                await RunOnUiAsync(() => PetPackStatus = null);
             }
             finally
             {
-                await RunOnUiAsync(() => IsFetchingPetPacks = false);
+                _isFetchingPetPacks = false;
             }
         }
 

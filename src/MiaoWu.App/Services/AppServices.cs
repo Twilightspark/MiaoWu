@@ -28,6 +28,7 @@ using MiaoWu.Infrastructure.Skills;
 using MiaoWu.Infrastructure.Storage;
 using MiaoWu.Infrastructure.Tools;
 using MiaoWu.Infrastructure.Updates;
+using MiaoWu.Infrastructure.Versions;
 using MiaoWu.Infrastructure.Workspaces;
 
 namespace MiaoWu.App.Services
@@ -43,6 +44,8 @@ namespace MiaoWu.App.Services
         private readonly SemaphoreSlim _modelRefreshGate = new SemaphoreSlim(1, 1);
         private readonly Dictionary<string, SessionGoalState> _goals =
             new Dictionary<string, SessionGoalState>(StringComparer.Ordinal);
+        private readonly Dictionary<string, WorkspaceVersionService> _versionServices =
+            new Dictionary<string, WorkspaceVersionService>(StringComparer.OrdinalIgnoreCase);
         private readonly ModelCatalogClient _modelCatalog;
         private bool _disposed;
 
@@ -575,6 +578,67 @@ namespace MiaoWu.App.Services
         }
 
         /// <summary>
+        /// 工作区版本服务：按工作区路径缓存。版本库跟着工作区走
+        /// （<c>&lt;workspace&gt;\.miaowu\versions</c>），切换工作区就换实例。
+        /// </summary>
+        public WorkspaceVersionService GetVersionService(Workspace workspace)
+        {
+            if (workspace == null || string.IsNullOrWhiteSpace(workspace.Path))
+            {
+                throw new ArgumentException("工作区路径不能为空。", nameof(workspace));
+            }
+
+            lock (_gate)
+            {
+                WorkspaceVersionService service;
+                if (_versionServices.TryGetValue(workspace.Path, out service))
+                {
+                    return service;
+                }
+
+                service = new WorkspaceVersionService(
+                    workspace.Path,
+                    SystemClock.Instance,
+                    Logger,
+                    () => Settings.Agent.Versions,
+                    Paths.LogsDirectory);
+                _versionServices[workspace.Path] = service;
+                return service;
+            }
+        }
+
+        /// <summary>
+        /// 每轮提问前的检查点：没开自动保存 / 每轮提问前保存时返回 <c>null</c>；
+        /// 失败只写日志，不阻塞这一轮发送。
+        /// </summary>
+        public async Task<string> CaptureTurnCheckpointAsync(
+            Workspace workspace,
+            string sessionId,
+            int turn,
+            CancellationToken cancellationToken)
+        {
+            WorkspaceVersionSettings settings = Settings.Agent.Versions;
+            if (settings == null || !settings.Enabled || !settings.CaptureOnTurnStart)
+            {
+                return null;
+            }
+
+            try
+            {
+                WorkspaceVersionService service = GetVersionService(workspace);
+                MiaoWu.Core.Versions.TurnCheckpoint checkpoint = await service
+                    .CaptureTurnCheckpointAsync(sessionId, turn, cancellationToken)
+                    .ConfigureAwait(false);
+                return checkpoint == null ? null : checkpoint.SnapshotId;
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("versions.checkpoint", "提问前快照失败：" + exception.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
         /// 会话目标状态：按会话 ID 缓存，首次访问时从 <c>.miaowu\goals\{sessionId}.json</c> 载入。
         /// 工作区路径非法或会话 ID 不合法时退回纯内存状态，不影响会话本身。
         /// </summary>
@@ -642,6 +706,9 @@ namespace MiaoWu.App.Services
                 GoalContinuation = Settings.Agent.GoalAutoContinue,
                 GoalContinuationProvider = () => Settings.Agent.GoalAutoContinue,
                 AutoTitle = Settings.Agent.AutoTitle,
+                // 每轮提问前拍一个工作区检查点，供「编辑历史提问」回退（docs/18 §7.3）。
+                TurnCheckpointProvider = (checkpointSessionId, checkpointTurn, checkpointToken) =>
+                    CaptureTurnCheckpointAsync(workspace, checkpointSessionId, checkpointTurn, checkpointToken),
                 // 桌宠只观察，不订阅：不占 SubscriberCount，也不影响热会话淘汰。
                 ActivitySink = Activities
             };

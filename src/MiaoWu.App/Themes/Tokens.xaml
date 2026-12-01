@@ -41,6 +41,11 @@
     <Color x:Key="Color.Success">#3E8E5A</Color>
     <Color x:Key="Color.Info">#2C5F74</Color>
 
+    <!-- 右栏开始页的三张入口卡片：文件 / 终端 / 版本各一档图标色 -->
+    <Color x:Key="Color.Start.File">#C9963C</Color>
+    <Color x:Key="Color.Start.Terminal">#4B7EDB</Color>
+    <Color x:Key="Color.Start.Version">#3F8C68</Color>
+
     <!-- 预览专用：diff 增删、hunk、查找命中、浮层遮罩 -->
     <Color x:Key="Color.DiffAdd">#EDF7F0</Color>
     <Color x:Key="Color.DiffRemove">#FDECEA</Color>
@@ -86,6 +91,9 @@
     <SolidColorBrush x:Key="Brush.MenuHairline" Color="{StaticResource Color.MenuShadow}" />
     <SolidColorBrush x:Key="Brush.Success" Color="{StaticResource Color.Success}" />
     <SolidColorBrush x:Key="Brush.Info" Color="{StaticResource Color.Info}" />
+    <SolidColorBrush x:Key="Brush.Start.File" Color="{StaticResource Color.Start.File}" />
+    <SolidColorBrush x:Key="Brush.Start.Terminal" Color="{StaticResource Color.Start.Terminal}" />
+    <SolidColorBrush x:Key="Brush.Start.Version" Color="{StaticResource Color.Start.Version}" />
     <SolidColorBrush x:Key="Brush.DiffAdd" Color="{StaticResource Color.DiffAdd}" />
     <SolidColorBrush x:Key="Brush.DiffRemove" Color="{StaticResource Color.DiffRemove}" />
     <SolidColorBrush x:Key="Brush.DiffHunk" Color="{StaticResource Color.DiffHunk}" />
@@ -133,6 +141,9 @@
     <sys:Double x:Key="Font.Tab.Size">12</sys:Double>
     <!-- 页面标题（定时任务页）：20/28/500，比 H1（22/32）小一档，给页面内的列表让位 -->
     <sys:Double x:Key="Font.PageTitle.Size">20</sys:Double>
+    <!-- 右栏开始页卡片：标题 15/22，说明 12.5/20 -->
+    <sys:Double x:Key="Font.Start.Title.Size">15</sys:Double>
+    <sys:Double x:Key="Font.Start.Title.Line">22</sys:Double>
 
     <!-- 行高 -->
     <sys:Double x:Key="Font.AppName.Line">22</sys:Double>
@@ -147,12 +158,21 @@
          光标比例一致；占位提示必须用同一行高，否则两者基线错开。 -->
     <sys:Double x:Key="Font.Composer.Line">18</sys:Double>
     <sys:Double x:Key="Font.List.Line">20</sys:Double>
+    <!-- 左栏行为图标 + 文字的标签行：20 的行盒在 BlockLineHeight 下会把 12.5px 汉字压到
+         行盒下半，16 高的图标按盒居中就明显偏高。行高收到 17（≈ 12.5px 的自然行高 16.6）
+         后，文字墨迹中心与图标盒中心基本重合（实测偏差 ≤1.5px），两者才像在同一条线上。 -->
+    <sys:Double x:Key="Font.Row.Label.Line">17</sys:Double>
     <sys:Double x:Key="Font.Group.Line">16</sys:Double>
     <sys:Double x:Key="Font.Meta.Line">16</sys:Double>
     <sys:Double x:Key="Font.Code.Line">19</sys:Double>
     <sys:Double x:Key="Font.Button.Line">20</sys:Double>
     <sys:Double x:Key="Font.Chip.Line">20</sys:Double>
     <sys:Double x:Key="Font.Dock.Line">20</sys:Double>
+    <!-- 读数 pill 的行高：BlockLineHeight 会把字压到行盒下半，20 的行盒里 12px 汉字
+         视觉中心比盒中心低约 4，图标按盒居中就会明显偏高。pill 内文字收到 16（= 12px
+         字号的自然行高）后墨迹中心与盒中心只差不到 1，图标和文字才对得齐；
+         明细面板里的行仍用 20，那里只有纯文字、没有图标要跟。 -->
+    <sys:Double x:Key="Font.Dock.PillLine">16</sys:Double>
     <sys:Double x:Key="Font.Reasoning.Line">20</sys:Double>
     <sys:Double x:Key="Font.Empty.Line">20</sys:Double>
     <sys:Double x:Key="Font.PageTitle.Line">28</sys:Double>
@@ -194,9 +214,14 @@
     <sys:Double x:Key="Metric.Input.AttachmentRow">21</sys:Double>
     <sys:Double x:Key="Metric.Input.BodyRow">20</sys:Double>
     <sys:Double x:Key="Metric.Input.ToolsRow">28</sys:Double>
-    <!-- 读数行：20 行高 + 上下各 1，给异步落地的读数预留高度，避免输入卡跳动。 -->
-    <sys:Double x:Key="Metric.Dock.Height">22</sys:Double>
+    <!-- 读数行：28 高（pill 内容 16 + 上下各 6），给异步落地的读数预留高度，
+         避免输入卡跳动；pill 有 28 的悬停命中区，图标与文字才有上下呼吸。 -->
+    <sys:Double x:Key="Metric.Dock.Height">28</sys:Double>
     <sys:Double x:Key="Metric.Dock.Panel.Width">268</sys:Double>
+    <!-- 输入卡上方的排队条：一行 34（内容 24 + 上下各 5），操作按钮 24，缩略图 24。 -->
+    <sys:Double x:Key="Metric.Queue.RowHeight">34</sys:Double>
+    <sys:Double x:Key="Metric.Queue.ActionSize">24</sys:Double>
+    <sys:Double x:Key="Metric.Queue.Thumb">24</sys:Double>
     <sys:Double x:Key="Metric.Doc.CodeRadius">6</sys:Double>
     <sys:Double x:Key="Metric.Doc.BulletIndent">16</sys:Double>
     <sys:Double x:Key="Metric.Window.Min.Width">1080</sys:Double>
@@ -284,6 +309,19 @@
     <sys:Double x:Key="Metric.Onboarding.Row.MinHeight">92</sys:Double>
     <sys:Double x:Key="Metric.Onboarding.Row.Provider.MinHeight">128</sys:Double>
 
+    <!-- 右栏功能页：统一的页内工具行 40、版本行 44、终端输入 32 -->
+    <sys:Double x:Key="Metric.Function.Toolbar.Height">40</sys:Double>
+    <sys:Double x:Key="Metric.Versions.Row.Height">44</sys:Double>
+    <sys:Double x:Key="Metric.Versions.Detail.MaxHeight">236</sys:Double>
+    <sys:Double x:Key="Metric.Terminal.Input.Height">32</sys:Double>
+    <!-- 右栏开始页：入口卡片 520×96、图标 20，外层标记 64 -->
+    <sys:Double x:Key="Metric.Start.Card.Width">520</sys:Double>
+    <sys:Double x:Key="Metric.Start.Card.Height">96</sys:Double>
+    <sys:Double x:Key="Metric.Start.Card.Icon">20</sys:Double>
+    <sys:Double x:Key="Metric.Start.Card.Gap">14</sys:Double>
+    <sys:Double x:Key="Metric.Start.Mark">64</sys:Double>
+    <sys:Double x:Key="Metric.Start.Mark.Stroke">1.8</sys:Double>
+
     <!-- 圆角 -->
     <CornerRadius x:Key="Radius.Card">8</CornerRadius>
     <!-- 定时任务表单的分组卡片与星期圆钮：卡片 10，圆钮取 28 的一半 -->
@@ -301,12 +339,17 @@
     <CornerRadius x:Key="Radius.Input">16</CornerRadius>
     <CornerRadius x:Key="Radius.Bubble">12</CornerRadius>
     <CornerRadius x:Key="Radius.ComposerButton">14</CornerRadius>
+    <!-- 排队条与输入卡拼成一张卡：队列条只圆上沿，输入卡只圆下沿。 -->
+    <CornerRadius x:Key="Radius.QueueTop">16,16,0,0</CornerRadius>
+    <CornerRadius x:Key="Radius.InputBottom">0,0,16,16</CornerRadius>
     <CornerRadius x:Key="Radius.Notification">12</CornerRadius>
     <CornerRadius x:Key="Radius.Segment">6</CornerRadius>
     <CornerRadius x:Key="Radius.SegmentItem">5</CornerRadius>
     <CornerRadius x:Key="Radius.Tab">8</CornerRadius>
     <!-- 中/右栏白色内容面板：与窗口 8px 圆角区分，面板用 12px -->
     <CornerRadius x:Key="Radius.Pane">12</CornerRadius>
+    <!-- 右栏开始页入口卡片：与内容面板同 12px 圆角 -->
+    <CornerRadius x:Key="Radius.Start.Card">12</CornerRadius>
     <CornerRadius x:Key="Radius.ScrollThumb">3</CornerRadius>
     <CornerRadius x:Key="Radius.ToolTip">6</CornerRadius>
     <CornerRadius x:Key="Radius.Focus.WindowButton">3</CornerRadius>
@@ -334,6 +377,18 @@
     <Thickness x:Key="Pad.FindBar">10,0,10,0</Thickness>
     <Thickness x:Key="Pad.Overlay">24,0,24,24</Thickness>
     <Thickness x:Key="Pad.Document">44,28,44,28</Thickness>
+    <!-- 右栏功能页：工具行、版本列表与版本详情、终端输入的统一内衬 -->
+    <Thickness x:Key="Pad.Function.Toolbar">14,0,10,0</Thickness>
+    <Thickness x:Key="Pad.Function.Body">14,10,14,10</Thickness>
+    <Thickness x:Key="Pad.Versions.Row">12,0,12,0</Thickness>
+    <Thickness x:Key="Pad.Versions.Detail">14,12,14,12</Thickness>
+    <Thickness x:Key="Pad.Terminal.Input">10,8,10,10</Thickness>
+    <!-- 右栏开始页：卡片左右内衬，以及卡片 / 分组 / 提示 / 标记的间距 -->
+    <Thickness x:Key="Pad.Start.Card">26,0,26,0</Thickness>
+    <Thickness x:Key="Margin.Start.Card">0,0,0,14</Thickness>
+    <Thickness x:Key="Margin.Start.Group">24,0,24,0</Thickness>
+    <Thickness x:Key="Margin.Start.Hint">0,6,0,0</Thickness>
+    <Thickness x:Key="Margin.Start.Mark">0,0,0,34</Thickness>
     <Thickness x:Key="Pad.Button">8,0</Thickness>
     <Thickness x:Key="Pad.Button.Toolbar">6,0</Thickness>
     <Thickness x:Key="Pad.Button.Primary">12,0</Thickness>
@@ -354,7 +409,9 @@
     <Thickness x:Key="Pad.Field">4,4</Thickness>
     <Thickness x:Key="Pad.Input">12,14,12,14</Thickness>
     <Thickness x:Key="Pad.DockPill">6,1</Thickness>
-    <Thickness x:Key="Margin.Dock">14,0,14,10</Thickness>
+    <!-- 读数行外边距：顶边 2 是输入卡底边与 pill 之间的呼吸缝（贴死会像卡的一部分），
+         整条 2 + 28 + 8 = 38，与加高前的 0 + 28 + 10 同高，输入卡与消息流都不位移。 -->
+    <Thickness x:Key="Margin.Dock">14,2,14,8</Thickness>
     <Thickness x:Key="Margin.DockPill">0,0,8,0</Thickness>
     <Thickness x:Key="Pad.DockPanel">12,10,12,12</Thickness>
 
@@ -400,10 +457,10 @@
     <Thickness x:Key="Pad.Bubble">9,12</Thickness>
     <Thickness x:Key="Pad.Chat.Body">10,8</Thickness>
     <Thickness x:Key="Pad.Chat.Reasoning">10,0,0,0</Thickness>
-    <!-- 审批 / 提问覆盖输入卡：底边贴输入卡底边；读数行可见时抬高一个读数行的高度
-         （读数行 22 + 底距 10），否则卡片会压住读数条。 -->
+    <!-- 审批 / 提问覆盖输入卡：底边贴输入卡底边；读数行可见时抬高整条读数行的高度
+         （`Margin.Dock` 的 2 + 28 + 8 = 38），否则卡片会压住读数条。 -->
     <Thickness x:Key="Margin.PendingPrompt">0,0,0,0</Thickness>
-    <Thickness x:Key="Margin.PendingPromptDocked">0,0,0,32</Thickness>
+    <Thickness x:Key="Margin.PendingPromptDocked">0,0,0,38</Thickness>
     <Thickness x:Key="Pad.NotificationCard">14,12</Thickness>
     <Thickness x:Key="Pad.Code">12,10</Thickness>
     <Thickness x:Key="Margin.H2">0,20,0,8</Thickness>

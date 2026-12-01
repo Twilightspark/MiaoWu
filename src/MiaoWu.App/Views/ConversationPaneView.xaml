@@ -97,47 +97,9 @@
             </Setter>
         </Style>
 
-        <Style x:Key="Composer.ContinueButton" TargetType="Button">
-            <Setter Property="Height" Value="28" />
-            <Setter Property="MinWidth" Value="52" />
-            <Setter Property="Padding" Value="10,0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.OnAccent}" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{DynamicResource Brush.Accent}"
-                                CornerRadius="{StaticResource Radius.ComposerButton}"
-                                SnapsToDevicePixels="True">
-                            <StackPanel Margin="{TemplateBinding Padding}"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        Orientation="Horizontal">
-                                <Path Width="10"
-                                      Height="10"
-                                      Margin="0,0,4,0"
-                                      VerticalAlignment="Center"
-                                      Data="M3,1.5 L9.5,7 L3,12.5 Z"
-                                      Fill="{TemplateBinding Foreground}"
-                                      Stretch="Uniform" />
-                                <ContentPresenter VerticalAlignment="Center"
-                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
-                            </StackPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentHover}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentPressed}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <!-- 暂停后的「继续」：与发送键同一颗按钮，只换图标（不再有「继续」两个字）。
+             DSH 的手动继续也不带继续文本，这里同样只发一条空消息。 -->
+        <Style x:Key="Composer.ContinueButton" TargetType="Button" BasedOn="{StaticResource Composer.SendButton}" />
 
         <Style x:Key="Composer.StopButton" TargetType="Button">
             <Setter Property="Width" Value="28" />
@@ -295,7 +257,8 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 输入卡下方读数：三个只读 pill，共用 12/20 与 tertiary 静止态。 -->
+        <!-- 输入卡下方读数：三个只读 pill，共用 12/20 与 tertiary 静止态。
+             pill 里文字用 Text.DockPill（行高收到自然行高），图标与文字才在同一盒里居中对齐。 -->
         <Style x:Key="Composer.DockPill" TargetType="Button" BasedOn="{StaticResource Button.Base}">
             <Setter Property="Height" Value="{StaticResource Metric.Dock.Height}" />
             <Setter Property="Padding" Value="{StaticResource Pad.DockPill}" />
@@ -331,6 +294,97 @@
                TargetType="TextBlock"
                BasedOn="{StaticResource Text.Dock}">
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+        </Style>
+
+        <!-- 输入卡上方的排队条：与输入卡同宽、只圆上沿，底边交给输入卡自己的顶边收口。 -->
+        <Style x:Key="Composer.QueuePanel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line3}" />
+            <Setter Property="BorderThickness" Value="1,1,1,0" />
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.QueueTop}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- 多条排队时的数量头：图标 + 「N 条排队消息」 + 展开箭头。 -->
+        <Style x:Key="Composer.QueueHeader" TargetType="Button" BasedOn="{StaticResource Button.Base}">
+            <Setter Property="Height" Value="{StaticResource Metric.Queue.RowHeight}" />
+            <Setter Property="Padding" Value="10,0,8,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="{StaticResource Radius.QueueTop}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel2}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 排队行右侧的图标动作：24 命中区，悬停才出浅底。 -->
+        <Style x:Key="Composer.QueueAction" TargetType="Button" BasedOn="{StaticResource Button.Base}">
+            <Setter Property="Width" Value="{StaticResource Metric.Queue.ActionSize}" />
+            <Setter Property="Height" Value="{StaticResource Metric.Queue.ActionSize}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="{StaticResource Radius.Button}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel2}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Composer.QueuePreview"
+               TargetType="TextBlock"
+               BasedOn="{StaticResource Text.DockPill}">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="Composer.QueueStatus"
+               TargetType="TextBlock"
+               BasedOn="{StaticResource Text.DockPill}">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
 
         <Style x:Key="Composer.DockRowValue"
@@ -810,7 +864,8 @@
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right">
                     <Border Padding="{StaticResource Pad.Bubble}"
                             Background="{DynamicResource Brush.Tab}"
-                            CornerRadius="{StaticResource Radius.Bubble}">
+                            CornerRadius="{StaticResource Radius.Bubble}"
+                            Visibility="{Binding ShowBubble, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <ItemsControl ItemsSource="{Binding Images}"
                                           Focusable="False"
@@ -844,6 +899,13 @@
                     <StackPanel Margin="0,4,0,0"
                                 HorizontalAlignment="Right"
                                 Orientation="Horizontal">
+                        <!-- 继续请求只有一行字：没有气泡，也没有复制按钮（没有正文可复制）。 -->
+                        <TextBlock Margin="0,0,8,0"
+                                   VerticalAlignment="Center"
+                                   Text="继续"
+                                   Style="{StaticResource Text.Meta}"
+                                   Visibility="{Binding ShowContinueMark, Converter={StaticResource BoolToVisibility}}" />
+
                         <TextBlock x:Name="TurnStatus"
                                    Margin="0,0,8,0"
                                    VerticalAlignment="Center"
@@ -858,7 +920,8 @@
                                 Style="{StaticResource Chat.ActionButton}"
                                 Command="{Binding CopyCommand}"
                                 ToolTip="复制提问"
-                                AutomationProperties.Name="复制提问">
+                                AutomationProperties.Name="复制提问"
+                                Visibility="{Binding ShowBubble, Converter={StaticResource BoolToVisibility}}">
                             <Path Style="{StaticResource Chat.Icon}"
                                   Data="{StaticResource Ico.Copy}" />
                         </Button>
@@ -1382,6 +1445,17 @@
             <StackPanel Grid.Column="1"
                         VerticalAlignment="Center"
                         Orientation="Horizontal">
+                <!-- 临时状态（重试 / 压缩 / 停止 / 重命名或导出失败等）挂在标题行右端：
+                     输入卡内部不放提示文字，新会话也没有「已新建会话」这类噪声。 -->
+                <TextBlock Margin="0,0,8,0"
+                           VerticalAlignment="Center"
+                           MaxWidth="240"
+                           Text="{Binding HeaderText}"
+                           ToolTip="{Binding HeaderText}"
+                           Style="{StaticResource Text.Meta}"
+                           TextTrimming="CharacterEllipsis"
+                           Visibility="{Binding HeaderText, Converter={StaticResource NonEmptyToVisibility}}" />
+
                 <!-- 后台任务：没有任务时整块不渲染；有任务在跑时只报运行数，并叠一个 6px 点。 -->
                 <Button x:Name="JobsChip"
                         Style="{StaticResource Header.JobsChip}"
@@ -1631,6 +1705,229 @@
                            Style="{StaticResource Text.H1}" />
             </StackPanel>
 
+            <!-- 排队条：运行中继续发送的消息在输入卡上方等，不再直接插进消息流。
+                 单条直接显示内容；多条默认收成「N 条排队消息」，点开才展开。
+                 行内的「插入」把它放到当前轮次的下一步，「撤回」把它从收件箱移除。 -->
+            <Border Style="{StaticResource Composer.QueuePanel}"
+                    Visibility="{Binding HasQueuedPrompts, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.AutomationId="ComposerQueueDock"
+                    AutomationProperties.Name="{Binding QueuedPromptsAutomationName}">
+                <StackPanel>
+                    <Button Style="{StaticResource Composer.QueueHeader}"
+                            Command="{Binding ToggleQueueCommand}"
+                            ToolTip="展开 / 收起排队消息"
+                            AutomationProperties.Name="{Binding QueuedPromptsHeader}"
+                            Visibility="{Binding HasMultipleQueuedPrompts, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Path Width="{StaticResource Metric.Chat.Icon}"
+                                  Height="{StaticResource Metric.Chat.Icon}"
+                                  VerticalAlignment="Center"
+                                  Stretch="Uniform"
+                                  Data="{StaticResource Ico.MessageSquare}"
+                                  Fill="{DynamicResource Brush.Text3}" />
+                            <TextBlock Grid.Column="1"
+                                       Margin="8,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding QueuedPromptsHeader}"
+                                       Style="{StaticResource Text.DockPill}"
+                                       Foreground="{DynamicResource Brush.Text2}" />
+                            <Path Grid.Column="2"
+                                  Width="{StaticResource Metric.Chat.Chevron}"
+                                  Height="{StaticResource Metric.Chat.Chevron}"
+                                  VerticalAlignment="Center"
+                                  Stretch="Uniform"
+                                  Fill="{DynamicResource Brush.Text3}">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource Icon}">
+                                        <Setter Property="Data" Value="{StaticResource Ico.ChevronUp}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsQueueExpanded}" Value="True">
+                                                <Setter Property="Data" Value="{StaticResource Ico.ChevronDown}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Grid>
+                    </Button>
+
+                    <ItemsControl ItemsSource="{Binding QueuedPrompts}"
+                                  Visibility="{Binding ShowQueuedPromptRows, Converter={StaticResource BoolToVisibility}}"
+                                  Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <Border Height="1"
+                                            Background="{DynamicResource Brush.Line3}"
+                                            Visibility="{Binding ShowSeparator, Converter={StaticResource BoolToVisibility}}" />
+                                    <Grid MinHeight="{StaticResource Metric.Queue.RowHeight}" Margin="10,0,4,0">
+                                        <!-- 普通态：缩略图 + 单行预览 + 已插入状态 + 编辑 / 插入 / 撤回。 -->
+                                        <Grid Height="{StaticResource Metric.Queue.RowHeight}"
+                                              Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVisibility}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <!-- 只有一条排队时行首带队列图标；多条时图标在数量头上。 -->
+                                            <Path Width="{StaticResource Metric.Chat.Icon}"
+                                                  Height="{StaticResource Metric.Chat.Icon}"
+                                                  Margin="0,0,8,0"
+                                                  VerticalAlignment="Center"
+                                                  Stretch="Uniform"
+                                                  Data="{StaticResource Ico.MessageSquare}"
+                                                  Fill="{DynamicResource Brush.Text3}"
+                                                  Visibility="{Binding ShowLead, Converter={StaticResource BoolToVisibility}}" />
+
+                                            <ItemsControl Grid.Column="1"
+                                                          Margin="0,0,8,0"
+                                                          VerticalAlignment="Center"
+                                                          MaxWidth="78"
+                                                          ClipToBounds="True"
+                                                          ItemsSource="{Binding Images}"
+                                                          Focusable="False"
+                                                          Visibility="{Binding HasImages, Converter={StaticResource BoolToVisibility}}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Width="{StaticResource Metric.Queue.Thumb}"
+                                                                Height="{StaticResource Metric.Queue.Thumb}"
+                                                                Margin="0,0,4,0"
+                                                                Background="{DynamicResource Brush.Tab}"
+                                                                CornerRadius="{StaticResource Radius.Button}"
+                                                                ClipToBounds="True">
+                                                            <Image Source="{Binding Source}"
+                                                                   Stretch="UniformToFill"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding Preview}"
+                                                       ToolTip="{Binding Text}"
+                                                       Style="{StaticResource Composer.QueuePreview}" />
+
+                                            <TextBlock Grid.Column="3"
+                                                       Text="{Binding StatusText}"
+                                                       Style="{StaticResource Composer.QueueStatus}"
+                                                       Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+
+                                            <StackPanel Grid.Column="4"
+                                                        Margin="4,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        Orientation="Horizontal"
+                                                        Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}">
+                                                <Button Style="{StaticResource Composer.QueueAction}"
+                                                        Command="{Binding DataContext.EditQueuedPromptCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="编辑这条排队消息"
+                                                        AutomationProperties.Name="编辑排队消息">
+                                                    <Path Width="{StaticResource Metric.Chat.Icon}"
+                                                          Height="{StaticResource Metric.Chat.Icon}"
+                                                          Stretch="Uniform"
+                                                          Data="{StaticResource Ico.Edit}"
+                                                          Fill="{DynamicResource Brush.Text2}" />
+                                                </Button>
+                                                <Button Style="{StaticResource Composer.QueueAction}"
+                                                        Command="{Binding DataContext.SteerQueuedPromptCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="插入当前会话：在下一步生效"
+                                                        AutomationProperties.Name="插入当前会话">
+                                                    <Path Width="{StaticResource Metric.Chat.Icon}"
+                                                          Height="{StaticResource Metric.Chat.Icon}"
+                                                          Stretch="Uniform"
+                                                          Data="{StaticResource Ico.Send}"
+                                                          Fill="{DynamicResource Brush.Text2}" />
+                                                </Button>
+                                                <Button Style="{StaticResource Composer.QueueAction}"
+                                                        Command="{Binding DataContext.RemoveQueuedPromptCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="撤回这条排队消息"
+                                                        AutomationProperties.Name="撤回排队消息">
+                                                    <Path Width="{StaticResource Metric.Chat.Icon}"
+                                                          Height="{StaticResource Metric.Chat.Icon}"
+                                                          Stretch="Uniform"
+                                                          Data="{StaticResource Ico.Trash}"
+                                                          Fill="{DynamicResource Brush.Text3}" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- 编辑态：行内输入框 + 保存 / 取消；Enter 保存、Shift+Enter 换行、Esc 取消。 -->
+                                        <Grid Margin="0,4,0,4"
+                                              Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Padding="6,3"
+                                                    Background="{DynamicResource Brush.Tab}"
+                                                    CornerRadius="{StaticResource Radius.Button}">
+                                                <TextBox x:Name="QueueEditor"
+                                                         Style="{StaticResource Composer.TextBox}"
+                                                         Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}"
+                                                         FontFamily="{StaticResource Font.Family}"
+                                                         FontSize="{StaticResource Font.Body.Size}"
+                                                         Foreground="{DynamicResource Brush.Text}"
+                                                         AcceptsReturn="True"
+                                                         TextWrapping="Wrap"
+                                                         MaxHeight="120"
+                                                         VerticalScrollBarVisibility="Auto"
+                                                         Loaded="OnQueueEditorLoaded"
+                                                         IsVisibleChanged="OnQueueEditorVisibleChanged"
+                                                         PreviewKeyDown="OnQueueEditorKeyDown"
+                                                         AutomationProperties.Name="编辑排队消息" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1"
+                                                        Margin="4,0,0,0"
+                                                        VerticalAlignment="Top"
+                                                        Orientation="Horizontal">
+                                                <Button Style="{StaticResource Composer.QueueAction}"
+                                                        Command="{Binding DataContext.SaveQueuedPromptEditCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="保存（Enter）"
+                                                        AutomationProperties.Name="保存排队消息">
+                                                    <Path Width="{StaticResource Metric.Chat.Icon}"
+                                                          Height="{StaticResource Metric.Chat.Icon}"
+                                                          Stretch="Uniform"
+                                                          Data="{StaticResource Ico.Check}"
+                                                          Fill="{DynamicResource Brush.Accent}" />
+                                                </Button>
+                                                <Button Style="{StaticResource Composer.QueueAction}"
+                                                        Command="{Binding DataContext.CancelQueuedPromptEditCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="取消（Esc）"
+                                                        AutomationProperties.Name="取消编辑排队消息">
+                                                    <Path Width="{StaticResource Metric.Chat.Icon}"
+                                                          Height="{StaticResource Metric.Chat.Icon}"
+                                                          Stretch="Uniform"
+                                                          Data="{StaticResource Ico.Close}"
+                                                          Fill="{DynamicResource Brush.Text3}" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Grid>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
             <!-- 输入框：正文 + 工具行。工作区入口在左栏，权限说明不占常驻位置。 -->
             <Border x:Name="RightInputShell"
                     Height="{StaticResource Metric.Input.Height}"
@@ -1644,6 +1941,10 @@
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=ComposerBox}" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                        </DataTrigger>
+                        <!-- 有排队条时输入卡只圆下沿，与队列条拼成同一张卡。 -->
+                        <DataTrigger Binding="{Binding HasQueuedPrompts}" Value="True">
+                            <Setter Property="CornerRadius" Value="{StaticResource Radius.InputBottom}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -1684,7 +1985,8 @@
                                Visibility="{Binding Draft, Converter={StaticResource EmptyStringToVisibility}}" />
                 </Grid>
 
-                <!-- 工具行：附件、权限、状态、模型 / 推理等级、发送。计划模式改由 `/plan`、`/work` 命令切换。 -->
+                <!-- 工具行：附件、权限、模型 / 推理等级、发送。计划模式改由 `/plan`、`/work` 命令切换。
+                     卡内不放任何提示文字：临时状态（重试 / 压缩 / 停止 / 错误）挂在会话标题行右侧。 -->
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -1738,15 +2040,7 @@
                         </StackPanel>
                     </Button>
 
-                    <TextBlock Grid.Column="2"
-                               Margin="8,0,10,0"
-                               HorizontalAlignment="Right"
-                               VerticalAlignment="Center"
-                               MaxWidth="150"
-                               Text="{Binding HeaderText}"
-                               ToolTip="{Binding HeaderText}"
-                               Style="{StaticResource Text.Time}"
-                               TextTrimming="CharacterEllipsis" />
+                    <!-- 第 2 列只是弹性空隙：权限胶囊与模型胶囊之间不放状态文字。 -->
 
                     <Button x:Name="ModelPickerButton"
                             Grid.Column="3"
@@ -1784,9 +2078,11 @@
                             AutomationProperties.Name="继续会话"
                             Style="{StaticResource Composer.ContinueButton}"
                             Visibility="{Binding IsContinueMode, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="继续"
-                                   Style="{StaticResource Text.Chip}"
-                                   Foreground="{DynamicResource Brush.OnAccent}" />
+                        <Path Width="12"
+                              Height="12"
+                              Style="{StaticResource Icon}"
+                              Data="M4,2 L12.5,8 L4,14 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
 
                     <Button Grid.Column="4"
@@ -2105,7 +2401,8 @@
         </StackPanel>
 
         <!-- 输入卡下方读数：居中的三个只读 pill；没有数据整条隐藏。
-             高度固定 22（20 行高 + 上下 1），读数异步到达也不会顶动输入卡。 -->
+             高度固定 28（16 内容 + 上下各 6），读数异步到达也不会顶动输入卡；
+             顶边再留 2（`Margin.Dock`）与输入卡分开，贴死会像卡的一部分。 -->
         <Grid x:Name="ComposerDockRowHost"
               Grid.Row="3"
               Height="{StaticResource Metric.Dock.Height}"
@@ -2134,7 +2431,7 @@
                         <TextBlock Margin="4,0,0,0"
                                    VerticalAlignment="Center"
                                    Text="{Binding ComposerDock.StatsSummary}"
-                                   Style="{StaticResource Text.Dock}" />
+                                   Style="{StaticResource Text.DockPill}" />
                     </StackPanel>
                 </Button>
 
@@ -2154,7 +2451,7 @@
                         <TextBlock Margin="4,0,0,0"
                                    VerticalAlignment="Center"
                                    Text="{Binding ComposerDock.UsageSummary}"
-                                   Style="{StaticResource Text.Dock}" />
+                                   Style="{StaticResource Text.DockPill}" />
                     </StackPanel>
                 </Button>
 
@@ -2180,7 +2477,7 @@
                         <TextBlock Margin="4,0,0,0"
                                    VerticalAlignment="Center"
                                    Text="{Binding ComposerDock.ContextPercentText}"
-                                   Style="{StaticResource Text.Dock}" />
+                                   Style="{StaticResource Text.DockPill}" />
                     </StackPanel>
                 </Button>
             </StackPanel>

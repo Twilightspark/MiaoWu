@@ -12,7 +12,10 @@ using MiaoWu.Infrastructure.Providers;
 
 namespace MiaoWu.Infrastructure.Pets
 {
-    /// <summary>拉索引的结果；失败时 <see cref="Packs"/> 为空，UI 只显示一条提示。</summary>
+    /// <summary>
+    /// 拉索引的结果；失败时 <see cref="Packs"/> 为空。<see cref="Message"/> 只用于日志与
+    /// 命令行诊断，设置页只在成功时显示。
+    /// </summary>
     public sealed class PetPackFetchResult
     {
         public bool Succeeded { get; set; }
@@ -192,6 +195,7 @@ namespace MiaoWu.Infrastructure.Pets
             if (!Uri.TryCreate((indexUrl ?? string.Empty).Trim(), UriKind.Absolute, out uri)
                 || !PetPackCatalog.IsAllowedSource(uri))
             {
+                Log("动作包索引地址不合法：" + (indexUrl ?? string.Empty));
                 return PetPackFetchResult.Failure("动作包地址必须是以 https 开头的地址。");
             }
 
@@ -267,8 +271,13 @@ namespace MiaoWu.Infrastructure.Pets
             };
         }
 
+        /// <summary>
+        /// 网络失败时回退到上次缓存的索引。设置页不显示“读取失败”这类提示，
+        /// 失败原因只写日志；返回的 Message 仅供命令行诊断使用。
+        /// </summary>
         private PetPackFetchResult ReadCachedCatalog(string reason)
         {
+            Log(reason);
             string path = Path.Combine(_cacheDirectory, "index.json");
             try
             {

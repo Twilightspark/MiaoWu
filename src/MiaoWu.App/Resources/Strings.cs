@@ -402,6 +402,140 @@ namespace MiaoWu.App.Resources
 
         public static string FileMissingError => Get(nameof(FileMissingError));
 
+        // ===== 右栏工作台：开始页与三个功能页 =====
+
+        public static string StartTitle => Get(nameof(StartTitle));
+
+        public static string StartAutomation => Get(nameof(StartAutomation));
+
+        public static string StartHint => Get(nameof(StartHint));
+
+        public static string StartOpenFilesTitle => Get(nameof(StartOpenFilesTitle));
+
+        public static string StartOpenFilesBody => Get(nameof(StartOpenFilesBody));
+
+        public static string StartTerminalTitle => Get(nameof(StartTerminalTitle));
+
+        public static string StartTerminalBody => Get(nameof(StartTerminalBody));
+
+        public static string StartVersionsTitle => Get(nameof(StartVersionsTitle));
+
+        public static string StartVersionsBody => Get(nameof(StartVersionsBody));
+
+        public static string StartNoWorkspace => Get(nameof(StartNoWorkspace));
+
+        public static string FileBrowserTitle => Get(nameof(FileBrowserTitle));
+
+        public static string FileBrowserRefresh => Get(nameof(FileBrowserRefresh));
+
+        public static string FileBrowserEmpty => Get(nameof(FileBrowserEmpty));
+
+        public static string FileBrowserNoWorkspace => Get(nameof(FileBrowserNoWorkspace));
+
+        public static string FileBrowserAutomation => Get(nameof(FileBrowserAutomation));
+
+        public static string TerminalTitle => Get(nameof(TerminalTitle));
+
+        public static string TerminalInputHint => Get(nameof(TerminalInputHint));
+
+        public static string TerminalRun => Get(nameof(TerminalRun));
+
+        public static string TerminalStop => Get(nameof(TerminalStop));
+
+        public static string TerminalClear => Get(nameof(TerminalClear));
+
+        public static string TerminalReady => Get(nameof(TerminalReady));
+
+        public static string TerminalRunning => Get(nameof(TerminalRunning));
+
+        public static string TerminalNoWorkspace => Get(nameof(TerminalNoWorkspace));
+
+        public static string TerminalNeedsSession => Get(nameof(TerminalNeedsSession));
+
+        public static string TerminalSandboxedHint => Get(nameof(TerminalSandboxedHint));
+
+        public static string TerminalFullAccessHint => Get(nameof(TerminalFullAccessHint));
+
+        public static string TerminalUnavailable => Get(nameof(TerminalUnavailable));
+
+        public static string TerminalAutomation => Get(nameof(TerminalAutomation));
+
+        public static string VersionsTitle => Get(nameof(VersionsTitle));
+
+        public static string VersionsSaveNow => Get(nameof(VersionsSaveNow));
+
+        public static string VersionsRefresh => Get(nameof(VersionsRefresh));
+
+        public static string VersionsEmptyTitle => Get(nameof(VersionsEmptyTitle));
+
+        public static string VersionsEmptyBody => Get(nameof(VersionsEmptyBody));
+
+        public static string VersionsNoWorkspace => Get(nameof(VersionsNoWorkspace));
+
+        public static string VersionsNoSelection => Get(nameof(VersionsNoSelection));
+
+        public static string VersionsCurrent => Get(nameof(VersionsCurrent));
+
+        public static string VersionsRestore => Get(nameof(VersionsRestore));
+
+        public static string VersionsRestoreTitle => Get(nameof(VersionsRestoreTitle));
+
+        public static string VersionsRestoreConfirm => Get(nameof(VersionsRestoreConfirm));
+
+        public static string VersionsSaved => Get(nameof(VersionsSaved));
+
+        public static string VersionsRestored => Get(nameof(VersionsRestored));
+
+        public static string VersionsLoadFailed => Get(nameof(VersionsLoadFailed));
+
+        public static string VersionsBusy => Get(nameof(VersionsBusy));
+
+        public static string VersionsDetailFiles => Get(nameof(VersionsDetailFiles));
+
+        public static string VersionsChangedFiles => Get(nameof(VersionsChangedFiles));
+
+        public static string VersionsAutoPaused => Get(nameof(VersionsAutoPaused));
+
+        public static string VersionsAutoOff => Get(nameof(VersionsAutoOff));
+
+        public static string VersionsAutomation => Get(nameof(VersionsAutomation));
+
+        public static string VersionsUnavailable => Get(nameof(VersionsUnavailable));
+
+        public static string VersionTriggerAuto => Get(nameof(VersionTriggerAuto));
+
+        public static string VersionTriggerManual => Get(nameof(VersionTriggerManual));
+
+        public static string VersionTriggerPreRestore => Get(nameof(VersionTriggerPreRestore));
+
+        public static string VersionTriggerSessionStart => Get(nameof(VersionTriggerSessionStart));
+
+        public static string VersionTriggerStartup => Get(nameof(VersionTriggerStartup));
+
+        public static string VersionTriggerExit => Get(nameof(VersionTriggerExit));
+
+        public static string VersionTriggerEdit => Get(nameof(VersionTriggerEdit));
+
+        public static string VersionsStatus(string used, string limit, string lastSaved)
+        {
+            return string.Format(Get("VersionsStatusFormat"), used, limit, lastSaved);
+        }
+
+        public static string VersionsRestorePlan(int modified, int restored, int extra)
+        {
+            return string.Format(Get("VersionsRestorePlanFormat"), modified, restored, extra);
+        }
+
+        public static string VersionFileCount(int count)
+        {
+            return string.Format(Get("VersionFileCountFormat"), count);
+        }
+
+        public static string VersionChanges(int added, int modified, int deleted)
+        {
+            return string.Format(Get("VersionChangesFormat"), added, modified, deleted);
+        }
+
         public static string DocumentScrollAutomation => Get(nameof(DocumentScrollAutomation));
 
         public static string FindCount(int count)

@@ -88,6 +88,7 @@ namespace MiaoWu.Core.Agents
         private string _firstUserText;
         private int _modelTitleStarted;
         private int _goalContinuationCount;
+        private int _turnIndex;
         private AgentCompaction _compaction;
         private bool _compacting;
         private SessionStats _stats = new SessionStats();
@@ -313,6 +314,7 @@ namespace MiaoWu.Core.Agents
                     LastUsage = _lastUsage == null ? null : _lastUsage.Clone(),
                     LastError = _lastError == null ? null : _lastError.Clone(),
                     PendingCount = _pendingCount,
+                    QueuedInputs = BuildQueuedInputsUnsafe(),
                     Title = _title,
                     StepIndex = _stepIndex,
                     ToolExecutions = new List<ToolExecution>(_toolExecutions),
@@ -353,7 +355,7 @@ namespace MiaoWu.Core.Agents
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(text) && !hasImage)
+            if (string.IsNullOrWhiteSpace(text) && !hasImage && !input.IsContinuation)
             {
                 throw new AgentRunException(AgentError.Create(AgentErrorKind.InvalidRequest, "消息不能为空。"));
             }
@@ -380,7 +382,7 @@ namespace MiaoWu.Core.Agents
 
                 _pendingCount++;
 
-                // 任何新的用户输入都让暂停的会话恢复：继续按钮发来的“继续”也走这里。
+                // 任何新的用户输入都让暂停的会话恢复：继续按钮发的空消息也走这里。
                 if (_isPaused)
                 {
                     _isPaused = false;
@@ -390,7 +392,10 @@ namespace MiaoWu.Core.Agents
                 }
 
                 // 用户亲自发话，重新给目标自动续跑计数；上一轮用户输入引发的续跑不再压着新问题。
-                _goalContinuationCount = 0;
+                if (!input.IsContinuation)
+                {
+                    _goalContinuationCount = 0;
+                }
             }
 
             if (clearedPause)
@@ -405,7 +410,26 @@ namespace MiaoWu.Core.Agents
                 ? NewId("m")
                 : input.ClientMessageId;
 
-            AgentMessage userMessage = AgentMessage.CreateUser(messageId, text);
+            // 「继续」是空用户消息：它只开新一轮、给轮次计时当锚点，不带任何文本，
+            // 装配请求时会被 ToLlmMessage 跳过，模型看到的上下文与暂停前一致。
+            AgentMessage userMessage = input.IsContinuation
+                ? AgentMessage.CreateContinuationUser(messageId)
+                : AgentMessage.CreateUser(messageId, text);
+
+            // 图片附件也要进用户消息本身：历史、JSONL 与回放都靠它，
+            // 否则排队行与消息流里的图片在领取后会“消失”。
+            if (input.Blocks != null)
+            {
+                foreach (AgentContentBlock block in input.Blocks)
+                {
+                    if (block != null
+                        && string.Equals(block.Type, "image", StringComparison.Ordinal)
+                        && !string.IsNullOrEmpty(block.Data))
+                    {
+                        userMessage.Blocks.Add(block.Clone());
+                    }
+                }
+            }
             var completion = new TaskCompletionSource<object>();
             var pending = new PendingInput
             {
@@ -419,15 +443,14 @@ namespace MiaoWu.Core.Agents
             AgentRun run;
             lock (_gate)
             {
-                _messages.Add(userMessage);
                 _lastActivity = Now;
 
-                // 只有轮次真的在跑时才可能「插进下一个步骤」；空闲时 steer 退化为
-                // 普通排队，否则这条消息会永远等不到步骤边界。
+                // 排队中的用户消息先不进 _messages：只有轮次真正开始（或插话在步骤边界
+                // 被领取）时才进入历史。否则当前轮次的下一次请求会提前看到还没执行的消息，
+                // 界面也会在消息流里“提前插入”一条排队项，重进会话时顺序又对不上。
                 activeSteer = steer && _state == AgentSessionState.Running;
                 if (activeSteer)
                 {
-                    pending.MessagePublished = true;
                     _nextStep.Add(pending);
                     run = new AgentRun
                     {
@@ -453,14 +476,213 @@ namespace MiaoWu.Core.Agents
 
             if (activeSteer)
             {
-                // 插话立刻进时间线；持久化由步骤边界统一完成，避免与队列消息乱序。
-                Publish(new MessageStartedEvent { Message = userMessage.Clone() });
+                // 插话先只在排队区显示「已插入」；等步骤边界真正落盘时再发 MessageStarted，
+                // 消息流里的位置与 JSONL 的落盘顺序才能一致。
+                PublishQueueChanged();
                 return Task.FromResult(run);
             }
 
             _inbox.Enqueue(pending);
+            PublishQueueChanged();
             EnsureLoop();
             return Task.FromResult(run);
+        }
+
+        public IReadOnlyList<AgentQueuedInput> GetQueuedInputs()
+        {
+            lock (_gate)
+            {
+                return BuildQueuedInputsUnsafe();
+            }
+        }
+
+        public bool RemoveQueuedInput(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId))
+            {
+                return false;
+            }
+
+            List<PendingInput> removed;
+            lock (_gate)
+            {
+                removed = _inbox.RemoveWhere(p => IsQueuedUserInput(p, messageId));
+                if (removed.Count == 0)
+                {
+                    return false;
+                }
+
+                _pendingCount = Math.Max(0, _pendingCount - removed.Count);
+            }
+
+            // 撤回的消息还没进历史（见 SendAsync 的注释），这里只需要让等待它的人收尾。
+            foreach (PendingInput pending in removed)
+            {
+                if (pending.Completion != null)
+                {
+                    pending.Completion.TrySetResult(null);
+                }
+            }
+
+            PublishQueueChanged();
+            return true;
+        }
+
+        public bool UpdateQueuedInput(string messageId, string text)
+        {
+            if (string.IsNullOrEmpty(messageId) || string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            // 只改还在收件箱里、还没被轮次取走的项；图片附件保留，只替换文字块。
+            bool updated = _inbox.UpdateWhere(
+                pending => IsQueuedUserInput(pending, messageId),
+                pending => ApplyQueuedText(pending, text));
+            if (!updated)
+            {
+                return false;
+            }
+
+            PublishQueueChanged();
+            return true;
+        }
+
+        private static void ApplyQueuedText(PendingInput pending, string text)
+        {
+            RewriteTextBlock(pending.UserMessage == null ? null : pending.UserMessage.Blocks, text);
+            RewriteTextBlock(pending.Input == null ? null : pending.Input.Blocks, text);
+        }
+
+        private static void RewriteTextBlock(List<AgentContentBlock> blocks, string text)
+        {
+            if (blocks == null)
+            {
+                return;
+            }
+
+            for (int i = blocks.Count - 1; i >= 0; i--)
+            {
+                if (blocks[i] != null
+                    && string.Equals(blocks[i].Type, "text", StringComparison.Ordinal))
+                {
+                    blocks.RemoveAt(i);
+                }
+            }
+
+            blocks.Insert(0, new AgentContentBlock { Type = "text", Text = text });
+        }
+
+        public bool SteerQueuedInput(string messageId)
+        {            if (string.IsNullOrEmpty(messageId))
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                // 只给真正在跑的轮次插话；空闲时插话会永远等不到步骤边界。
+                if (_state != AgentSessionState.Running || _isPaused)
+                {
+                    return false;
+                }
+
+                List<PendingInput> removed = _inbox.RemoveWhere(p => IsQueuedUserInput(p, messageId));
+                if (removed.Count == 0)
+                {
+                    return false;
+                }
+
+                foreach (PendingInput pending in removed)
+                {
+                    _nextStep.Add(pending);
+                }
+            }
+
+            PublishQueueChanged();
+            return true;
+        }
+
+        private static bool IsQueuedUserInput(PendingInput pending, string messageId)
+        {
+            return pending != null
+                && pending.Run != null
+                && !pending.ReuseUserMessage
+                && pending.UserMessage != null
+                && string.Equals(pending.UserMessage.Id, messageId, StringComparison.Ordinal);
+        }
+
+        /// <summary>排队区投影；调用方必须持有 <see cref="_gate"/>。</summary>
+        private IReadOnlyList<AgentQueuedInput> BuildQueuedInputsUnsafe()
+        {
+            var list = new List<AgentQueuedInput>();
+            foreach (PendingInput pending in _inbox.Snapshot())
+            {
+                AddQueuedInput(list, pending, false);
+            }
+
+            foreach (PendingInput pending in _nextStep)
+            {
+                AddQueuedInput(list, pending, true);
+            }
+
+            list.Sort((a, b) => a.CreatedAt.CompareTo(b.CreatedAt));
+            return list;
+        }
+
+        private static void AddQueuedInput(
+            List<AgentQueuedInput> list,
+            PendingInput pending,
+            bool steering)
+        {
+            if (pending == null
+                || pending.Run == null
+                || pending.ReuseUserMessage
+                || pending.UserMessage == null
+                || IsContinuation(pending))
+            {
+                // 重试、目标自动续跑与「继续」都不是“用户排队的新问题”，队列条里不显示。
+                return;
+            }
+
+            var blocks = new List<AgentContentBlock>();
+            if (pending.Input != null && pending.Input.Blocks != null)
+            {
+                foreach (AgentContentBlock block in pending.Input.Blocks)
+                {
+                    if (block != null)
+                    {
+                        blocks.Add(block.Clone());
+                    }
+                }
+            }
+
+            list.Add(new AgentQueuedInput
+            {
+                MessageId = pending.UserMessage.Id,
+                Text = pending.UserMessage.GetText(),
+                CreatedAt = pending.UserMessage.CreatedAt,
+                Blocks = blocks,
+                IsSteering = steering
+            });
+        }
+
+        /// <summary>这条待处理输入是不是暂停后的「继续」请求（空用户消息，不产生模型文本）。</summary>
+        private static bool IsContinuation(PendingInput pending)
+        {
+            return pending != null && pending.Input != null && pending.Input.IsContinuation;
+        }
+
+        /// <summary>把当前排队区广播给 UI；UI 只按这份快照重绘，不做增量对账。</summary>
+        private void PublishQueueChanged()
+        {
+            IReadOnlyList<AgentQueuedInput> items;
+            lock (_gate)
+            {
+                items = BuildQueuedInputsUnsafe();
+            }
+
+            Publish(new SessionQueueChangedEvent { Items = items });
         }
 
         public Task CancelAsync(bool clearPending, CancellationToken cancellationToken)
@@ -526,6 +748,8 @@ namespace MiaoWu.Core.Agents
                 catch (Exception)
                 {
                 }
+
+                PublishQueueChanged();
             }
 
             return Task.CompletedTask;
@@ -1152,23 +1376,17 @@ namespace MiaoWu.Core.Agents
                 _lastActivity = Now;
             }
 
+            PublishQueueChanged();
             Publish(new StateChangedEvent { State = AgentSessionState.Running });
-            Publish(new RunStartedEvent
-            {
-                RunId = runId,
-                UserMessageId = pending.UserMessage == null ? null : pending.UserMessage.Id,
-                AssistantMessageId = assistantId,
-                ProviderId = _providerId,
-                ModelId = _modelId
-            });
 
             if (pending.Run != null)
             {
                 pending.Run.AssistantMessageId = assistantId;
             }
 
-            // 每条新的用户输入开启一轮；重跑（retry）沿用同一条用户消息，不计入目标轮次。
-            if (!pending.ReuseUserMessage)
+            // 每条新的用户输入开启一轮；重跑（retry）沿用同一条用户消息，
+            // 「继续」也不是新工作，两者都不计入目标轮次。
+            if (!pending.ReuseUserMessage && !IsContinuation(pending))
             {
                 RecordGoalRoundStarted();
             }
@@ -1207,14 +1425,34 @@ namespace MiaoWu.Core.Agents
 
                 if (!pending.ReuseUserMessage)
                 {
-                    await PersistUserMessageAsync(pending.UserMessage).ConfigureAwait(false);
-                    if (!pending.MessagePublished)
+                    // 排队消息在发送时没有进 _messages：直到真正成为这一轮的第一条
+                    // 用户消息才入历史。这样队列里的后续问题不会提前出现在当前轮次的请求里。
+                    lock (_gate)
                     {
-                        Publish(new MessageStartedEvent { Message = pending.UserMessage.Clone() });
+                        _messages.Add(pending.UserMessage);
+                        _lastActivity = Now;
                     }
 
-                    TryAutoTitle(pending.UserMessage);
+                    await CaptureTurnCheckpointAsync().ConfigureAwait(false);
+                    await PersistUserMessageAsync(pending.UserMessage).ConfigureAwait(false);
+
+                    // 用户消息先于 RunStarted 发布：UI 的轮次计时挂在问题气泡下方，
+                    // 必须先有这个气泡，否则排队跑起来的新一轮会把计时挂到上一个问题上。
+                    Publish(new MessageStartedEvent { Message = pending.UserMessage.Clone() });
+                    if (!IsContinuation(pending))
+                    {
+                        TryAutoTitle(pending.UserMessage);
+                    }
                 }
+
+                Publish(new RunStartedEvent
+                {
+                    RunId = runId,
+                    UserMessageId = pending.UserMessage == null ? null : pending.UserMessage.Id,
+                    AssistantMessageId = assistantId,
+                    ProviderId = _providerId,
+                    ModelId = _modelId
+                });
 
                 int stepIndex = 0;
                 bool continueRun = true;
@@ -1381,7 +1619,7 @@ namespace MiaoWu.Core.Agents
                 runCts.Dispose();
 
                 // 轮次结束时还留在 next-step 里的插话不能丢：转成下一次轮次的输入。
-                // 它们可能已经发布过消息，重排后不再重复发布。
+                // 它们还没进历史、也没发布过消息，重排后由下一轮开头统一落盘。
                 List<PendingInput> leftovers = DrainStepInputs(false);
                 foreach (PendingInput leftover in leftovers)
                 {
@@ -1393,6 +1631,11 @@ namespace MiaoWu.Core.Agents
                     {
                         // 会话已关闭，丢弃。
                     }
+                }
+
+                if (leftovers.Count > 0)
+                {
+                    PublishQueueChanged();
                 }
 
                 if (pending.Completion != null)
@@ -2283,16 +2526,26 @@ namespace MiaoWu.Core.Agents
             List<PendingInput> inputs = DrainStepInputs(true);
             foreach (PendingInput input in inputs)
             {
-                await PersistUserMessageAsync(input.UserMessage).ConfigureAwait(false);
-                if (!input.MessagePublished)
+                // 插话在 SendAsync 时没有进 _messages：到步骤边界才入历史，
+                // 所以这一步之后的请求才看得到它，界面也与 JSONL 的顺序一致。
+                lock (_gate)
                 {
-                    Publish(new MessageStartedEvent { Message = input.UserMessage.Clone() });
+                    _messages.Add(input.UserMessage);
+                    _lastActivity = Now;
                 }
+
+                await PersistUserMessageAsync(input.UserMessage).ConfigureAwait(false);
+                Publish(new MessageStartedEvent { Message = input.UserMessage.Clone() });
 
                 if (input.Completion != null)
                 {
                     input.Completion.TrySetResult(null);
                 }
+            }
+
+            if (inputs.Count > 0)
+            {
+                PublishQueueChanged();
             }
         }
 
@@ -2458,6 +2711,81 @@ namespace MiaoWu.Core.Agents
             }
         }
 
+        /// <summary>
+        /// 每轮提问前的工作区检查点（docs/18 §5.9 / §7.3）：拍到快照后往会话 JSONL 追加
+        /// <c>turn.checkpoint</c>，供「编辑历史提问」回退到当时的现场。
+        /// 未开启版本历史或快照失败时只记日志，不阻塞发送。
+        /// </summary>
+        private async Task CaptureTurnCheckpointAsync()
+        {
+            if (_options.TurnCheckpointProvider == null)
+            {
+                return;
+            }
+
+            int turn;
+            lock (_gate)
+            {
+                _turnIndex++;
+                turn = _turnIndex;
+            }
+
+            string snapshotId = null;
+            try
+            {
+                Task<string> capture = _options.TurnCheckpointProvider(
+                    _options.SessionId,
+                    turn,
+                    CancellationToken.None);
+
+                // 首次快照可能很慢（大工作区 / 机械硬盘）：最多等 5 秒，超时就先发送，
+                // 这一轮退化成「只分叉对话」；后台仍会把快照拍完，只是不绑定到这一轮。
+                Task finished = await Task
+                    .WhenAny(capture, Task.Delay(TimeSpan.FromSeconds(5)))
+                    .ConfigureAwait(false);
+                if (!ReferenceEquals(finished, capture))
+                {
+                    _services.Logger.Warn(
+                        "session.checkpoint",
+                        "提问前快照超过 5 秒，本轮先发送、不再等待检查点。");
+                    return;
+                }
+
+                snapshotId = await capture.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn(
+                    "session.checkpoint",
+                    "提问前快照失败，本轮退化为只分叉对话：" + exception.Message);
+                return;
+            }
+
+            if (string.IsNullOrEmpty(snapshotId))
+            {
+                return;
+            }
+
+            try
+            {
+                await Store.AppendTurnCheckpointAsync(
+                    _options.SessionId,
+                    new MiaoWu.Core.Versions.TurnCheckpoint
+                    {
+                        SnapshotId = snapshotId,
+                        Turn = turn,
+                        At = Now
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn(
+                    "session.checkpoint",
+                    "检查点落盘失败（不影响本轮）：" + exception.Message);
+            }
+        }
+
         /// <summary>目标轮次计数；目标状态不可用或写盘失败都不影响本轮执行。</summary>
         private void RecordGoalRoundStarted()
         {
@@ -2545,9 +2873,8 @@ namespace MiaoWu.Core.Agents
 
             lock (_gate)
             {
-                // 续跑对模型是一条普通用户消息，必须和 SendAsync 一样先进入内存历史，
-                // 否则下一步的请求装配会缺这一条。
-                _messages.Add(continuation.UserMessage);
+                // 续跑也是“下一轮才执行的排队输入”：和普通排队消息一样，等轮次真正
+                // 开始时再进 _messages，否则当前轮次的请求会提前看到它。
                 _lastActivity = Now;
             }
 
@@ -3592,7 +3919,6 @@ namespace MiaoWu.Core.Agents
             public AgentRun Run;
 
             /// <summary>插话在入队时已经发布过 MessageStarted，消费时不要重复发布。</summary>
-            public bool MessagePublished;
         }
 
         private sealed class RunTurnResult

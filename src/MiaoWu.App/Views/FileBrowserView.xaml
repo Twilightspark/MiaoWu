@@ -1,0 +1,186 @@
+<UserControl x:Class="MiaoWu.App.Views.FileBrowserView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignWidth="520"
+             d:DesignHeight="640"
+             x:Name="BrowserRoot"
+             Background="Transparent"
+             Focusable="False">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <Style x:Key="FileBrowserItem" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="{StaticResource Metric.Row.Tree}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource Radius.Tree}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel2}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource Function.Toolbar}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Path Grid.Column="0"
+                      Width="16"
+                      Height="16"
+                      VerticalAlignment="Center"
+                      Style="{StaticResource Icon}"
+                      Fill="{DynamicResource Brush.Text3}"
+                      Data="{StaticResource Ico.FolderTree}" />
+
+                <StackPanel Grid.Column="1"
+                            Margin="8,0,8,0"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="{Binding WorkspaceName}"
+                               Style="{StaticResource Text.ListRow}"
+                               FontWeight="{StaticResource Font.Weight.Medium}"
+                               Foreground="{DynamicResource Brush.Text}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding RootPath}"
+                               Style="{StaticResource Text.Meta}"
+                               Foreground="{DynamicResource Brush.Text3}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Button Grid.Column="2"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding RefreshCommand}"
+                        ToolTip="{x:Static res:Strings.FileBrowserRefresh}"
+                        AutomationProperties.Name="{x:Static res:Strings.FileBrowserRefresh}">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Refresh}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <ListBox x:Name="TreeList"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="8,6,8,10"
+                     ItemsSource="{Binding Rows}"
+                     SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                     ItemContainerStyle="{StaticResource FileBrowserItem}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     VirtualizingStackPanel.IsVirtualizing="True"
+                     VirtualizingStackPanel.VirtualizationMode="Recycling"
+                     PreviewMouseLeftButtonUp="OnTreeClick"
+                     PreviewKeyDown="OnTreeKeyDown"
+                     AutomationProperties.AutomationId="FileBrowserTree"
+                     AutomationProperties.Name="{x:Static res:Strings.FileBrowserAutomation}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="{Binding Indent}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource Button.TreeChevron}"
+                                    Command="{Binding ToggleCommand}"
+                                    Visibility="{Binding CanExpand, Converter={StaticResource BoolToVisibility}}">
+                                <Path x:Name="Chevron"
+                                      Width="16"
+                                      Height="16"
+                                      Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.ChevronRight}"
+                                      Fill="{DynamicResource Brush.Text3}" />
+                            </Button>
+
+                            <Path x:Name="NodeIcon"
+                                  Grid.Column="1"
+                                  Margin="2,0,0,0"
+                                  Style="{StaticResource Icon}"
+                                  Data="{StaticResource Ico.File}"
+                                  Fill="{DynamicResource Brush.Text3}" />
+
+                            <TextBlock x:Name="NodeName"
+                                       Grid.Column="2"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding Name}"
+                                       ToolTip="{Binding ToolTip}"
+                                       Style="{StaticResource Text.ListRow}"
+                                       Foreground="{DynamicResource Brush.Text2}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsDirectory}" Value="True">
+                                <Setter TargetName="NodeIcon" Property="Data" Value="{StaticResource Ico.Folder}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                <Setter TargetName="Chevron" Property="Data" Value="{StaticResource Ico.ChevronDown}" />
+                                <Setter TargetName="NodeIcon" Property="Data" Value="{StaticResource Ico.FolderOpen}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsError}" Value="True">
+                                <Setter TargetName="NodeIcon" Property="Data" Value="{StaticResource Ico.Warning}" />
+                                <Setter TargetName="NodeName" Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsOpened}" Value="True">
+                                <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Text="{x:Static res:Strings.FileBrowserEmpty}"
+                       Style="{StaticResource Text.Empty}"
+                       Foreground="{DynamicResource Brush.Text3}"
+                       Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}" />
+
+            <TextBlock HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Text="{x:Static res:Strings.FileBrowserNoWorkspace}"
+                       Style="{StaticResource Text.Empty}"
+                       Foreground="{DynamicResource Brush.Text3}"
+                       Visibility="{Binding ShowNoWorkspace, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
+    </Grid>
+</UserControl>
