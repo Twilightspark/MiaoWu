@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using MiaoWu.Core.Documents;
+using MiaoWu.Core.Pets;
 
 namespace MiaoWu.Core.Settings
 {
@@ -102,12 +103,17 @@ namespace MiaoWu.Core.Settings
         public const double MinScale = 0.6;
         public const double MaxScale = 1.6;
 
+        /// <summary>已启用的动作包上限：包再多也只会挑几个用，列表太长设置页也放不下。</summary>
+        public const int MaxPacks = 24;
+
         public PetSettings()
         {
             Enabled = false;
             Scale = 1.0;
             SleepMinutes = 5;
             Topmost = true;
+            PacksEnabled = true;
+            Packs = new List<string>();
         }
 
         public bool Enabled { get; set; }
@@ -127,6 +133,18 @@ namespace MiaoWu.Core.Settings
 
         public double Top { get; set; }
 
+        /// <summary>
+        /// 是否启用远程动作包（额外待机、点击彩蛋……）。关掉之后基础包照常播放，
+        /// 已下载的包留在 <c>pets\</c> 里不删，重新打开即生效。
+        /// </summary>
+        public bool PacksEnabled { get; set; }
+
+        /// <summary>动作包索引地址；空表示用内置的官方地址。</summary>
+        public string PackSourceUrl { get; set; }
+
+        /// <summary>已启用的动作包 id；已下载但不在列表里的包只是躺在磁盘上。</summary>
+        public List<string> Packs { get; set; }
+
         public PetSettings Clone()
         {
             return new PetSettings
@@ -137,7 +155,10 @@ namespace MiaoWu.Core.Settings
                 Topmost = Topmost,
                 HasPosition = HasPosition,
                 Left = Left,
-                Top = Top
+                Top = Top,
+                PacksEnabled = PacksEnabled,
+                PackSourceUrl = PackSourceUrl,
+                Packs = Packs == null ? new List<string>() : new List<string>(Packs)
             };
         }
     }
@@ -315,6 +336,27 @@ namespace MiaoWu.Core.Settings
                 value.Top = 0;
             }
 
+            value.PackSourceUrl = string.IsNullOrWhiteSpace(value.PackSourceUrl)
+                ? null
+                : value.PackSourceUrl.Trim();
+
+            var packs = new List<string>();
+            if (value.Packs != null)
+            {
+                foreach (string id in value.Packs)
+                {
+                    if (PetPackIds.IsValid(id) && !packs.Contains(id))
+                    {
+                        packs.Add(id);
+                        if (packs.Count >= PetSettings.MaxPacks)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            value.Packs = packs;
             return value;
         }
 

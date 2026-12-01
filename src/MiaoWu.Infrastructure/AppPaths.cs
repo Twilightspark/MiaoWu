@@ -40,6 +40,7 @@ namespace MiaoWu.Infrastructure
             UserInstructionsFilePath = Path.Combine(RootDirectory, "AGENTS.md");
             ToolOutputCacheDirectory = Path.Combine(CacheDirectory, "tool-output");
             UpdatesCacheDirectory = Path.Combine(CacheDirectory, "updates");
+            PetsDirectory = Path.Combine(RootDirectory, "pets");
         }
 
         public string RootDirectory { get; }
@@ -71,6 +72,8 @@ namespace MiaoWu.Infrastructure
         public string ToolOutputCacheDirectory { get; }
 
         public string UpdatesCacheDirectory { get; }
+
+        public string PetsDirectory { get; }
 
         public static AppPaths CreateDefault()
         {
@@ -106,6 +109,7 @@ namespace MiaoWu.Infrastructure
             FolderAccess.EnsureWritable(UserSkillsDirectory);
             FolderAccess.EnsureWritable(ToolOutputCacheDirectory);
             FolderAccess.EnsureWritable(UpdatesCacheDirectory);
+            FolderAccess.EnsureWritable(PetsDirectory);
         }
     }
 }

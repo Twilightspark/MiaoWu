@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "release": {
+    "tag": "pet-packs-v1",
+    "base": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1"
+  },
+  "packs": [
+    {
+      "id": "idle-extra",
+      "title": "常驻小动作",
+      "description": "闲着的时候甩两下尾巴，隔一会儿来一次。",
+      "version": 1,
+      "clips": 1,
+      "bytes": 706759,
+      "sha256": "519afd041a42b870c2f6f20d60450b5860c279e1b7d59e1d0e557cf60de33d8e",
+      "file": "pet-pack-idle-extra-v1.zip",
+      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-idle-extra-v1.zip"
+    }
+  ],
+  "generatedBy": "tools/pet/pet_pipeline.py pack"
+}

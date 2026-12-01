@@ -19,7 +19,7 @@ namespace MiaoWu.Infrastructure.Skills
             ResourceName = resourceName ?? string.Empty;
         }
 
-        /// <summary>相对技能文件夹的路径，例如 <c>bin\miaowu_office.exe</c>。</summary>
+        /// <summary>相对技能文件夹的路径，例如 <c>bin\wps_bridge.exe</c>。</summary>
         public string RelativePath { get; }
 
         /// <summary>在 <c>MiaoWu.Infrastructure.dll</c> 里的资源名。</summary>
@@ -29,11 +29,16 @@ namespace MiaoWu.Infrastructure.Skills
     /// <summary>一份随应用发布的预设技能。</summary>
     public sealed class PresetSkillPackage
     {
-        public PresetSkillPackage(string id, string version, IReadOnlyList<PresetSkillFile> files)
+        public PresetSkillPackage(
+            string id,
+            string version,
+            IReadOnlyList<PresetSkillFile> files,
+            IReadOnlyList<string> obsoletePaths = null)
         {
             Id = id ?? string.Empty;
             Version = version ?? string.Empty;
             Files = files ?? new PresetSkillFile[0];
+            ObsoletePaths = obsoletePaths ?? new string[0];
         }
 
         /// <summary>技能名，同时是用户级技能目录下的文件夹名。</summary>
@@ -43,6 +48,13 @@ namespace MiaoWu.Infrastructure.Skills
         public string Version { get; }
 
         public IReadOnlyList<PresetSkillFile> Files { get; }
+
+        /// <summary>
+        /// 旧版本释放过、新版本已经不再包含的文件（相对技能文件夹）。
+        /// 释放时顺手删掉，避免改名 / 删项之后能力市场里同时列出新旧两份。
+        /// 只删这份清单里写死的路径，用户自己放进去的文件（例如 <c>bin\pdfium.dll</c>）不动。
+        /// </summary>
+        public IReadOnlyList<string> ObsoletePaths { get; }
     }
 
     /// <summary>一次预设技能释放的处理结果。</summary>
@@ -209,14 +221,22 @@ namespace MiaoWu.Infrastructure.Skills
         /// <summary>预设技能包；新增预设在这里加一条，并在 csproj 里登记资源。</summary>
         public static IReadOnlyList<PresetSkillPackage> All { get; } = new[]
         {
-            new PresetSkillPackage("office-wps", "1.0.0", new[]
-            {
-                new PresetSkillFile("SKILL.md", "MiaoWu.Presets.office-wps.SKILL.md"),
-                new PresetSkillFile(@"bin\miaowu_office.exe", "MiaoWu.Presets.office-wps.bin.miaowu_office.exe"),
-                new PresetSkillFile(@"examples\word-paragraph.json", "MiaoWu.Presets.office-wps.examples.word-paragraph.json"),
-                new PresetSkillFile(@"examples\word-table.json", "MiaoWu.Presets.office-wps.examples.word-table.json"),
-                new PresetSkillFile(@"examples\word-find-replace.json", "MiaoWu.Presets.office-wps.examples.word-find-replace.json")
-            })
+            new PresetSkillPackage(
+                "office-wps",
+                "1.1.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.office-wps.SKILL.md"),
+                    new PresetSkillFile(@"bin\wps_bridge.exe", "MiaoWu.Presets.office-wps.bin.wps_bridge.exe"),
+                    new PresetSkillFile(@"examples\word-paragraph.json", "MiaoWu.Presets.office-wps.examples.word-paragraph.json"),
+                    new PresetSkillFile(@"examples\word-table.json", "MiaoWu.Presets.office-wps.examples.word-table.json"),
+                    new PresetSkillFile(@"examples\word-find-replace.json", "MiaoWu.Presets.office-wps.examples.word-find-replace.json")
+                },
+                new[]
+                {
+                    // 1.0.0 里的名字（Office 编辑桥 → WPS 桥）；升级时删掉，别和 wps_bridge.exe 并存。
+                    @"bin\miaowu_office.exe"
+                })
         };
     }
 
@@ -348,12 +368,15 @@ namespace MiaoWu.Infrastructure.Skills
                 {
                     if (string.Equals(previous, hash, StringComparison.OrdinalIgnoreCase))
                     {
+                        // 内容没变也可能是上次没删干净的旧文件（例如改名前的 exe），顺手清一次。
+                        RemoveObsoleteFiles(target, package);
                         return new PresetSkillEntry(
                             package.Id, package.Version, PresetSkillAction.Skipped, target, null);
                     }
 
                     // 应用带的新内容：整体覆盖预设文件（用户对预设文件的改动会丢），并更新标记。
                     WriteFiles(target, payload, false);
+                    RemoveObsoleteFiles(target, package);
                     WriteMarker(markerPath, package, hash);
                     return new PresetSkillEntry(
                         package.Id, package.Version, PresetSkillAction.Updated, target, null);
@@ -372,12 +395,14 @@ namespace MiaoWu.Infrastructure.Skills
                 }
 
                 WriteFiles(target, payload, true);
+                RemoveObsoleteFiles(target, package);
                 WriteMarker(markerPath, package, hash);
                 return new PresetSkillEntry(
                     package.Id, package.Version, PresetSkillAction.Adopted, target, null);
             }
 
             WriteFiles(target, payload, false);
+            RemoveObsoleteFiles(target, package);
             WriteMarker(markerPath, package, hash);
             return new PresetSkillEntry(
                 package.Id, package.Version, PresetSkillAction.Installed, target, null);
@@ -432,6 +457,38 @@ namespace MiaoWu.Infrastructure.Skills
                 }
 
                 File.WriteAllBytes(destination, file.Value);
+            }
+        }
+
+        /// <summary>
+        /// 删掉旧版本留下、新版本已不再包含的文件。只认清单里的路径，越界与删除失败都跳过——
+        /// 清旧文件是顺手的事，不能让它把整个释放判成失败。
+        /// </summary>
+        private static void RemoveObsoleteFiles(string target, PresetSkillPackage package)
+        {
+            foreach (string relative in package.ObsoletePaths)
+            {
+                if (string.IsNullOrWhiteSpace(relative))
+                {
+                    continue;
+                }
+
+                string path = Path.GetFullPath(Path.Combine(target, relative));
+                if (!IsInside(target, path) || !File.Exists(path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
             }
         }
 

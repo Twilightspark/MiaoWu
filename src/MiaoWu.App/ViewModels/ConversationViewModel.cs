@@ -166,7 +166,7 @@ namespace MiaoWu.App.ViewModels
 
         public PermissionMode Mode { get; }
 
-        /// <summary>胶囊与菜单行的短标签：不可编辑 / 仅工作区 / 完全权限。</summary>
+        /// <summary>胶囊与菜单行的短标签：默认权限 / 完全权限。</summary>
         public string Label { get; }
 
         /// <summary>档位的悬停说明：写清这一档允许什么、还会不会弹审批。菜单里不再显示这段文字。</summary>
@@ -328,13 +328,9 @@ namespace MiaoWu.App.ViewModels
             PermissionChoices = new ObservableCollection<PermissionChoice>
             {
                 new PermissionChoice(
-                    PermissionMode.ReadOnly,
-                    "不可编辑",
-                    "只能读取；写文件、命令与状态变更会被拒绝"),
-                new PermissionChoice(
                     PermissionMode.WorkspaceWrite,
-                    "仅工作区",
-                    "命令在受限沙箱里执行，只能写工作区；写文件仍逐次审批"),
+                    "默认权限",
+                    "写文件与命令按审批策略；命令在受限沙箱里执行，只能写工作区"),
                 new PermissionChoice(
                     PermissionMode.FullAccess,
                     "完全权限",
@@ -413,7 +409,7 @@ namespace MiaoWu.App.ViewModels
         /// <summary>模型菜单第二级的推理等级（Default / Low / Medium / High）。</summary>
         public ObservableCollection<ReasoningLevel> ReasoningLevels { get; }
 
-        /// <summary>输入框权限选择器的三档：不可编辑 / 仅工作区 / 完全权限。</summary>
+        /// <summary>输入框权限选择器的两档：默认权限 / 完全权限。</summary>
         public ObservableCollection<PermissionChoice> PermissionChoices { get; }
 
         public RelayCommand SendCommand { get; }
@@ -747,7 +743,7 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>当前会话权限档位；新会话默认仅工作区。</summary>
+        /// <summary>当前会话权限档位；新会话默认“默认权限”。</summary>
         public PermissionMode SelectedPermissionMode
         {
             get { return _permissionMode; }
@@ -759,15 +755,13 @@ namespace MiaoWu.App.ViewModels
             get { return FindPermissionChoice(_permissionMode).Label; }
         }
 
-        /// <summary>权限胶囊左侧图标：只读锁、工作区铅笔、完全权限警告。</summary>
+        /// <summary>权限胶囊左侧图标：默认档铅笔、完全权限警告。</summary>
         public string SelectedPermissionIconKey
         {
             get
             {
                 switch (_permissionMode)
                 {
-                    case PermissionMode.ReadOnly:
-                        return "Ico.Lock";
                     case PermissionMode.FullAccess:
                         return "Ico.Warning";
                     default:
@@ -788,12 +782,10 @@ namespace MiaoWu.App.ViewModels
             {
                 switch (_permissionMode)
                 {
-                    case PermissionMode.ReadOnly:
-                        return "不可编辑：只能读取；写文件与命令被禁用。点击切换权限";
                     case PermissionMode.FullAccess:
                         return "完全权限：跳过审批；危险命令黑名单仍会拦截。点击切换权限";
                     default:
-                        return "仅工作区：命令在受限沙箱里执行，只能写工作区（沙箱不可用时仍逐次审批）。点击切换权限";
+                        return "默认权限：写文件与命令按审批策略，命令在受限沙箱里执行（只能写工作区）。点击切换权限";
                 }
             }
         }
@@ -816,7 +808,7 @@ namespace MiaoWu.App.ViewModels
                     "切换到完全权限？",
                     "完全权限下不再弹出工具审批：命令可以直接读写工作区之外的文件、删除文件或访问网络。"
                         + Environment.NewLine + Environment.NewLine
-                        + "只在确认当前任务与内容来源可信时使用；切换后可以随时在输入框切回“仅工作区”。",
+                        + "只在确认当前任务与内容来源可信时使用；切换后可以随时在输入框切回“默认权限”。",
                     "仍要切换",
                     "取消",
                     true);
@@ -840,7 +832,7 @@ namespace MiaoWu.App.ViewModels
                 }
             }
 
-            return PermissionChoices.Count > 0 ? PermissionChoices[1] : null;
+            return PermissionChoices.Count > 0 ? PermissionChoices[0] : null;
         }
 
         /// <summary>

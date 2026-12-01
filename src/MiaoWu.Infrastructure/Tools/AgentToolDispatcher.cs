@@ -100,29 +100,16 @@ namespace MiaoWu.Infrastructure.Tools
                 // DSH 的 never 策略：从不询问，需要审批的动作直接放行；
                 // 风险分级为 Blocked 的情况在上一段已经返回，不受策略影响。
                 //
-                // 权限档位在风险分级之后再裁决：ReadOnly 直接拒绝，FullAccess 跳过审批，
-                // WorkspaceWrite 保持旧行为（Ask 逐次审批 / Never 自动放行）。
+                // 权限档位在风险分级之后再裁决：完全权限跳过审批，
+                // “默认权限”保持旧行为（Ask 逐次审批 / Never 自动放行）。
                 PermissionMode permission = ResolvePermissionMode(context);
                 bool commandConfined = ResolveCommandConfinement(tool, call, context);
                 PermissionAccess access = PermissionPolicy.Evaluate(
                     permission,
                     context.ApprovalPolicy,
-                    tool.Name,
                     tool.RequiresApproval,
                     execution.Risk,
                     commandConfined);
-
-                if (access == PermissionAccess.DenyReadOnly)
-                {
-                    execution.Decision = ToolExecutionDecision.Blocked;
-                    execution.Result = ToolResult.Failure(
-                        call,
-                        ToolResultStatus.Blocked,
-                        "permission_read_only",
-                        "当前权限为“不可编辑”，只能读取，不能写文件、执行命令或改变状态；"
-                            + "要修改请先在输入框切换权限档位。");
-                    return execution;
-                }
 
                 bool needsApproval = access == PermissionAccess.Ask;
                 if (!needsApproval)
@@ -201,19 +188,6 @@ namespace MiaoWu.Infrastructure.Tools
                     {
                         // 审批被拒绝或取消：不再执行工具。
                         execution.Result = approval.Result;
-                        return execution;
-                    }
-
-                    // 审批挂起期间用户可能切到“不可编辑”：批准也不能让写操作继续。
-                    if (ResolvePermissionMode(context) == PermissionMode.ReadOnly
-                        && !PermissionPolicy.IsReadOnlyTool(tool.Name))
-                    {
-                        execution.Decision = ToolExecutionDecision.Blocked;
-                        execution.Result = ToolResult.Failure(
-                            call,
-                            ToolResultStatus.Blocked,
-                            "permission_read_only",
-                            "审批期间权限已切到“不可编辑”，这次操作没有执行。");
                         return execution;
                     }
                 }

@@ -30,6 +30,7 @@ namespace MiaoWu.Core.Agents
 
         private readonly AgentSessionOptions _options;
         private readonly AgentSessionServices _services;
+        private readonly IAgentActivitySink _activitySink;
         private readonly SemaphoreSlim _upstreamGate;
         private readonly AsyncQueue<PendingInput> _inbox = new AsyncQueue<PendingInput>();
         private readonly List<IAgentEventSink> _sinks = new List<IAgentEventSink>();
@@ -107,6 +108,7 @@ namespace MiaoWu.Core.Agents
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _services = services ?? throw new ArgumentNullException(nameof(services));
+            _activitySink = options.ActivitySink;
             _upstreamGate = upstreamGate ?? new SemaphoreSlim(4, 8);
 
             if (string.IsNullOrWhiteSpace(_options.SessionId))
@@ -132,11 +134,8 @@ namespace MiaoWu.Core.Agents
                 _options.MaxGoalContinuationRounds = 8;
             }
 
-            // 损坏的枚举值不能放大权限：只接受两个已知档位，其余回到“仅工作区”。
-            _permissionMode = _options.PermissionMode == PermissionMode.ReadOnly
-                || _options.PermissionMode == PermissionMode.FullAccess
-                ? _options.PermissionMode
-                : PermissionMode.WorkspaceWrite;
+            // 损坏的枚举值不能放大权限：只有显式“完全权限”才放行，其余回到“默认权限”。
+            _permissionMode = PermissionPolicy.Normalize(_options.PermissionMode);
 
             _lastActivity = Now;
 
@@ -2639,8 +2638,9 @@ namespace MiaoWu.Core.Agents
             {
                 IReadOnlyList<ToolDefinition> definitions =
                     _services.ToolDefinitions.GetDefinitions() ?? new ToolDefinition[0];
-                definitions = PlanModeToolFilter.Filter(definitions, PlanMode);
-                return PermissionPolicy.Filter(definitions, PermissionMode);
+
+                // 只有计划模式会裁工具清单；权限档位只影响审批，不再把写工具藏起来。
+                return PlanModeToolFilter.Filter(definitions, PlanMode);
             }
             catch (Exception exception)
             {
@@ -3412,6 +3412,20 @@ namespace MiaoWu.Core.Agents
                 catch (Exception exception)
                 {
                     _services.Logger.Warn("session.sink", "事件订阅者异常：" + exception.Message);
+                }
+            }
+
+            // 旁路观察者（桌宠等）不参与订阅计数，异常也只记日志，不影响会话循环。
+            IAgentActivitySink activity = _activitySink;
+            if (activity != null)
+            {
+                try
+                {
+                    activity.OnAgentActivity(evt);
+                }
+                catch (Exception exception)
+                {
+                    _services.Logger.Warn("session.activity", "旁路观察者异常：" + exception.Message);
                 }
             }
         }

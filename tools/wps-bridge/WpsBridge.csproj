@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    miaowu_office.exe：MiaoWu 的 Office 编辑桥。
+    wps_bridge.exe：MiaoWu 的 WPS 桥（Office 文档读写 / 出图）。
     只依赖 BCL（无 NuGet、无 Node、无 WebView），net48 + x64，可在 Windows 7 SP1 上运行。
     通过 WPS 的 KWPS / KET / KWPP COM 接口读写 Office 文档。
   -->
@@ -10,8 +10,8 @@
     <TargetFramework>net48</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>x64</Platforms>
-    <AssemblyName>miaowu_office</AssemblyName>
-    <RootNamespace>MiaowuOffice</RootNamespace>
+    <AssemblyName>wps_bridge</AssemblyName>
+    <RootNamespace>WpsBridge</RootNamespace>
     <LangVersion>7.3</LangVersion>
     <VersionPrefix>1.0.0</VersionPrefix>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>

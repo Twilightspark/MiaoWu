@@ -251,12 +251,12 @@ namespace MiaoWu.Core.Agents.Tools
         /// <summary>本会话的审批策略；默认 Ask。</summary>
         public ToolApprovalPolicy ApprovalPolicy { get; set; }
 
-        /// <summary>本会话的权限档位；默认仅工作区。</summary>
+        /// <summary>本会话的权限档位；默认“默认权限”。</summary>
         public PermissionMode PermissionMode { get; set; }
 
         /// <summary>
         /// 每次执行前读取的实时权限档位（优先于 <see cref="PermissionMode"/>）。
-        /// 审批挂起期间用户切到“不可编辑”时，调度器用它兜底，避免已批准的写操作继续执行。
+        /// 调度器在裁决前读它，拿到的是实时档位而不是调用开始时的旧快照。
         /// </summary>
         public Func<PermissionMode> PermissionModeProvider { get; set; }
 

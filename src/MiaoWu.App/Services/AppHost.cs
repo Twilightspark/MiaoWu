@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows;
 using MiaoWu.App.ViewModels;
@@ -116,7 +117,16 @@ namespace MiaoWu.App.Services
             _services.RefreshProviderModelsInBackground();
 
             // 桌面宠物：默认关闭；config.json 里开着才建窗口。失败只写日志。
-            _pet = new Pet.PetHost(_services);
+            _pet = new Pet.PetHost(
+                _services,
+                () => MainViewModel.Conversation != null && MainViewModel.Conversation.HasSession
+                    ? MainViewModel.Conversation.SessionId
+                    : null);
+            if (MainViewModel.Conversation != null)
+            {
+                MainViewModel.Conversation.PropertyChanged += OnPetSessionChanged;
+            }
+
             _pet.Apply();
             if (_tray != null)
             {
@@ -186,6 +196,11 @@ namespace MiaoWu.App.Services
 
             if (_pet != null)
             {
+                if (MainViewModel.Conversation != null)
+                {
+                    MainViewModel.Conversation.PropertyChanged -= OnPetSessionChanged;
+                }
+
                 _pet.Dispose();
                 _pet = null;
             }
@@ -345,6 +360,17 @@ namespace MiaoWu.App.Services
             };
             _tray.PetToggleRequested += OnPetToggleRequested;
             _tray.UpdatePetChecked(_services.Settings.Ui.Pet.Enabled);
+        }
+
+        /// <summary>切换会话时清掉桌宠的工作档位，避免停在上一轮的「思考」直到下次发消息。</summary>
+        private void OnPetSessionChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (_pet == null || !string.Equals(e.PropertyName, "SessionId", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _pet.ResetWork();
         }
 
         /// <summary>托盘切桌宠开/关：写回 config.json 后立即生效，不需要打开设置页。</summary>

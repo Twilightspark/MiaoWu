@@ -26,8 +26,8 @@
     <EmbeddedResource Include="..\..\skills\office-wps\SKILL.md">
       <LogicalName>MiaoWu.Presets.office-wps.SKILL.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="..\..\skills\office-wps\bin\miaowu_office.exe">
-      <LogicalName>MiaoWu.Presets.office-wps.bin.miaowu_office.exe</LogicalName>
+    <EmbeddedResource Include="..\..\skills\office-wps\bin\wps_bridge.exe">
+      <LogicalName>MiaoWu.Presets.office-wps.bin.wps_bridge.exe</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="..\..\skills\office-wps\examples\*.json">
       <LogicalName>MiaoWu.Presets.office-wps.examples.%(Filename)%(Extension)</LogicalName>

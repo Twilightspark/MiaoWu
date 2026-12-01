@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    构建 miaowu_office.exe 并放进 skills/office-wps/bin/。
+    构建 wps_bridge.exe 并放进 skills/office-wps/bin/。
 
 .DESCRIPTION
     Release + net48 + x64；不依赖 NuGet（只用 BCL），可在离线环境构建。
@@ -17,7 +17,7 @@
     额外把整个技能目录打成 dist\office-wps-<version>.zip。
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File tools\miaowu-office\build.ps1 -Zip
+    powershell -ExecutionPolicy Bypass -File tools\wps-bridge\build.ps1 -Zip
 #>
 [CmdletBinding()]
 param(
@@ -28,9 +28,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$project = Join-Path $PSScriptRoot 'MiaowuOffice.csproj'
+$project = Join-Path $PSScriptRoot 'WpsBridge.csproj'
 $skillDir = Join-Path $root 'skills\office-wps'
 $skillBin = Join-Path $skillDir 'bin'
+$legacyExe = Join-Path $skillBin 'miaowu_office.exe'
 
 function Resolve-Dotnet {
     $candidates = @(
@@ -52,7 +53,7 @@ Write-Host "dotnet: $dotnet"
 & $dotnet build $project -c $Configuration -v minimal
 if ($LASTEXITCODE -ne 0) { throw "构建失败（exit $LASTEXITCODE）" }
 
-$output = Join-Path $PSScriptRoot "bin\$Configuration\miaowu_office.exe"
+$output = Join-Path $PSScriptRoot "bin\$Configuration\wps_bridge.exe"
 if (-not (Test-Path -LiteralPath $output)) { throw "没有找到构建产物：$output" }
 
 $info = Get-Item -LiteralPath $output
@@ -64,8 +65,14 @@ if (-not $NoCopy) {
     if (-not (Test-Path -LiteralPath $skillBin)) {
         New-Item -ItemType Directory -Path $skillBin -Force | Out-Null
     }
-    Copy-Item -LiteralPath $output -Destination (Join-Path $skillBin 'miaowu_office.exe') -Force
+    Copy-Item -LiteralPath $output -Destination (Join-Path $skillBin 'wps_bridge.exe') -Force
     Write-Host "已复制到: $skillBin"
+
+    # 改名前的旧产物：清掉，别让仓库 / 技能目录里同时躺着两份 exe。
+    if (Test-Path -LiteralPath $legacyExe) {
+        Remove-Item -LiteralPath $legacyExe -Force
+        Write-Host "已删除改名前的旧产物: miaowu_office.exe"
+    }
 
     # 可选依赖：如果开发机 bin 下放了 pdfium.dll，一并带过去（不进仓库，随发布手动决定）。
     $pdfium = Join-Path (Split-Path -Parent $output) 'pdfium.dll'
@@ -78,7 +85,7 @@ if (-not $NoCopy) {
 if ($Zip) {
     $dist = Join-Path $root 'dist'
     if (-not (Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist -Force | Out-Null }
-    $zipPath = Join-Path $dist 'office-wps-1.0.0.zip'
+    $zipPath = Join-Path $dist 'office-wps-1.1.0.zip'
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     # 不用 Compress-Archive：非交互宿主里它的 Write-Progress 会抛 ReadConsoleOutput。
     Add-Type -AssemblyName System.IO.Compression.FileSystem

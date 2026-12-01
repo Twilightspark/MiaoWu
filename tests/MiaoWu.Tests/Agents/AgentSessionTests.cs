@@ -397,13 +397,13 @@ namespace MiaoWu.Tests.Agents
 
             Assert.Equal(PermissionMode.WorkspaceWrite, session.Snapshot().PermissionMode);
 
-            session.SetPermissionMode(PermissionMode.ReadOnly);
+            session.SetPermissionMode(PermissionMode.FullAccess);
 
-            Assert.Equal(PermissionMode.ReadOnly, session.PermissionMode);
-            Assert.Equal(PermissionMode.ReadOnly, session.Snapshot().PermissionMode);
+            Assert.Equal(PermissionMode.FullAccess, session.PermissionMode);
+            Assert.Equal(PermissionMode.FullAccess, session.Snapshot().PermissionMode);
             Assert.Contains(
                 sink.Events,
-                e => e is PermissionModeChangedEvent changed && changed.Mode == PermissionMode.ReadOnly);
+                e => e is PermissionModeChangedEvent changed && changed.Mode == PermissionMode.FullAccess);
 
             IAgentSession other = await CreateSessionAsync("s_permission_other");
             Assert.Equal(PermissionMode.WorkspaceWrite, other.PermissionMode);
@@ -523,12 +523,61 @@ namespace MiaoWu.Tests.Agents
             Assert.False((await _store.LoadAsync("s_crash", CancellationToken.None)).IsPaused);
         }
 
-        private async Task<IAgentSession> CreateSessionAsync(string id, bool autoTitle = false)
+        [Fact]
+        public async Task ActivitySinkSeesRunEventsWithoutCountingAsSubscriber()
         {
-            return await _runtime.GetOrCreateAsync(Options(id, autoTitle), CancellationToken.None);
+            _api.EnqueueText("好。");
+
+            var hub = new AgentActivityHub();
+            var seen = new List<AgentEvent>();
+            hub.Activity += evt => seen.Add(evt);
+
+            IAgentSession session = await CreateSessionAsync("s_activity", activitySink: hub);
+            Assert.Equal(0, CountSubscribers(session));
+
+            AgentRun run = await session.SendAsync(
+                TextInput("你好"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Contains(seen, e => e is RunStartedEvent && e.SessionId == "s_activity");
+            Assert.Contains(seen, e => e is RunCompletedEvent);
+            // 旁路观察者不占订阅位：热会话仍然可以被淘汰。
+            Assert.Equal(0, CountSubscribers(session));
         }
 
-        private static AgentSessionOptions Options(string id, bool autoTitle = false)
+        [Fact]
+        public async Task ActivitySinkFailureDoesNotBreakTheRun()
+        {
+            _api.EnqueueText("收到。");
+
+            var hub = new AgentActivityHub();
+            hub.Activity += evt => throw new InvalidOperationException("观察者崩了");
+            var tail = new List<AgentEvent>();
+            hub.Activity += evt => tail.Add(evt);
+
+            IAgentSession session = await CreateSessionAsync("s_activity_bad", activitySink: hub);
+            AgentRun run = await session.SendAsync(
+                TextInput("你好"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Contains(tail, e => e is RunCompletedEvent);
+            Assert.Equal(0, CountSubscribers(session));
+        }
+
+        private async Task<IAgentSession> CreateSessionAsync(
+            string id,
+            bool autoTitle = false,
+            IAgentActivitySink activitySink = null)
+        {
+            return await _runtime.GetOrCreateAsync(Options(id, autoTitle, activitySink), CancellationToken.None);
+        }
+
+        private static AgentSessionOptions Options(
+            string id,
+            bool autoTitle = false,
+            IAgentActivitySink activitySink = null)
         {
             return new AgentSessionOptions
             {
@@ -540,7 +589,8 @@ namespace MiaoWu.Tests.Agents
                 ModelId = "m",
                 HistoryLimit = 50,
                 // 默认关闭：既有用例用脚本队列断言主请求；标题用例显式打开。
-                AutoTitle = autoTitle
+                AutoTitle = autoTitle,
+                ActivitySink = activitySink
             };
         }
 
@@ -575,6 +625,13 @@ namespace MiaoWu.Tests.Agents
                     new AgentContentBlock { Type = "text", Text = text }
                 }
             };
+        }
+
+        private static int CountSubscribers(IAgentSession session)
+        {
+            var concrete = session as AgentSession;
+            Assert.NotNull(concrete);
+            return concrete.SubscriberCount;
         }
 
         private static async Task WaitAsync(Task task)

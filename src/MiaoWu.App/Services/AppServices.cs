@@ -20,6 +20,7 @@ using MiaoWu.Infrastructure.Conversations;
 using MiaoWu.Infrastructure.Exports;
 using MiaoWu.Infrastructure.Files;
 using MiaoWu.Infrastructure.Logging;
+using MiaoWu.Infrastructure.Pets;
 using MiaoWu.Infrastructure.Providers;
 using MiaoWu.Infrastructure.Sandbox;
 using MiaoWu.Infrastructure.Sessions;
@@ -72,6 +73,10 @@ namespace MiaoWu.App.Services
                 SettingsStore.Save(new AppSettings { FirstLaunch = true });
             }
 
+            // 会话事件的旁路中转：桌宠订阅它来跟随「思考 / 干活 / 完成 / 出错」，
+            // 不走 IAgentSession.Subscribe，避免常驻观察者让热会话无法淘汰。
+            Activities = new AgentActivityHub();
+
             Settings = UiSettingsPolicy.Normalize(
                 SettingsStore.Load() ?? new AppSettings(),
                 new UiLimits());
@@ -114,6 +119,14 @@ namespace MiaoWu.App.Services
                 () => Http,
                 paths.UpdatesCacheDirectory);
             UpdateInstaller = updateInstaller ?? new SetupUpdateInstaller();
+
+            // 远程动作包：索引与包体都从网上取，落到用户目录（程序目录安装后不可写）。
+            PetPacks = new PetPackInstaller(
+                () => Http,
+                paths.PetsDirectory,
+                System.IO.Path.Combine(paths.CacheDirectory, "pets"),
+                message => Logger.Warn("pet.pack", message));
+            PetPacks.CleanStaging();
 
             // 所有会话共用这一份模型选择；它同时是 config.json 里记录的默认模型。
             DefaultModelSelection = new ModelSelection();
@@ -207,6 +220,9 @@ namespace MiaoWu.App.Services
 
         public ModelRegistry Models { get; private set; }
 
+        /// <summary>会话事件的旁路中转，桌宠用它跟随智能体的工作状态（不进订阅计数）。</summary>
+        public AgentActivityHub Activities { get; }
+
         /// <summary>检查 GitHub Releases 最新版本；只读发布信息，不写本地状态。</summary>
         public IUpdateService Updates { get; }
 
@@ -215,6 +231,12 @@ namespace MiaoWu.App.Services
 
         /// <summary>启动已下载的安装包；安装器自身负责提权与关闭旧版本。</summary>
         public IUpdateInstaller UpdateInstaller { get; }
+
+        /// <summary>
+        /// 远程动作包：拉索引、下载、校验（字节数 + SHA-256）、解压到
+        /// <see cref="IAppPaths.PetsDirectory"/>。装完删完都要通知桌宠重新加载素材。
+        /// </summary>
+        public PetPackInstaller PetPacks { get; }
 
         /// <summary>
         /// 全局共享的模型选择（所有会话共用）。在任一会话里换模型都会改到这里，
@@ -612,14 +634,16 @@ namespace MiaoWu.App.Services
                 MaxParallelToolCalls = Settings.Agent.MaxParallelReadTools,
                 ApprovalPolicy = Settings.Agent.ApprovalPolicy,
                 ApprovalPolicyProvider = () => Settings.Agent.ApprovalPolicy,
-                // 权限档位是会话级状态：新会话默认“仅工作区”，之后由输入框切换。
+                // 权限档位是会话级状态：新会话默认“默认权限”，之后由输入框切换。
                 PermissionMode = PermissionMode.WorkspaceWrite,
                 // 命令沙箱按工作区复用：受限令牌 + 工作区 ACL，初始化失败会自动退回逐次审批。
                 CommandSandboxFactory = CommandSandboxFactory.ForWorkspace,
                 Goals = GetGoalState(workspace, sessionId),
                 GoalContinuation = Settings.Agent.GoalAutoContinue,
                 GoalContinuationProvider = () => Settings.Agent.GoalAutoContinue,
-                AutoTitle = Settings.Agent.AutoTitle
+                AutoTitle = Settings.Agent.AutoTitle,
+                // 桌宠只观察，不订阅：不占 SubscriberCount，也不影响热会话淘汰。
+                ActivitySink = Activities
             };
         }
 

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Microsoft.Win32;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>第一轮诊断：这台机器能不能跑、WPS 注册得对不对、哪些能力可用。</summary>
     internal static class Doctor
@@ -94,7 +94,7 @@ namespace MiaowuOffice
             }
             else
             {
-                pdfium.Add("hint", "把 64 位 pdfium.dll 放到 miaowu_office.exe 同目录，Word/Excel 就能把 PDF 转成 PNG");
+                pdfium.Add("hint", "把 64 位 pdfium.dll 放到 wps_bridge.exe 同目录，Word/Excel 就能把 PDF 转成 PNG");
             }
             result.Add("pdfium", pdfium);
 

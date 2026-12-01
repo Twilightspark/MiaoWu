@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>Word 用的常量（与 Word VBA 枚举值一致，WPS 同样接受）。</summary>
     internal static class Wd

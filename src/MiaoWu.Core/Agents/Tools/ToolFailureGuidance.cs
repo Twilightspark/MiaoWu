@@ -40,9 +40,7 @@ namespace MiaoWu.Core.Agents.Tools
                 return null;
             }
 
-            string hint = result.ErrorCode == "permission_read_only"
-                ? "当前权限是“不可编辑”，写工具与命令被禁用；继续用只读工具，或让用户切换权限档位。"
-                : (ByStatus(result) ?? ByToolOrCode(result));
+            string hint = ByStatus(result) ?? ByToolOrCode(result);
 
             if (consecutiveFailures >= 2)
             {

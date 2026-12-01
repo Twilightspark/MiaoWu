@@ -15,6 +15,7 @@ using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Settings;
 using MiaoWu.Core.Updates;
+using MiaoWu.Infrastructure.Pets;
 using MiaoWu.Infrastructure.Providers;
 
 namespace MiaoWu.App.ViewModels
@@ -245,6 +246,9 @@ namespace MiaoWu.App.ViewModels
         private bool _isTesting;
         private bool _isFetchingModels;
         private string _modelFetchStatus;
+        private string _petPackStatus;
+        private bool _petPacksLoaded;
+        private bool _isFetchingPetPacks;
 
         public SettingsViewModel(
             AppServices app,
@@ -320,6 +324,12 @@ namespace MiaoWu.App.ViewModels
                 new PetSleepChoice(30, "30 分钟"),
                 new PetSleepChoice(0, "不睡")
             };
+            PetPacks = new ObservableCollection<PetPackItemViewModel>();
+            PetPacksEnabledOptions = new[]
+            {
+                new AutoUpdateChoice(true, "开"),
+                new AutoUpdateChoice(false, "关")
+            };
             ProviderFormModeOptions = new[]
             {
                 new ProviderFormModeChoice(ProviderFormMode.ThirdParty, "第三方供应商"),
@@ -347,6 +357,9 @@ namespace MiaoWu.App.ViewModels
             TestProviderCommand = new RelayCommand(() => FireAndForget(TestProviderAsync()));
             FetchModelsCommand = new RelayCommand(() => FireAndForget(FetchModelsAsync()));
             CheckUpdateCommand = new RelayCommand(() => FireAndForget(CheckUpdateAsync()), () => CanCheckUpdate);
+            RefreshPetPacksCommand = new RelayCommand(
+                () => FireAndForget(LoadPetPacksAsync(true)),
+                () => !_isFetchingPetPacks);
 
             if (_updates != null)
             {
@@ -383,6 +396,12 @@ namespace MiaoWu.App.ViewModels
             get { return AutoUpdateOptions; }
         }
 
+        /// <summary>「扩展动作」开关：关掉之后只播安装包里那套基础片段。</summary>
+        public IReadOnlyList<AutoUpdateChoice> PetPacksEnabledOptions { get; }
+
+        /// <summary>设置页里列出的远程动作包；打开宠物页时按索引刷新一次。</summary>
+        public ObservableCollection<PetPackItemViewModel> PetPacks { get; }
+
         public IReadOnlyList<ProviderFormModeChoice> ProviderFormModeOptions { get; }
 
         public IReadOnlyList<ProviderPresetChoice> PresetChoices { get; }
@@ -412,6 +431,8 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand CheckUpdateCommand { get; }
 
+        public RelayCommand RefreshPetPacksCommand { get; }
+
         public bool IsOpen
         {
             get { return _isOpen; }
@@ -428,6 +449,9 @@ namespace MiaoWu.App.ViewModels
                     OnPropertyChanged(nameof(SelectedPetScale));
                     OnPropertyChanged(nameof(SelectedPetSleep));
                     OnPropertyChanged(nameof(SelectedPetTopmost));
+                    OnPropertyChanged(nameof(SelectedPetPacksEnabled));
+                    OnPropertyChanged(nameof(PetPackSourceUrl));
+                    OnPropertyChanged(nameof(PetPackSourceHint));
                 }
             }
         }
@@ -440,6 +464,11 @@ namespace MiaoWu.App.ViewModels
                 if (SetProperty(ref _selectedPage, value) && value != null)
                 {
                     RaisePageFlags();
+                    if (value.Page == SettingsPage.Pet)
+                    {
+                        // 只有真的翻到宠物页才去拉动作包索引，打开设置不等于要联网。
+                        EnsurePetPacksLoaded();
+                    }
                 }
             }
         }
@@ -683,6 +712,13 @@ namespace MiaoWu.App.ViewModels
                 _app.Settings.Ui.Pet.Enabled = value.Enabled;
                 OnPropertyChanged();
                 ApplyPetSettings();
+
+                if (value.Enabled && IsPetPage)
+                {
+                    // 刚把宠物打开：顺手把扩展动作列表拉下来，省得用户再翻一次页。
+                    PetPackStatus = null;
+                    EnsurePetPacksLoaded();
+                }
             }
         }
 
@@ -779,6 +815,301 @@ namespace MiaoWu.App.ViewModels
 
         private void ApplyPetSettings()
         {
+            SaveSettings();
+            _app.NotifyPetSettingsChanged();
+        }
+
+        /// <summary>是否启用远程动作包；改完立刻落盘并通知桌宠重新加载素材。</summary>
+        public AutoUpdateChoice SelectedPetPacksEnabled
+        {
+            get
+            {
+                bool current = _app.Settings.Ui.Pet.PacksEnabled;
+                foreach (AutoUpdateChoice choice in PetPacksEnabledOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return PetPacksEnabledOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Ui.Pet.PacksEnabled == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Pet.PacksEnabled = value.Enabled;
+                OnPropertyChanged();
+                ApplyPetSettings();
+            }
+        }
+
+        /// <summary>
+        /// 动作包索引地址。留空用内置的官方地址，填了就按填的取（公司镜像 / 自建托管）。
+        /// 失焦才写盘，避免每敲一个字符都存一次 config.json。
+        /// </summary>
+        public string PetPackSourceUrl
+        {
+            get { return _app.Settings.Ui.Pet.PackSourceUrl; }
+            set
+            {
+                string current = _app.Settings.Ui.Pet.PackSourceUrl;
+                string next = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                if (string.Equals(current, next, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Pet.PackSourceUrl = next;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(PetPackSourceHint));
+                SaveSettings();
+            }
+        }
+
+        /// <summary>来源输入框下方的说明：没填时把内置地址显式写出来。</summary>
+        public string PetPackSourceHint
+        {
+            get
+            {
+                string configured = _app.Settings.Ui.Pet.PackSourceUrl;
+                return string.IsNullOrWhiteSpace(configured)
+                    ? "留空使用官方地址：" + PetPackCatalog.DefaultIndexUrl
+                    : "当前使用自定义地址。";
+            }
+        }
+
+        public string PetPackStatus
+        {
+            get { return _petPackStatus; }
+            private set
+            {
+                if (SetProperty(ref _petPackStatus, value))
+                {
+                    OnPropertyChanged(nameof(HasPetPackStatus));
+                }
+            }
+        }
+
+        public bool HasPetPackStatus
+        {
+            get { return !string.IsNullOrEmpty(_petPackStatus); }
+        }
+
+        public bool IsFetchingPetPacks
+        {
+            get { return _isFetchingPetPacks; }
+            private set
+            {
+                if (SetProperty(ref _isFetchingPetPacks, value))
+                {
+                    OnPropertyChanged(nameof(RefreshPetPacksText));
+                    RefreshPetPacksCommand.RaiseCanExecuteChanged();
+                }
+            }
+        }
+
+        public string RefreshPetPacksText
+        {
+            get { return _isFetchingPetPacks ? "读取中…" : "刷新"; }
+        }
+
+        private string ResolvePetPackSource()
+        {
+            string configured = _app.Settings.Ui.Pet.PackSourceUrl;
+            return string.IsNullOrWhiteSpace(configured)
+                ? PetPackCatalog.DefaultIndexUrl
+                : configured.Trim();
+        }
+
+        /// <summary>宠物页第一次打开时拉一次索引；之后靠「刷新」。</summary>
+        private void EnsurePetPacksLoaded()
+        {
+            if (_petPacksLoaded || _isFetchingPetPacks)
+            {
+                return;
+            }
+
+            // 桌宠没开就不去打扰 GitHub：扩展动作只对真的在显示的宠物有意义。
+            if (!_app.Settings.Ui.Pet.Enabled)
+            {
+                PetPackStatus = "先把宠物打开，再来挑扩展动作。";
+                return;
+            }
+
+            FireAndForget(LoadPetPacksAsync(false));
+        }
+
+        private async Task LoadPetPacksAsync(bool force)
+        {
+            if (_isFetchingPetPacks || (!force && _petPacksLoaded))
+            {
+                return;
+            }
+
+            IsFetchingPetPacks = true;
+            PetPackStatus = "正在读取动作包列表…";
+            try
+            {
+                PetPackFetchResult result = await _app.PetPacks
+                    .FetchCatalogAsync(ResolvePetPackSource(), CancellationToken.None);
+
+                await RunOnUiAsync(() =>
+                {
+                    _petPacksLoaded = result.Succeeded;
+                    RebuildPetPacks(result.Packs);
+                    PetPackStatus = result.Message;
+                });
+            }
+            catch (Exception exception)
+            {
+                await RunOnUiAsync(() =>
+                {
+                    PetPackStatus = "读取动作包列表失败：" + exception.Message;
+                });
+            }
+            finally
+            {
+                await RunOnUiAsync(() => IsFetchingPetPacks = false);
+            }
+        }
+
+        /// <summary>
+        /// 用索引重建列表。已装 / 已启用取自磁盘与 config.json：索引可能没更新，
+        /// 但本地装了什么、开着什么只有本地知道。
+        /// </summary>
+        private void RebuildPetPacks(IList<PetPackInfo> packs)
+        {
+            PetPacks.Clear();
+            List<string> enabled = _app.Settings.Ui.Pet.Packs ?? new List<string>();
+            if (packs != null)
+            {
+                foreach (PetPackInfo info in packs)
+                {
+                    var item = new PetPackItemViewModel(
+                        info,
+                        InstallPetPack,
+                        RemovePetPack,
+                        TogglePetPack);
+                    item.Installed = _app.PetPacks.IsInstalled(info.Id);
+                    item.Enabled = item.Installed && enabled.Contains(info.Id);
+                    PetPacks.Add(item);
+                }
+            }
+        }
+
+        private void InstallPetPack(PetPackItemViewModel item)
+        {
+            FireAndForget(InstallPetPackAsync(item));
+        }
+
+        private async Task InstallPetPackAsync(PetPackItemViewModel item)
+        {
+            if (item == null || item.Busy)
+            {
+                return;
+            }
+
+            item.Busy = true;
+            item.Progress = 0;
+            item.SetStatus(null);
+            try
+            {
+                var progress = new Progress<double>(value => item.Progress = value);
+                PetPackInstallResult result = await _app.PetPacks
+                    .InstallAsync(item.Info, progress, CancellationToken.None);
+
+                await RunOnUiAsync(() =>
+                {
+                    item.Busy = false;
+                    item.Progress = 0;
+                    if (!result.Succeeded)
+                    {
+                        item.SetStatus(result.Message);
+                        return;
+                    }
+
+                    item.SetStatus(null);
+                    item.Installed = true;
+                    item.Enabled = true;
+                    SetPackEnabled(item.Id, true);
+                    PetPackStatus = "已安装 " + item.Title + "，桌宠正在换素材。";
+                });
+            }
+            catch (Exception exception)
+            {
+                await RunOnUiAsync(() =>
+                {
+                    item.Busy = false;
+                    item.Progress = 0;
+                    item.SetStatus("下载失败：" + exception.Message);
+                });
+            }
+        }
+
+        private void RemovePetPack(PetPackItemViewModel item)
+        {
+            if (item == null || item.Busy)
+            {
+                return;
+            }
+
+            if (!_app.PetPacks.Remove(item.Id))
+            {
+                item.SetStatus("删除失败：文件可能正被占用，稍后再试。");
+                return;
+            }
+
+            item.Installed = false;
+            item.Enabled = false;
+            item.SetStatus(null);
+            SetPackEnabled(item.Id, false);
+            PetPackStatus = "已删除 " + item.Title + "。";
+        }
+
+        private void TogglePetPack(PetPackItemViewModel item)
+        {
+            if (item == null || item.Busy || !item.Installed)
+            {
+                return;
+            }
+
+            bool enabled = !item.Enabled;
+            item.Enabled = enabled;
+            SetPackEnabled(item.Id, enabled);
+            PetPackStatus = (enabled ? "已启用 " : "已停用 ") + item.Title + "。";
+        }
+
+        /// <summary>写 ui.pet.packs 并让桌宠按新素材集合重新加载。</summary>
+        private void SetPackEnabled(string id, bool enabled)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                return;
+            }
+
+            PetSettings pet = _app.Settings.Ui.Pet;
+            if (pet.Packs == null)
+            {
+                pet.Packs = new List<string>();
+            }
+
+            if (enabled)
+            {
+                if (!pet.Packs.Contains(id))
+                {
+                    pet.Packs.Add(id);
+                }
+            }
+            else
+            {
+                pet.Packs.Remove(id);
+            }
+
             SaveSettings();
             _app.NotifyPetSettingsChanged();
         }

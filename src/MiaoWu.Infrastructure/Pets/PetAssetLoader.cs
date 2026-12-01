@@ -9,10 +9,16 @@ namespace MiaoWu.Infrastructure.Pets
     /// <summary>
     /// 读取桌宠素材包（<c>pet\pet.json</c> + 若干雪碧图）。素材是随应用发布的静态资源，
     /// 不做热加载：解析失败只返回 null 并记一条日志，桌宠安静地不启动。
+    ///
+    /// 基础包之外还可以挂若干<strong>远程动作包</strong>（<c>用户目录\.miaowu\pets\{id}\pack.json</c>）：
+    /// 画布与锚点和基础包一致的片段会并进同一份 manifest，行为层就能按 slot 随机挑。
     /// </summary>
     public sealed class PetAssetLoader
     {
         public const string ManifestFileName = "pet.json";
+
+        /// <summary>动作包里的 manifest 文件名。</summary>
+        public const string PackFileName = "pack.json";
 
         private readonly Action<string> _log;
 
@@ -32,6 +38,15 @@ namespace MiaoWu.Infrastructure.Pets
         /// 或者没有任何一条可用片段——桌宠应当因此不启动。
         /// </summary>
         public PetManifest Load(string directory)
+        {
+            return Load(directory, null);
+        }
+
+        /// <summary>
+        /// 同上，并合并 <paramref name="packDirectories"/> 里的动作包。
+        /// 包坏了只跳过这一个包，基础包照常可用。
+        /// </summary>
+        public PetManifest Load(string directory, IEnumerable<string> packDirectories)
         {
             if (string.IsNullOrWhiteSpace(directory))
             {
@@ -96,7 +111,118 @@ namespace MiaoWu.Infrastructure.Pets
                 return null;
             }
 
+            MergePacks(manifest, packDirectories);
             return manifest;
+        }
+
+        private void MergePacks(PetManifest manifest, IEnumerable<string> packDirectories)
+        {
+            if (packDirectories == null)
+            {
+                return;
+            }
+
+            foreach (string directory in packDirectories)
+            {
+                if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+                {
+                    continue;
+                }
+
+                PetPackManifest pack = LoadPack(directory);
+                if (pack == null)
+                {
+                    continue;
+                }
+
+                string reason;
+                if (manifest.TryAddPack(pack, out reason))
+                {
+                    Log("动作包已并入：" + pack.Id + "（" + pack.Clips.Count + " 条片段）");
+                }
+                else
+                {
+                    Log("动作包跳过：" + pack.Id + "，" + reason);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 读一个动作包目录（<c>pack.json</c> + 雪碧图）。画布字段只是随包携带，
+        /// 能不能用由 <see cref="PetManifest.TryAddPack"/> 裁决。
+        /// </summary>
+        public PetPackManifest LoadPack(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return null;
+            }
+
+            string manifestPath = Path.Combine(directory, PackFileName);
+            if (!File.Exists(manifestPath))
+            {
+                Log("动作包缺少 pack.json：" + manifestPath);
+                return null;
+            }
+
+            JsonValue root;
+            try
+            {
+                root = JsonParser.Parse(File.ReadAllText(manifestPath));
+            }
+            catch (Exception exception)
+            {
+                Log("动作包 manifest 解析失败：" + exception.Message);
+                return null;
+            }
+
+            if (root == null || root.Kind != JsonKind.Object)
+            {
+                Log("动作包 manifest 不是对象。");
+                return null;
+            }
+
+            var pack = new PetPackManifest
+            {
+                Id = ReadString(root, "id") ?? Path.GetFileName(directory.TrimEnd(
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+                Title = ReadString(root, "title") ?? string.Empty,
+                Description = ReadString(root, "description") ?? string.Empty,
+                Version = ReadInt(root, "version", 1)
+            };
+
+            JsonValue canvas = root.Get("canvas");
+            if (canvas != null && canvas.Kind == JsonKind.Object)
+            {
+                pack.CanvasWidth = ReadInt(canvas, "width", 0);
+                pack.CanvasHeight = ReadInt(canvas, "height", 0);
+                pack.AnchorX = ReadDouble(canvas, "anchorX", double.NaN);
+                pack.AnchorY = ReadDouble(canvas, "anchorY", double.NaN);
+            }
+
+            // 片段缺省值统一取包自己的画布：包里的 sheet 是按它烘焙的。
+            var defaults = new PetManifest
+            {
+                CanvasWidth = pack.CanvasWidth,
+                CanvasHeight = pack.CanvasHeight,
+                AnchorX = pack.AnchorX,
+                AnchorY = pack.AnchorY
+            };
+
+            JsonValue clips = root.Get("clips");
+            if (clips != null && clips.Kind == JsonKind.Array)
+            {
+                foreach (JsonValue node in clips.Items)
+                {
+                    PetClip clip = ReadClip(node, directory, defaults);
+                    if (clip != null)
+                    {
+                        pack.Clips.Add(clip);
+                    }
+                }
+            }
+
+            return pack.Clips.Count == 0 ? null : pack;
         }
 
         private PetClip ReadClip(JsonValue node, string directory, PetManifest manifest)
@@ -204,6 +330,12 @@ namespace MiaoWu.Infrastructure.Pets
 
                 index++;
             }
+        }
+
+        private static string ReadString(JsonValue node, string key)
+        {
+            JsonValue value = node.Get(key);
+            return value == null ? null : value.AsString();
         }
 
         private static int ReadInt(JsonValue node, string key, int fallback)

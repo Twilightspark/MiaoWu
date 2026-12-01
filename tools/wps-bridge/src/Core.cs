@@ -8,12 +8,12 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>工具身份与全局常量。</summary>
     internal static class ToolInfo
     {
-        public const string Name = "miaowu_office";
+        public const string Name = "wps_bridge";
         public const string Version = "1.0.0";
     }
 
@@ -26,11 +26,11 @@ namespace MiaowuOffice
         public const int Excel = 60000;
     }
 
-    /// <summary>可选调试日志：设置环境变量 MIAOWU_OFFICE_TRACE=1 后写 stderr，不影响 stdout 的 JSON。</summary>
+    /// <summary>可选调试日志：设置环境变量 MIAOWU_WPS_TRACE=1 后写 stderr，不影响 stdout 的 JSON。</summary>
     internal static class Trace
     {
         private static readonly bool _on = string.Equals(
-            Environment.GetEnvironmentVariable("MIAOWU_OFFICE_TRACE"), "1", StringComparison.Ordinal);
+            Environment.GetEnvironmentVariable("MIAOWU_WPS_TRACE"), "1", StringComparison.Ordinal);
 
         public static bool On { get { return _on; } }
 

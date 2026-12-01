@@ -109,7 +109,7 @@ namespace MiaoWu.Core.Agents
         public ToolApprovalPolicy ApprovalPolicy { get; set; }
 
         /// <summary>
-        /// 会话创建时的权限档位；默认仅工作区。之后由 <see cref="IAgentSession.SetPermissionMode"/>
+        /// 会话创建时的权限档位；默认“默认权限”。之后由 <see cref="IAgentSession.SetPermissionMode"/>
         /// 在运行时切换，不写 config.json，也不跨会话共享。
         /// </summary>
         public PermissionMode PermissionMode { get; set; }
@@ -131,6 +131,12 @@ namespace MiaoWu.Core.Agents
         /// 该轮记录的路由请求一个更短的模型标题。用户手动重命名后不再自动覆盖。
         /// </summary>
         public bool AutoTitle { get; set; }
+
+        /// <summary>
+        /// 会话事件的旁路观察者（桌宠等）。不进入 <see cref="IAgentSession.Subscribe"/>
+        /// 的订阅表，所以不影响热会话淘汰；为 <c>null</c> 时只是多一次判空。
+        /// </summary>
+        public IAgentActivitySink ActivitySink { get; set; }
     }
 
     public sealed class AgentSessionSnapshot
@@ -179,7 +185,7 @@ namespace MiaoWu.Core.Agents
         /// <summary>是否处于计划模式；开启时只暴露只读工具与 `exit_plan_mode`。</summary>
         public bool PlanMode { get; set; }
 
-        /// <summary>当前会话权限档位；新会话默认仅工作区。</summary>
+        /// <summary>当前会话权限档位；新会话默认“默认权限”。</summary>
         public PermissionMode PermissionMode { get; set; }
 
         /// <summary>最近一次压缩；为空表示还没有压缩过。</summary>
@@ -223,12 +229,12 @@ namespace MiaoWu.Core.Agents
         /// </summary>
         void SetPlanMode(bool active);
 
-        /// <summary>当前权限档位；默认仅工作区。</summary>
+        /// <summary>当前权限档位；默认“默认权限”。</summary>
         PermissionMode PermissionMode { get; }
 
         /// <summary>
         /// 切换权限档位；下一次工具调用开始生效（不会打断已经在等待审批的调用，
-        /// 调度器会在批准后重新读取档位，切到“不可编辑”时拒绝执行）。
+        /// 调度器据此按实时档位裁决，不依赖调用开始时的快照）。
         /// </summary>
         void SetPermissionMode(PermissionMode mode);
 

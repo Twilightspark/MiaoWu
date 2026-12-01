@@ -14,7 +14,7 @@ namespace MiaoWu.Infrastructure.Tools
     /// <summary>
     /// pwsh：在工作区内执行 Windows PowerShell 命令（不加载 profile、不提权）。
     /// 命令默认需要审批（由会话权限档位与全局审批策略决定），默认 120 秒超时（上限 10 分钟），取消/超时会杀掉整个进程树。
-    /// “仅工作区”档在命令沙箱可用时用受限令牌启动：越界写入由 ACL 拒绝，不再逐次弹审批。
+    /// “默认权限”档在命令沙箱可用时用受限令牌启动：越界写入由 ACL 拒绝，不再逐次弹审批。
     /// </summary>
     public sealed class PwshTool : IAgentTool, IToolRiskEvaluator, IToolAuditRedactor, IToolSandboxAware
     {
@@ -52,7 +52,7 @@ namespace MiaoWu.Infrastructure.Tools
                 return "在工作区内执行 PowerShell 命令（Windows PowerShell，无 profile）。参数：command（必填）、"
                     + "description（可选，一句话说明这条命令做什么）、timeoutMs（默认 120000，最大 600000）、"
                     + "workdir（相对工作区根或会话工作目录）、run_in_background（后台执行，返回 job id）。"
-                    + "输出上限 1 MB；命令默认需要审批（“完全权限”档会跳过，“仅工作区”档在沙箱可用时自动执行）；"
+                    + "输出上限 1 MB；命令默认需要审批（“完全权限”档会跳过，“默认权限”档在沙箱可用时自动执行）；"
                     + "沙箱内只能写工作区，写到工作区外会被系统拒绝；取消或超时会终止整个进程树；"
                     + "非零退出码会以 [exit code: N] 结尾。";
             }
@@ -185,7 +185,7 @@ namespace MiaoWu.Infrastructure.Tools
                 }
             }
 
-            // “仅工作区”档 + 沙箱可用：用受限令牌执行，越界写入由 OS 拒绝。
+            // “默认权限”档 + 沙箱可用：用受限令牌执行，越界写入由 OS 拒绝。
             if (ShouldSandbox(context))
             {
                 return await ExecuteSandboxedAsync(call, plan, context, cancellationToken)
@@ -421,7 +421,7 @@ namespace MiaoWu.Infrastructure.Tools
         }
 
         /// <summary>
-        /// 这次调用会不会被限制在工作区内执行。调度器只据此决定“仅工作区”档要不要弹审批，
+        /// 这次调用会不会被限制在工作区内执行。调度器只据此决定“默认权限”档要不要弹审批，
         /// 所以必须与 <see cref="ExecuteAsync"/> 里的分支判断保持一致：
         /// 后台任务不在沙箱里跑、完全权限档不用沙箱、沙箱不可用都算“不受限”。
         /// </summary>
@@ -449,7 +449,7 @@ namespace MiaoWu.Infrastructure.Tools
             return !plan.Background;
         }
 
-        /// <summary>当前这次执行是否走沙箱：仅“仅工作区”档、非后台任务、沙箱确实可用。</summary>
+        /// <summary>当前这次执行是否走沙箱：仅“默认权限”档、非后台任务、沙箱确实可用。</summary>
         private static bool ShouldSandbox(ToolContext context)
         {
             if (context == null || context.CommandSandbox == null || !context.CommandSandbox.IsAvailable)
@@ -801,7 +801,7 @@ namespace MiaoWu.Infrastructure.Tools
             var builder = new StringBuilder();
             builder.Append("命令：").Append(plan.Command).Append('\n');
             builder.Append("PowerShell · ")
-                .Append(confined ? "受限沙箱（只能写工作区）" : "完整权限")
+                .Append(confined ? "受限沙箱（只能写工作区）" : "完整令牌（未进沙箱）")
                 .Append(" · 目录：").Append(plan.WorkingDirectoryDisplay)
                 .Append(" · 耗时：")
                 .Append((elapsedMilliseconds / 1000.0).ToString("F1", CultureInfo.InvariantCulture))

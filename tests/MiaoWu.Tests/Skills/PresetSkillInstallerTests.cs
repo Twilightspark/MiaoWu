@@ -72,7 +72,7 @@ namespace MiaoWu.Tests.Skills
             Assert.True(File.Exists(Path.Combine(target, SkillDescriptor.PresetMarkerFileName)));
             Assert.True(File.Exists(Path.Combine(target, "examples", "word-table.json")));
 
-            var exe = new FileInfo(Path.Combine(target, "bin", "miaowu_office.exe"));
+            var exe = new FileInfo(Path.Combine(target, "bin", "wps_bridge.exe"));
             Assert.True(exe.Exists);
             Assert.True(exe.Length > 50 * 1024, "WPS 桥 exe 太小：" + exe.Length);
         }
@@ -137,7 +137,50 @@ namespace MiaoWu.Tests.Skills
 
             Assert.Equal(PresetSkillAction.Adopted, entry.Action);
             Assert.True(File.Exists(Path.Combine(target, SkillDescriptor.PresetMarkerFileName)));
-            Assert.True(File.Exists(Path.Combine(target, "bin", "miaowu_office.exe")));
+            Assert.True(File.Exists(Path.Combine(target, "bin", "wps_bridge.exe")));
+        }
+
+        [Fact]
+        public void RenamedExecutableIsDeletedWhenThePresetUpdates()
+        {
+            // 模拟 1.0.0 释放过的目录：旧标记 + 旧名字的 exe。
+            string target = Path.Combine(_userSkills, PresetId);
+            Directory.CreateDirectory(Path.Combine(target, "bin"));
+            File.WriteAllText(
+                Path.Combine(target, "SKILL.md"),
+                "---\nname: office-wps\ndescription: 旧版正文。\n---\n",
+                new UTF8Encoding(false));
+            File.WriteAllBytes(Path.Combine(target, "bin", "miaowu_office.exe"), new byte[] { 1, 2, 3 });
+            File.WriteAllText(
+                Path.Combine(target, SkillDescriptor.PresetMarkerFileName),
+                "{\"id\":\"office-wps\",\"version\":\"1.0.0\",\"hash\":\"旧内容\",\"managed\":true}\n",
+                new UTF8Encoding(false));
+
+            PresetSkillEntry entry = new PresetSkillInstaller(_userSkills).Install()
+                .Entries.Single(item => item.Id == PresetId);
+
+            Assert.Equal(PresetSkillAction.Updated, entry.Action);
+            Assert.False(File.Exists(Path.Combine(target, "bin", "miaowu_office.exe")));
+            Assert.True(File.Exists(Path.Combine(target, "bin", "wps_bridge.exe")));
+        }
+
+        [Fact]
+        public void UserFilesInPresetFolderSurviveTheUpdate()
+        {
+            var installer = new PresetSkillInstaller(_userSkills);
+            installer.Install();
+            string target = Path.Combine(_userSkills, PresetId);
+            string pdfium = Path.Combine(target, "bin", "pdfium.dll");
+            File.WriteAllBytes(pdfium, new byte[] { 1 });
+            File.WriteAllText(
+                Path.Combine(target, SkillDescriptor.PresetMarkerFileName),
+                "{\"id\":\"office-wps\",\"version\":\"1.0.0\",\"hash\":\"旧内容\",\"managed\":true}\n",
+                new UTF8Encoding(false));
+
+            PresetSkillEntry entry = installer.Install().Entries.Single(item => item.Id == PresetId);
+
+            Assert.Equal(PresetSkillAction.Updated, entry.Action);
+            Assert.True(File.Exists(pdfium), "只该删清单里写死的旧文件，用户自己放进去的要留着");
         }
 
         [Fact]

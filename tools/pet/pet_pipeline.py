@@ -23,22 +23,35 @@ Pipeline per source file:
 6. downscale premultiplied (straight-alpha resampling produces fringes), pack
    the frames horizontally, and write ``pet.json`` next to the sheets.
 
+The sheets are the bulk of the installer, so every sheet is written as an
+8-bit palette PNG: 256 adaptive entries carry both colour and alpha (the pet is
+a flat-shaded illustration, so 256 entries are visually lossless at 1x) and the
+file comes out about six times smaller than the RGBA original.
+
+The canvas is *fixed* in ``sources.json`` rather than derived from the clips:
+remote action packs are baked in a separate run and have to land on exactly the
+same canvas and anchor as the base pack, otherwise a pack clip would sit a few
+pixels off the ground.
+
 Usage:
     python tools/pet/pet_pipeline.py probe          # geometry report only
     python tools/pet/pet_pipeline.py build          # write assets/pet/build
     python tools/pet/pet_pipeline.py build --preview  # + checkerboard previews
+    python tools/pet/pet_pipeline.py pack          # build remote action packs
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import math
 import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -47,7 +60,11 @@ from PIL import Image, ImageDraw, ImageFilter
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PET_ROOT = REPO_ROOT / "assets" / "pet"
 BUILD_ROOT = PET_ROOT / "build"
+PACK_BUILD_ROOT = PET_ROOT / "packs"
 CACHE_ROOT = REPO_ROOT / ".artifacts" / "pet"
+# 索引进仓库（几 KB），包体作为 GitHub Release 资产上传；两处文件名必须一致。
+INDEX_ROOT = REPO_ROOT / "pets"
+RELEASE_TAG = "pet-packs-v1"
 
 # 水印、静帧与色键参数都在 sources.json 里；这里只放不随素材变化的常量。
 ALPHA_THRESHOLD = 0.5      # 判定"实体像素"的 alpha 门槛（连通域种子用）
@@ -59,6 +76,10 @@ DILATE = 4                 # 连通域外扩，保住被洪水填充切掉的软
 GRID_COLUMNS = 20
 GRID_ROWS = 15
 MASK_COVERAGE = 0.15
+
+# 雪碧图落盘用 8 位调色板：256 个自适应槽位同时承载颜色与 alpha，
+# 体积约为 RGBA 的 1/6，画面上看不出差别（猫是平涂插画，不是照片）。
+PALETTE_COLORS = 256
 
 
 # --------------------------------------------------------------------------
@@ -149,7 +170,7 @@ def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
     return t * t * (3.0 - 2.0 * t)
 
 
-def centre_blob_mask(mask: np.ndarray) -> np.ndarray:
+def centre_blob_mask(mask: np.ndarray, centre: tuple[int, int] | None = None) -> np.ndarray:
     """Largest-resolution flood fill from the frame centre, run-length based.
 
     Pillow's ``ImageDraw.floodfill`` is unreliable on ``L`` images in Pillow 12,
@@ -201,8 +222,13 @@ def centre_blob_mask(mask: np.ndarray) -> np.ndarray:
     if not runs:
         return np.zeros_like(mask)
 
-    # 种子：离画面中心最近的实体像素所在的那一段。
-    cy, cx = height // 2, width // 2
+    # 种子：离种子点最近的实体像素所在的那一段。
+    if centre is None:
+        cy, cx = height // 2, width // 2
+    else:
+        cy, cx = int(centre[0]), int(centre[1])
+        cy = min(max(cy, 0), height - 1)
+        cx = min(max(cx, 0), width - 1)
     best = None
     for run_id, (y, start, end) in enumerate(runs):
         if start <= cx <= end:
@@ -222,9 +248,23 @@ def centre_blob_mask(mask: np.ndarray) -> np.ndarray:
     return out
 
 
-def keep_centre_blob(alpha: np.ndarray) -> np.ndarray:
+def keep_centre_blob(alpha: np.ndarray, settings: dict | None = None) -> np.ndarray:
     """Flood fill from the frame centre so the watermark and stray specks drop."""
-    kept = centre_blob_mask(alpha > ALPHA_THRESHOLD)
+    base = alpha > ALPHA_THRESHOLD
+    kept = centre_blob_mask(base)
+
+    # 头顶的表情符号（问号、爱心）和猫身不相连，会被连通域当成水印丢掉。
+    # keepAbove 从头顶再往上找一次最近的连通块，只补这一块，不碰角落里的水印。
+    above = int((settings or {}).get("keepAbove", 0))
+    if above > 0:
+        ys, xs = np.nonzero(kept)
+        if len(ys):
+            seed_y = max(0, int(ys.min()) - above)
+            extra = centre_blob_mask(
+                base, centre=(seed_y, int((xs.min() + xs.max()) / 2)))
+            if extra.any():
+                kept = kept | extra
+
     # 外扩几像素，把洪水填充之前被门槛切掉的软边补回来。
     grown = np.asarray(
         Image.fromarray((kept * 255).astype(np.uint8), "L")
@@ -300,7 +340,7 @@ def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
     # 把边缘像素的颜色换成内侧颜色，去掉"淡绿/发白"的一圈光晕。
     rgb = bleed_edge(np.dstack([r, g, b]), alpha, int(settings.get("bleed", 8)))
 
-    alpha = keep_centre_blob(alpha)
+    alpha = keep_centre_blob(alpha, settings)
 
     out = np.dstack([rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2],
                      alpha * 255.0]).clip(0, 255).astype(np.uint8)
@@ -378,6 +418,38 @@ def load_config() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def fixed_canvas(config: dict) -> dict | None:
+    """Canvas pinned in sources.json - shared by the base pack and every action pack."""
+    node = config.get("canvas") or {}
+    if not node.get("width") or not node.get("height"):
+        return None
+    return {
+        "width": int(node["width"]),
+        "height": int(node["height"]),
+        "anchorX": float(node["anchorX"]),
+        "anchorY": float(node["anchorY"]),
+    }
+
+
+def load_packs() -> list[dict]:
+    """Remote action packs are described in assets/pet/packs.json."""
+    path = PET_ROOT / "packs.json"
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data.get("packs", [])
+
+
+def release_base() -> str:
+    path = PET_ROOT / "packs.json"
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        configured = data.get("releaseBase")
+        if configured:
+            return configured.rstrip("/")
+    return "https://github.com/Twilightspark/MiaoWu/releases/download/" + RELEASE_TAG
+
+
 def frames_for_clip(source_info: dict, clip: dict) -> list[int]:
     """Native frame indices covered by [from, to) at the clip's fps."""
     native_fps = source_info["fps"]
@@ -422,21 +494,24 @@ def command_probe(config: dict) -> None:
         print("  foot_x spread %.1f px" % (max(foots) - min(foots)))
 
 
-def command_build(config: dict, preview: bool) -> None:
-    if BUILD_ROOT.is_dir():
-        shutil.rmtree(BUILD_ROOT)
-    BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+def prepare_sources(config: dict) -> dict[str, dict]:
+    """Probe every source, key its pivot frame and put it on a shared ruler.
 
-    margin = int(config["canvas"].get("margin", 8))
+    不同视频的机位会自己变（s1 的猫高 444px，s2a 是 508px），所以每个来源都要按
+    自己的站姿高度缩回同一把尺子，否则切片段时角色会忽大忽小。
+
+    找不到文件的来源整条跳过，不报错：W2..W6 这类新素材可以先把条目写进
+    sources.json / packs.json，视频到位再跑一次就生效。
+    """
     stand_height = float(config["canvas"]["standHeight"])
-
-    # 1) 每个来源：抽帧、定 pivot、量 pivot 帧的站姿高度。
-    #    不同视频的机位会自己变（s1 的猫高 444px，s2a 是 508px），
-    #    所以每个来源都要按自己的站姿高度缩回同一把尺子，否则切换时角色会忽大忽小。
     sources: dict[str, dict] = {}
     reference = None
     for source in config["sources"]:
         path = PET_ROOT / source["file"]
+        if not path.is_file():
+            print("skip source %-11s (file not found)" % source["file"])
+            continue
+
         info = probe_video(path)
         frames = extract_frames(path, info)
         settings = source.get("key", {})
@@ -445,6 +520,18 @@ def command_build(config: dict, preview: bool) -> None:
         if m["empty"]:
             raise SystemExit("pivot frame of %s keys to nothing" % path.name)
 
+        # 躺姿 / 悬空片段没有站姿可量，用 standFrom 指定同机位的来源，沿用它的站姿高度；
+        # 否则蜷起来的猫会被当成「站姿只有 40% 高」，缩放后比站着还大。
+        stand = float(m["height"])
+        stand_from = source.get("standFrom")
+        if stand_from:
+            ref = sources.get(Path(stand_from).name)
+            if ref is None:
+                raise SystemExit(
+                    "source %s: standFrom %s must appear earlier in sources"
+                    % (path.name, stand_from))
+            stand = ref["stand"]
+
         sources[path.name] = {
             "frames": frames,
             "info": info,
@@ -452,28 +539,47 @@ def command_build(config: dict, preview: bool) -> None:
             "pivot": pivot_index,
             "pivot_x": m["foot_x"],
             "pivot_y": float(m["y1"]),
-            "stand": float(m["height"]),
+            "stand": stand,
             "k": 1.0,
         }
         if reference is None:
             reference = path.name
-        print("source %-11s pivot %3d  foot (%.1f, %.1f)  stand %dpx  %dx%d"
+        print("source %-11s pivot %3d  foot (%.1f, %.1f)  stand %dpx%s  %dx%d"
               % (path.name, pivot_index, m["foot_x"], float(m["y1"]),
-                 m["height"], info["width"], info["height"]))
+                 stand, " (from %s)" % stand_from if stand_from else "",
+                 info["width"], info["height"]))
+
+    if reference is None:
+        raise SystemExit("no source video found under " + str(PET_ROOT))
 
     ref_height = sources[reference]["stand"]
-    for name, entry in sources.items():
+    for entry in sources.values():
         entry["k"] = ref_height / entry["stand"]
         entry["scale"] = stand_height / ref_height * entry["k"]
+    return sources
 
-    # 2) 扫一遍所有片段，算出相对锚点的包围盒 -> 画布尺寸与锚点。
-    #    画布是算出来的，不是手填的：以后加视频只会让画布变大，不会切掉主体。
+
+def source_entry(clip: dict, sources: dict[str, dict]) -> dict | None:
+    """Clip -> source entry; None when the video is missing (clip is skipped)."""
+    return sources.get(PET_ROOT.joinpath(clip["source"]).name)
+
+
+def resolve_canvas(config: dict, clips: list[dict], sources: dict[str, dict]) -> dict:
+    """Canvas + anchor, pinned in sources.json and verified against every clip.
+
+    Pinned rather than derived: an action pack is baked in a separate run and has
+    to land on the same canvas and anchor as the base pack. When a new clip needs
+    more room the build fails with the numbers to paste into sources.json.
+    """
+    margin = int(config["canvas"].get("margin", 8))
+
     min_x = min_y = math.inf
     max_x = max_y = -math.inf
-    for clip in config["clips"]:
-        entry = sources[PET_ROOT.joinpath(clip["source"]).name]
-        indices = frames_for_clip(entry["info"], clip)
-        for index in indices[::3]:
+    for clip in clips:
+        entry = source_entry(clip, sources)
+        if entry is None:
+            continue
+        for index in frames_for_clip(entry["info"], clip)[::3]:
             m = measure(key_frame(entry["frames"][index], entry["key"])[0])
             if m["empty"]:
                 continue
@@ -483,67 +589,82 @@ def command_build(config: dict, preview: bool) -> None:
             min_y = min(min_y, (m["y0"] - entry["pivot_y"]) * s)
             max_y = max(max_y, (m["y1"] - entry["pivot_y"]) * s)
 
+    fixed = fixed_canvas(config)
+    if fixed is not None:
+        cw, ch, anchor_x, anchor_y = (fixed["width"], fixed["height"],
+                                      fixed["anchorX"], fixed["anchorY"])
+        fits = (anchor_x + min_x >= 0 and anchor_x + max_x <= cw
+                and anchor_y + min_y >= 0 and anchor_y + max_y <= ch)
+        print("canvas %dx%d (pinned)  anchor (%.2f, %.2f)  extents x %.0f..%.0f  y %.0f..%.0f"
+              % (cw, ch, anchor_x, anchor_y, min_x, max_x, min_y, max_y))
+        if not fits:
+            raise SystemExit(
+                "clips do not fit the pinned canvas - update sources.json canvas to "
+                "width %d, height %d, anchorX %.2f, anchorY %.2f"
+                % (int(math.ceil(max_x - min_x)) + 1 + 2 * margin,
+                   int(math.ceil(max_y - min_y)) + 1 + 2 * margin,
+                   margin - min_x, margin - min_y))
+        return {"width": cw, "height": ch, "anchorX": anchor_x, "anchorY": anchor_y}
+
     cw = int(math.ceil(max_x - min_x)) + 1 + 2 * margin
     ch = int(math.ceil(max_y - min_y)) + 1 + 2 * margin
     cw += cw % 2
     ch += ch % 2
-    anchor_x = margin - min_x
-    anchor_y = margin - min_y
-    print("canvas %dx%d  anchor (%.1f, %.1f)  extents x %.0f..%.0f  y %.0f..%.0f"
-          % (cw, ch, anchor_x, anchor_y, min_x, max_x, min_y, max_y))
+    print("canvas %dx%d (derived)  anchor (%.1f, %.1f)  extents x %.0f..%.0f  y %.0f..%.0f"
+          % (cw, ch, margin - min_x, margin - min_y, min_x, max_x, min_y, max_y))
+    print("  tip: pin it with \"canvas\": {\"width\": %d, \"height\": %d, "
+          "\"anchorX\": %.2f, \"anchorY\": %.2f}" % (cw, ch, margin - min_x, margin - min_y))
+    return {"width": cw, "height": ch,
+            "anchorX": margin - min_x, "anchorY": margin - min_y}
 
-    manifest = {
-        "version": 1,
-        "canvas": {"width": cw, "height": ch,
-                   "anchorX": round(anchor_x, 2), "anchorY": round(anchor_y, 2)},
-        "clips": [],
-        "generatedBy": "tools/pet/pet_pipeline.py",
-    }
 
-    report = []
-    worst = 0
-    for clip in config["clips"]:
-        entry = sources[PET_ROOT.joinpath(clip["source"]).name]
-        indices = frames_for_clip(entry["info"], clip)
+def render_clip(clip: dict, sources: dict[str, dict], canvas: dict) -> dict | None:
+    """Key every frame of one clip onto the canvas; None when its source is gone."""
+    entry = source_entry(clip, sources)
+    if entry is None:
+        print("skip clip %-11s (source %s missing)" % (clip["id"], clip["source"]))
+        return None
 
-        left = entry["pivot_x"] + (0.0 - anchor_x) / entry["scale"]
-        top = entry["pivot_y"] + (0.0 - anchor_y) / entry["scale"]
-        src_w = max(1, int(round(cw / entry["scale"])))
-        src_h = max(1, int(round(ch / entry["scale"])))
+    cw, ch = canvas["width"], canvas["height"]
+    anchor_x, anchor_y = canvas["anchorX"], canvas["anchorY"]
+    indices = frames_for_clip(entry["info"], clip)
 
-        tiles: list[Image.Image] = []
-        masks: list[str] = []
-        for index in indices:
-            rgba, _ = key_frame(entry["frames"][index], entry["key"])
-            plate = Image.new("RGBA", (src_w, src_h), (0, 0, 0, 0))
-            plate.paste(Image.fromarray(rgba, "RGBA"),
-                        (-int(round(left)), -int(round(top))))
-            tile = plate.resize((cw, ch), Image.LANCZOS)
-            tiles.append(tile)
-            masks.append(frame_mask(tile))
+    left = entry["pivot_x"] + (0.0 - anchor_x) / entry["scale"]
+    top = entry["pivot_y"] + (0.0 - anchor_y) / entry["scale"]
+    src_w = max(1, int(round(cw / entry["scale"])))
+    src_h = max(1, int(round(ch / entry["scale"])))
 
-        # 边缘溢出检查：任何贴着画布边缘的实体像素都说明主体被切了。
-        clipped = 0
-        for tile in tiles:
-            alpha = np.asarray(tile)[:, :, 3]
-            if alpha.max() == 0:
-                continue
-            if (alpha[0, :] > 200).any() or (alpha[-1, :] > 200).any() \
-                    or (alpha[:, 0] > 200).any() or (alpha[:, -1] > 200).any():
-                clipped += 1
-        worst = max(worst, clipped)
+    tiles: list[Image.Image] = []
+    masks: list[str] = []
+    for index in indices:
+        rgba, _ = key_frame(entry["frames"][index], entry["key"])
+        plate = Image.new("RGBA", (src_w, src_h), (0, 0, 0, 0))
+        plate.paste(Image.fromarray(rgba, "RGBA"),
+                    (-int(round(left)), -int(round(top))))
+        tile = plate.resize((cw, ch), Image.LANCZOS)
+        tiles.append(tile)
+        masks.append(frame_mask(tile))
 
-        sheet = Image.new("RGBA", (cw * len(tiles), ch), (0, 0, 0, 0))
-        for i, tile in enumerate(tiles):
-            sheet.paste(tile, (i * cw, 0))
-        sheet_name = clip["id"] + ".png"
-        sheet.save(BUILD_ROOT / sheet_name, optimize=True)
+    # 边缘溢出检查：任何贴着画布边缘的实体像素都说明主体被切了。
+    clipped = 0
+    for tile in tiles:
+        alpha = np.asarray(tile)[:, :, 3]
+        if alpha.max() == 0:
+            continue
+        if (alpha[0, :] > 200).any() or (alpha[-1, :] > 200).any() \
+                or (alpha[:, 0] > 200).any() or (alpha[:, -1] > 200).any():
+            clipped += 1
 
-        manifest["clips"].append({
+    return {
+        "clip": clip,
+        "tiles": tiles,
+        "masks": masks,
+        "clipped": clipped,
+        "manifest": {
             "id": clip["id"],
             "slot": clip.get("slot", clip["id"]),
             "label": clip.get("label", clip["id"]),
-            "sheet": sheet_name,
+            "sheet": clip["id"] + ".png",
             "fps": float(clip.get("playFps", clip.get("fps", 12))),
             "frames": len(tiles),
             "width": cw,
@@ -554,9 +675,66 @@ def command_build(config: dict, preview: bool) -> None:
             "holdLast": bool(clip.get("holdLast", not clip.get("loop", False))),
             "grid": [GRID_COLUMNS, GRID_ROWS],
             "masks": masks,
-        })
-        report.append((clip["id"], len(tiles), sheet_name,
-                       (BUILD_ROOT / sheet_name).stat().st_size, clipped))
+        },
+    }
+
+
+def save_sheet(tiles: list[Image.Image], path: Path, palette: int) -> int:
+    """Pack the frames horizontally and write an 8-bit palette PNG.
+
+    256 adaptive entries carry colour *and* alpha in one pass (``fastoctree``
+    quantises all four channels), which keeps the soft keyed edge intact while
+    cutting the file to roughly a sixth of the RGBA sheet.
+    """
+    cw = tiles[0].width
+    ch = tiles[0].height
+    sheet = Image.new("RGBA", (cw * len(tiles), ch), (0, 0, 0, 0))
+    for i, tile in enumerate(tiles):
+        sheet.paste(tile, (i * cw, 0))
+
+    if palette and palette >= 8:
+        sheet = sheet.quantize(colors=int(palette),
+                               method=Image.FASTOCTREE,
+                               dither=Image.FLOYDSTEINBERG)
+    sheet.save(str(path), optimize=True)
+    return path.stat().st_size
+
+
+def command_build(config: dict, preview: bool, palette: int) -> None:
+    if BUILD_ROOT.is_dir():
+        shutil.rmtree(BUILD_ROOT)
+    BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+
+    sources = prepare_sources(config)
+    canvas = resolve_canvas(config, config["clips"], sources)
+    cw, ch = canvas["width"], canvas["height"]
+
+    manifest = {
+        "version": 1,
+        "canvas": {"width": cw, "height": ch,
+                   "anchorX": round(canvas["anchorX"], 2),
+                   "anchorY": round(canvas["anchorY"], 2)},
+        "clips": [],
+        "generatedBy": "tools/pet/pet_pipeline.py",
+    }
+
+    report = []
+    worst = 0
+    total = 0
+    for clip in config["clips"]:
+        rendered = render_clip(clip, sources, canvas)
+        if rendered is None:
+            continue
+
+        tiles = rendered["tiles"]
+        worst = max(worst, rendered["clipped"])
+        sheet_name = rendered["manifest"]["sheet"]
+        size = save_sheet(tiles, BUILD_ROOT / sheet_name, palette)
+        if palette and palette >= 8:
+            rendered["manifest"]["palette"] = int(palette)
+        manifest["clips"].append(rendered["manifest"])
+        total += size
+        report.append((clip["id"], len(tiles), sheet_name, size, rendered["clipped"]))
 
         if preview and tiles:
             command_preview(tiles, clip["id"])
@@ -568,12 +746,113 @@ def command_build(config: dict, preview: bool) -> None:
     (BUILD_ROOT / "pet.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8")
+    total += (BUILD_ROOT / "pet.json").stat().st_size
 
     print()
     for clip_id, count, sheet_name, size, clipped in report:
         flag = "  EDGE-CLIPPED %d" % clipped if clipped else ""
         print("%-10s %3d frames  %-10s %6.1f KB%s"
               % (clip_id, count, sheet_name, size / 1024.0, flag))
+    print("total %.1f MB (palette %s)"
+          % (total / (1024.0 * 1024.0), palette if palette else "off"))
+
+
+def command_pack(config: dict, preview: bool, palette: int) -> None:
+    """Bake every pack in packs.json into a zip + refresh the published index.
+
+    Pack clips land on the same pinned canvas as the base pack, so the app can
+    merge them into the manifest at runtime without re-scaling anything.
+    """
+    canvas = fixed_canvas(config)
+    if canvas is None:
+        raise SystemExit("action packs need a pinned canvas in sources.json")
+
+    packs = load_packs()
+    if not packs:
+        raise SystemExit("missing packs in " + str(PET_ROOT / "packs.json"))
+
+    sources = prepare_sources(config)
+    if PACK_BUILD_ROOT.is_dir():
+        shutil.rmtree(PACK_BUILD_ROOT)
+    PACK_BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+
+    base = release_base()
+    entries = []
+    worst = 0
+    for pack in packs:
+        pack_id = pack["id"]
+        version = int(pack.get("version", 1))
+        out_dir = PACK_BUILD_ROOT / pack_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        clips = []
+        for clip in pack.get("clips", []):
+            rendered = render_clip(clip, sources, canvas)
+            if rendered is None:
+                continue
+            worst = max(worst, rendered["clipped"])
+            save_sheet(rendered["tiles"], out_dir / rendered["manifest"]["sheet"], palette)
+            rendered["manifest"]["palette"] = int(palette)
+            clips.append(rendered["manifest"])
+            if preview:
+                command_preview(rendered["tiles"], pack_id + "-" + clip["id"])
+
+        if not clips:
+            print("pack %-12s skipped (no clip source available)" % pack_id)
+            continue
+
+        pack_manifest = {
+            "id": pack_id,
+            "title": pack.get("title", pack_id),
+            "description": pack.get("description", ""),
+            "version": version,
+            "canvas": {"width": canvas["width"], "height": canvas["height"],
+                       "anchorX": round(canvas["anchorX"], 2),
+                       "anchorY": round(canvas["anchorY"], 2)},
+            "clips": clips,
+            "generatedBy": "tools/pet/pet_pipeline.py",
+        }
+        (out_dir / "pack.json").write_text(
+            json.dumps(pack_manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8")
+
+        archive_name = "pet-pack-%s-v%d.zip" % (pack_id, version)
+        archive_path = PACK_BUILD_ROOT / archive_name
+        with zipfile.ZipFile(str(archive_path), "w", zipfile.ZIP_DEFLATED) as bundle:
+            for path in sorted(out_dir.iterdir()):
+                bundle.write(str(path), path.name)
+
+        blob = archive_path.read_bytes()
+        entries.append({
+            "id": pack_id,
+            "title": pack_manifest["title"],
+            "description": pack_manifest["description"],
+            "version": version,
+            "clips": len(clips),
+            "bytes": len(blob),
+            "sha256": hashlib.sha256(blob).hexdigest(),
+            "file": archive_name,
+            "url": base + "/" + archive_name,
+        })
+        print("pack %-12s v%d  %d clips  %6.1f KB  %s"
+              % (pack_id, version, len(clips), len(blob) / 1024.0, archive_name))
+
+    if worst:
+        raise SystemExit(
+            "subject is clipped by the canvas in %d frame(s)" % worst)
+
+    INDEX_ROOT.mkdir(parents=True, exist_ok=True)
+    index = {
+        "version": 1,
+        "release": {"tag": RELEASE_TAG, "base": base},
+        "packs": entries,
+        "generatedBy": "tools/pet/pet_pipeline.py pack",
+    }
+    (INDEX_ROOT / "index.json").write_text(
+        json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("\nindex written: %s (%d pack(s), %.1f KB)"
+          % (INDEX_ROOT / "index.json", len(entries),
+             (INDEX_ROOT / "index.json").stat().st_size / 1024.0))
 
 
 def command_preview(tiles: list[Image.Image], clip_id: str) -> None:
@@ -597,16 +876,20 @@ def command_preview(tiles: list[Image.Image], clip_id: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["probe", "build"])
+    parser.add_argument("command", choices=["probe", "build", "pack"])
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--palette", type=int, default=PALETTE_COLORS,
+                        help="palette colours per sheet (0 keeps 32-bit RGBA)")
     args = parser.parse_args()
 
     os.chdir(REPO_ROOT)
     config = load_config()
     if args.command == "probe":
         command_probe(config)
+    elif args.command == "pack":
+        command_pack(config, args.preview, args.palette)
     else:
-        command_build(config, args.preview)
+        command_build(config, args.preview, args.palette)
     return 0
 
 

@@ -40,7 +40,6 @@ namespace MiaoWu.Tests.Tools
         [InlineData(PermissionMode.WorkspaceWrite, true, PermissionAccess.Auto)]
         [InlineData(PermissionMode.WorkspaceWrite, false, PermissionAccess.Ask)]
         [InlineData(PermissionMode.FullAccess, true, PermissionAccess.Auto)]
-        [InlineData(PermissionMode.ReadOnly, true, PermissionAccess.DenyReadOnly)]
         public void ConfinedCommandAutoRunsOnlyInWorkspaceMode(
             PermissionMode mode,
             bool confined,
@@ -49,26 +48,11 @@ namespace MiaoWu.Tests.Tools
             PermissionAccess actual = PermissionPolicy.Evaluate(
                 mode,
                 ToolApprovalPolicy.Ask,
-                ToolNames.Pwsh,
                 true,
                 ToolRisk.High,
                 confined);
 
             Assert.Equal(expected, actual);
-        }
-
-        [Fact]
-        public void ConfinementDoesNotApplyToNonCommandTools()
-        {
-            // 写文件等工具即使调用方误传 confined，也只由权限档位裁决。
-            PermissionAccess access = PermissionPolicy.Evaluate(
-                PermissionMode.WorkspaceWrite,
-                ToolApprovalPolicy.Ask,
-                ToolNames.Write,
-                true,
-                ToolRisk.High);
-
-            Assert.Equal(PermissionAccess.Ask, access);
         }
 
         [Fact]

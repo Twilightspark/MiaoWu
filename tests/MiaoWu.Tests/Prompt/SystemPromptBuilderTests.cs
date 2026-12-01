@@ -37,7 +37,9 @@ namespace MiaoWu.Tests.Prompt
 
             Assert.Contains("<state>", prompt);
             Assert.Contains("当前模式：普通模式（可读写）", prompt);
+            Assert.Contains("权限：默认权限（写文件与命令按审批策略）", prompt);
             Assert.Contains("可用工具：2 个", prompt);
+            Assert.DoesNotContain("<permission>", prompt);
             Assert.DoesNotContain("<plan-mode>", prompt);
         }
 
@@ -63,28 +65,6 @@ namespace MiaoWu.Tests.Prompt
         }
 
         [Fact]
-        public void ReadOnlyPermissionExplainsTrimmedTools()
-        {
-            string prompt = SystemPromptBuilder.Build(
-                "你是测试助手。",
-                @"D:\ws",
-                Definitions("read"),
-                new SystemPromptState
-                {
-                    PlanMode = false,
-                    PermissionMode = PermissionMode.ReadOnly,
-                    ToolCount = 1
-                });
-
-            Assert.Contains("当前模式：普通模式（权限只读）", prompt);
-            Assert.Contains("权限：不可编辑（只读）", prompt);
-            Assert.Contains("<permission>", prompt);
-            Assert.Contains("这是权限限制，不是工具缺失", prompt);
-            Assert.Contains("不要声称已经写入", prompt);
-            Assert.DoesNotContain("<plan-mode>", prompt);
-        }
-
-        [Fact]
         public void FullAccessPermissionStatesNoPrompts()
         {
             string prompt = SystemPromptBuilder.Build(
@@ -101,7 +81,8 @@ namespace MiaoWu.Tests.Prompt
             Assert.Contains("权限：完全权限（跳过审批）", prompt);
             Assert.Contains("不再逐次请求用户审批", prompt);
             Assert.Contains("<permission>", prompt);
-            Assert.DoesNotContain("不可编辑", prompt);
+            Assert.DoesNotContain("默认权限", prompt);
+            Assert.DoesNotContain("<plan-mode>", prompt);
         }
 
         private static IReadOnlyList<ToolDefinition> Definitions(params string[] names)

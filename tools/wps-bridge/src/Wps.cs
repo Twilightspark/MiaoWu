@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>WPS 主进程观测与清理。只认 wps / et / wpp 三个主程序。</summary>
     internal static class Processes

@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>命令行入口。所有输出都是单个 JSON 对象，模型只读这一份。</summary>
     internal static class Program
@@ -56,7 +56,7 @@ namespace MiaowuOffice
                     default:
                         throw new ToolException("usage",
                             "未知命令：" + command + "。可用：doctor / inspect / apply / render / restore / version",
-                            new Jso().Add("help", "运行 miaowu_office.exe --help 查看用法"));
+                            new Jso().Add("help", "运行 wps_bridge.exe --help 查看用法"));
                 }
                 return Emit(payload, args, started, command.ToLowerInvariant());
             }
@@ -141,7 +141,7 @@ namespace MiaowuOffice
             catch (Exception ex)
             {
                 // 写结果文件失败不影响主流程，stdout 里已经有一份。
-                Console.Error.WriteLine("[miaowu_office] 写 --result 失败：" + ex.Message);
+                Console.Error.WriteLine("[wps_bridge] 写 --result 失败：" + ex.Message);
             }
         }
 
@@ -184,7 +184,7 @@ namespace MiaowuOffice
         private static Jso Help()
         {
             var help = new Jso();
-            help.Add("summary", "miaowu_office：用 WPS 读写 Office 文档的本地 CLI。只依赖 .NET Framework 4.8，可在 Windows 7 SP1 x64 运行。");
+            help.Add("summary", "wps_bridge：用 WPS 读写 Office 文档的本地 CLI。只依赖 .NET Framework 4.8，可在 Windows 7 SP1 x64 运行。");
             help.Add("commands", new Jso()
                 .Add("doctor", "环境自检：WPS 是否注册、通道是否可用、能力清单。--deep 会真起一次 WPS 文字验证 COM。")
                 .Add("inspect", "读 Word 文档结构：段落（index / style / text / hash）、样式、表格、目录、页数。")
@@ -193,12 +193,12 @@ namespace MiaowuOffice
                 .Add("restore", "从 .miaowu-backup-* 备份恢复。"));
             help.Add("usage", new string[]
             {
-                "miaowu_office.exe doctor [--deep] [--pretty]",
-                "miaowu_office.exe inspect --file report.docx [--from 1] [--max-paragraphs 400] [--pages]",
-                "miaowu_office.exe apply --file report.docx --plan plan.json [--dry-run] [--result result.json]",
-                "miaowu_office.exe render --file deck.pptx [--out 目录] [--format png] [--page 3] [--dpi 120]",
-                "miaowu_office.exe render --file report.docx [--out 目录] [--format pdf]",
-                "miaowu_office.exe restore --file report.docx [--backup 路径 | --latest | --list]"
+                "wps_bridge.exe doctor [--deep] [--pretty]",
+                "wps_bridge.exe inspect --file report.docx [--from 1] [--max-paragraphs 400] [--pages]",
+                "wps_bridge.exe apply --file report.docx --plan plan.json [--dry-run] [--result result.json]",
+                "wps_bridge.exe render --file deck.pptx [--out 目录] [--format png] [--page 3] [--dpi 120]",
+                "wps_bridge.exe render --file report.docx [--out 目录] [--format pdf]",
+                "wps_bridge.exe restore --file report.docx [--backup 路径 | --latest | --list]"
             });
             help.Add("globalOptions", new Jso()
                 .Add("--workspace", "工作区根目录；给定时所有文件路径必须落在它里面（推荐总是传）")
@@ -286,7 +286,7 @@ namespace MiaowuOffice
                 outArg = fullOut;
             }
 
-            var result = MiaowuOffice.Render.Run(file, outArg, format, page, dpi, timeout, args.Flag("allow-running"));
+            var result = WpsBridge.Render.Run(file, outArg, format, page, dpi, timeout, args.Flag("allow-running"));
             result.Add("workspaceChecked", !string.IsNullOrEmpty(workspace));
             return result;
         }

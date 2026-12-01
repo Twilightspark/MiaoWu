@@ -6,7 +6,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>
     /// 可选依赖：把 PDF 渲染成 PNG 需要 exe 同目录下的 pdfium.dll（BSD-3-Clause）。
@@ -74,7 +74,7 @@ namespace MiaowuOffice
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory;
                 string candidate = Path.Combine(baseDir, "pdfium.dll");
                 if (File.Exists(candidate)) return candidate;
-                string env = Environment.GetEnvironmentVariable("MIAOWU_OFFICE_PDFIUM");
+                string env = Environment.GetEnvironmentVariable("MIAOWU_WPS_PDFIUM");
                 if (!string.IsNullOrEmpty(env) && File.Exists(env)) return env;
             }
             catch { }

@@ -7,7 +7,7 @@ namespace MiaoWu.Core.Agents.Tools
 {
     /// <summary>
     /// 命令沙箱的宿主契约：把一次命令执行限制在工作区内（受限令牌 + 目录 ACL），
-    /// 让“仅工作区”档可以在不弹审批的情况下执行命令。
+    /// 让“默认权限”档可以在不弹审批的情况下执行命令。
     /// </summary>
     /// <remarks>
     /// Core 只声明“能不能限制、怎么启动”，Win32 细节全部留在 Infrastructure：
@@ -67,7 +67,7 @@ namespace MiaoWu.Core.Agents.Tools
 
     /// <summary>
     /// 工具自己回答“这次调用会不会被限制在工作区内执行”。
-    /// 调度器据此决定“仅工作区”档是否跳过审批：只有确实被沙箱覆盖的调用才自动放行，
+    /// 调度器据此决定“默认权限”档是否跳过审批：只有确实被沙箱覆盖的调用才自动放行，
     /// 后台任务、沙箱不可用等情况仍然逐次审批。
     /// </summary>
     public interface IToolSandboxAware

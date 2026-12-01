@@ -5,24 +5,24 @@ description: 用本机 WPS 读写 Office 文档（Word 为主，PPT 可出预览
 
 # Office 文档编辑（WPS 通道）
 
-`miaowu_office.exe` 是纯 .NET Framework 4.8 的本地命令行工具，通过 WPS 的 COM 接口真实打开、修改、保存文档。它只做三件事：**读结构**、**按计划改**、**出图给人看**。
+`wps_bridge.exe` 是纯 .NET Framework 4.8 的本地命令行工具，通过 WPS 的 COM 接口真实打开、修改、保存文档。它只做三件事：**读结构**、**按计划改**、**出图给人看**。
 
 ## 0. 先定位程序
 
 每条 `pwsh` 调用都是新进程，`$O` 不会保留，所以**每条命令前都贴一次这行定位**（它会从当前目录逐级向上找工作区的 `.miaowu`，在子目录里也能用）：
 
 ```powershell
-$d=(Get-Location).Path; while($d -and -not (Test-Path "$d\.miaowu\skills\office-wps\bin\miaowu_office.exe")){$d=Split-Path $d -Parent}; $O="$d\.miaowu\skills\office-wps\bin\miaowu_office.exe"; if(-not(Test-Path $O)){$O="$env:USERPROFILE\.miaowu\skills\office-wps\bin\miaowu_office.exe"}
+$d=(Get-Location).Path; while($d -and -not (Test-Path "$d\.miaowu\skills\office-wps\bin\wps_bridge.exe")){$d=Split-Path $d -Parent}; $O="$d\.miaowu\skills\office-wps\bin\wps_bridge.exe"; if(-not(Test-Path $O)){$O="$env:USERPROFILE\.miaowu\skills\office-wps\bin\wps_bridge.exe"}
 ```
 
 两处都找不到时**停下来问用户**技能装在哪里，不要自己下载或编译。
 
-这是 MiaoWu 的**程序预设技能**：应用启动时已把这份内容释放到用户级技能目录（`%USERPROFILE%\.miaowu\skills\office-wps`），正常情况下第二条路径就能命中。用户在能力市场里停用只会影响模型可见性，不会删掉文件；`miaowu_office.exe` 随应用一起更新，不需要单独安装。
+这是 MiaoWu 的**程序预设技能**：应用启动时已把这份内容释放到用户级技能目录（`%USERPROFILE%\.miaowu\skills\office-wps`），正常情况下第二条路径就能命中。用户在能力市场里停用只会影响模型可见性，不会删掉文件；`wps_bridge.exe` 随应用一起更新，不需要单独安装。
 
 ## 1. 第一次用：跑一次 doctor
 
 ```powershell
-$d=(Get-Location).Path; while($d -and -not (Test-Path "$d\.miaowu\skills\office-wps\bin\miaowu_office.exe")){$d=Split-Path $d -Parent}; $O="$d\.miaowu\skills\office-wps\bin\miaowu_office.exe"; if(-not(Test-Path $O)){$O="$env:USERPROFILE\.miaowu\skills\office-wps\bin\miaowu_office.exe"}
+$d=(Get-Location).Path; while($d -and -not (Test-Path "$d\.miaowu\skills\office-wps\bin\wps_bridge.exe")){$d=Split-Path $d -Parent}; $O="$d\.miaowu\skills\office-wps\bin\wps_bridge.exe"; if(-not(Test-Path $O)){$O="$env:USERPROFILE\.miaowu\skills\office-wps\bin\wps_bridge.exe"}
 & $O doctor --deep
 ```
 
@@ -189,7 +189,7 @@ inspect  →  写计划 JSON  →  apply --dry-run  →  apply  →  inspect 复
 - 每条命令都要启动一次 WPS，冷启动 5–10 秒，这是主要耗时。**能合并的命令就合并**（一次 inspect、一次 apply 带多条操作）。
 - 每条 `pwsh` 命令用户都要点一次「允许」。把「dry-run + 确认无误后的 apply」分开是必要的，但「inspect 两个文件」这种可以写在同一次调用里，用 `;` 或换行连接。
 - 目标机是 Windows 7 + 3.75GB 内存：单文档建议 ≤50MB、段落 ≤5000。超大文档分段处理。
-- 同一次只能处理一个文档，不要并发跑两个 `miaowu_office`。
+- 同一次只能处理一个文档，不要并发跑两个 `wps_bridge`。
 - PPT 导出超过 40 页会截断，需要后面的页用 `--page N` 指定。
 
 ## 8. 交付给用户时说什么

@@ -24,14 +24,72 @@ namespace MiaoWu.Core.Pets
         /// <summary>被拖拽时；没有就用当前帧保持不动。</summary>
         public const string Drag = "drag";
 
+        /// <summary>入睡后循环呼吸；没有就停在入睡片段的末帧。</summary>
+        public const string SleepLoop = "sleep-loop";
+
+        /// <summary>智能体在等模型（思考中）；循环，直到首个工具调用。</summary>
+        public const string Think = "think";
+
+        /// <summary>工具执行中；循环，直到本轮结束。</summary>
+        public const string Work = "work";
+
+        /// <summary>一轮正常完成；单次播放，播完回 idle。</summary>
+        public const string Done = "done";
+
+        /// <summary>这一轮失败；单次播放，播完回 idle。</summary>
+        public const string Error = "error";
+
         public static bool IsKnown(string slot)
         {
             return string.Equals(slot, Idle, StringComparison.Ordinal)
                 || string.Equals(slot, Sleep, StringComparison.Ordinal)
+                || string.Equals(slot, SleepLoop, StringComparison.Ordinal)
                 || string.Equals(slot, Wake, StringComparison.Ordinal)
                 || string.Equals(slot, React, StringComparison.Ordinal)
-                || string.Equals(slot, Drag, StringComparison.Ordinal);
+                || string.Equals(slot, Drag, StringComparison.Ordinal)
+                || string.Equals(slot, Think, StringComparison.Ordinal)
+                || string.Equals(slot, Work, StringComparison.Ordinal)
+                || string.Equals(slot, Done, StringComparison.Ordinal)
+                || string.Equals(slot, Error, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// 一个远程动作包：基础包之外的可选片段（额外待机、点击彩蛋……）。
+    /// 包里的片段和基础包共用同一张钉死的画布，才能直接并进同一份 manifest——
+    /// 画布对不上说明包是给旧版本烘焙的，整包丢弃而不是硬塞进去让它错位。
+    /// </summary>
+    public sealed class PetPackManifest
+    {
+        public PetPackManifest()
+        {
+            Id = string.Empty;
+            Title = string.Empty;
+            Description = string.Empty;
+            Version = 1;
+            CanvasWidth = 0;
+            CanvasHeight = 0;
+            Clips = new List<PetClip>();
+        }
+
+        /// <summary>包 id，同时是本地缓存目录名（<c>pets\{id}</c>）。</summary>
+        public string Id { get; set; }
+
+        public string Title { get; set; }
+
+        public string Description { get; set; }
+
+        public int Version { get; set; }
+
+        public int CanvasWidth { get; set; }
+
+        public int CanvasHeight { get; set; }
+
+        public double AnchorX { get; set; }
+
+        public double AnchorY { get; set; }
+
+        public IList<PetClip> Clips { get; set; }
     }
 
     /// <summary>
@@ -241,6 +299,126 @@ namespace MiaoWu.Core.Pets
             }
 
             return null;
+        }
+
+        /// <summary>画布（尺寸 + 锚点）是否和本套素材一致；锚点允许半个像素的烘焙误差。</summary>
+        public bool MatchesCanvas(int width, int height, double anchorX, double anchorY)
+        {
+            return width == CanvasWidth
+                && height == CanvasHeight
+                && Math.Abs(anchorX - AnchorX) <= 0.75
+                && Math.Abs(anchorY - AnchorY) <= 0.75;
+        }
+
+        /// <summary>同一个 slot 有几条片段：扩展包会给待机 / 点击这类槽位加变体。</summary>
+        public int CountBySlot(string slot)
+        {
+            if (Clips == null || string.IsNullOrEmpty(slot))
+            {
+                return 0;
+            }
+
+            int count = 0;
+            foreach (PetClip clip in Clips)
+            {
+                if (clip != null && clip.Frames > 0
+                    && string.Equals(clip.Slot, slot, StringComparison.Ordinal))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// 按 slot 随机挑一条：同一个槽位有多条时（基础片段 + 扩展包变体），
+        /// 每次换一条，而不是永远只播第一条。<paramref name="random"/> 为 null 时取第一条。
+        /// </summary>
+        public PetClip PickBySlot(string slot, Random random)
+        {
+            if (Clips == null || string.IsNullOrEmpty(slot))
+            {
+                return null;
+            }
+
+            var matches = new List<PetClip>(2);
+            foreach (PetClip clip in Clips)
+            {
+                if (clip != null && clip.Frames > 0
+                    && string.Equals(clip.Slot, slot, StringComparison.Ordinal))
+                {
+                    matches.Add(clip);
+                }
+            }
+
+            if (matches.Count == 0)
+            {
+                return null;
+            }
+
+            if (matches.Count == 1 || random == null)
+            {
+                return matches[0];
+            }
+
+            return matches[random.Next(matches.Count)];
+        }
+
+        /// <summary>
+        /// 把一个动作包并进来：同画布、同锚点的片段直接追加，同名 id 跳过
+        /// （基础包优先）。返回 false 表示整包不可用，<paramref name="reason"/> 是给日志看的原因。
+        /// </summary>
+        public bool TryAddPack(PetPackManifest pack, out string reason)
+        {
+            reason = null;
+            if (pack == null || pack.Clips == null || pack.Clips.Count == 0)
+            {
+                reason = "动作包里没有片段";
+                return false;
+            }
+
+            if (!MatchesCanvas(pack.CanvasWidth, pack.CanvasHeight, pack.AnchorX, pack.AnchorY))
+            {
+                reason = "动作包的画布 " + pack.CanvasWidth + "×" + pack.CanvasHeight
+                    + " 与当前素材 " + CanvasWidth + "×" + CanvasHeight + " 不一致";
+                return false;
+            }
+
+            if (Clips == null)
+            {
+                Clips = new List<PetClip>();
+            }
+
+            int added = 0;
+            foreach (PetClip clip in pack.Clips)
+            {
+                if (clip == null || string.IsNullOrWhiteSpace(clip.Id) || clip.Frames <= 0)
+                {
+                    continue;
+                }
+
+                if (clip.Width != CanvasWidth || clip.Height != CanvasHeight)
+                {
+                    continue;
+                }
+
+                if (FindById(clip.Id) != null)
+                {
+                    continue;
+                }
+
+                Clips.Add(clip);
+                added++;
+            }
+
+            if (added == 0)
+            {
+                reason = "动作包里没有可用的新片段";
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>

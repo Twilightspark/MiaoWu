@@ -175,6 +175,112 @@ namespace MiaoWu.Tests.Pets
                 changes);
         }
 
+        [Fact]
+        public void WorkStatesAreIgnoredWhenTheirClipsAreMissing()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle);
+
+            behavior.NotifyWork(PetWorkState.Thinking, Start.AddMinutes(1));
+            Assert.Equal(PetState.Idle, behavior.State);
+
+            behavior.NotifyWork(PetWorkState.Done, Start.AddMinutes(2));
+            Assert.Equal(PetState.Idle, behavior.State);
+        }
+
+        [Fact]
+        public void WorkStateFollowsThinkingThenWorking()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Think, PetSlots.Work);
+
+            behavior.NotifyWork(PetWorkState.Thinking, Start.AddMinutes(1));
+            Assert.Equal(PetState.Thinking, behavior.State);
+
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1).AddSeconds(2));
+            Assert.Equal(PetState.Working, behavior.State);
+
+            behavior.NotifyWork(PetWorkState.None, Start.AddMinutes(1).AddSeconds(3));
+            Assert.Equal(PetState.Idle, behavior.State);
+        }
+
+        [Theory]
+        [InlineData(PetWorkState.Done, PetState.Finished)]
+        [InlineData(PetWorkState.Error, PetState.Failed)]
+        public void OneShotWorkStateReturnsToIdleAfterClip(PetWorkState work, PetState expected)
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Done, PetSlots.Error);
+
+            behavior.NotifyWork(work, Start.AddMinutes(1));
+            Assert.Equal(expected, behavior.State);
+
+            behavior.NotifyClipCompleted(Start.AddMinutes(1).AddSeconds(2));
+            Assert.Equal(PetState.Idle, behavior.State);
+            Assert.Equal(PetWorkState.None, behavior.WorkState);
+        }
+
+        [Fact]
+        public void SleepingSilencesWorkStates()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Sleep, PetSlots.Think);
+            behavior.Tick(Start.AddMinutes(5));
+
+            behavior.NotifyWork(PetWorkState.Thinking, Start.AddMinutes(6));
+            Assert.Equal(PetState.Sleeping, behavior.State);
+
+            // 醒来只回到空闲，不补播睡眠期间错过的「思考」。
+            behavior.NotifyActivity(Start.AddMinutes(7));
+            behavior.NotifyClipCompleted(Start.AddMinutes(7).AddSeconds(1));
+            Assert.Equal(PetState.Idle, behavior.State);
+        }
+
+        [Fact]
+        public void WorkingFallsBackToThinkingWhenWorkClipIsMissing()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Think);
+
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1));
+
+            // 只有 think 素材时，工具执行期间保持思考循环，不抖回 idle。
+            Assert.Equal(PetState.Thinking, behavior.State);
+        }
+
+        [Fact]
+        public void WorkingBlocksSleepUntilWorkClears()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Sleep, PetSlots.Work);
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1));
+
+            behavior.Tick(Start.AddMinutes(30));
+
+            Assert.Equal(PetState.Working, behavior.State);
+        }
+
+        [Fact]
+        public void ClickDuringWorkPlaysReactionThenRestoresWork()
+        {
+            PetBehavior behavior = Create(
+                PetSlots.Idle, PetSlots.React, PetSlots.Think);
+
+            behavior.NotifyWork(PetWorkState.Thinking, Start.AddMinutes(1));
+            behavior.NotifyClick(Start.AddMinutes(1).AddSeconds(1));
+            Assert.Equal(PetState.Reacting, behavior.State);
+
+            behavior.NotifyClipCompleted(Start.AddMinutes(1).AddSeconds(3));
+            Assert.Equal(PetState.Thinking, behavior.State);
+        }
+
+        [Fact]
+        public void DraggingDuringWorkRestoresWorkOnRelease()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Work);
+
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1));
+            behavior.BeginDrag(Start.AddMinutes(1).AddSeconds(1));
+            Assert.Equal(PetState.Dragging, behavior.State);
+
+            behavior.EndDrag(Start.AddMinutes(1).AddSeconds(5));
+            Assert.Equal(PetState.Working, behavior.State);
+        }
+
         private static PetBehavior Create(params string[] slots)
         {
             var available = new HashSet<string>(slots, StringComparer.Ordinal);

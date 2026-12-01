@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>把文档渲染成可看的 PDF / PNG。</summary>
     internal static class Render

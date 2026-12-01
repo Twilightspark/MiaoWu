@@ -17,6 +17,9 @@
 
   <ItemGroup>
     <Reference Include="System.Net.Http" />
+    <!-- 动作包测试要现场打一个 zip，并验证解压时的路径越界拦截。 -->
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
   <ItemGroup>

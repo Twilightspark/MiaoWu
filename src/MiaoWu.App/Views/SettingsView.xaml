@@ -1173,6 +1173,118 @@
                                         </Border>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 扩展动作：安装包只带基础片段，额外待机 / 点击彩蛋这类
+                                     非必要动作按需从 GitHub Release 下载到用户目录。
+                                     来源与开关都写进 config.json 的 ui.pet。 -->
+                                <TextBlock Text="扩展动作" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="14,0"
+                                        Background="{DynamicResource Brush.Sel}"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="启用扩展" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding PetPacksEnabledOptions}"
+                                                          SelectedItem="{Binding SelectedPetPacksEnabled, Mode=TwoWay}"
+                                                          AutomationProperties.Name="启用扩展动作" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <TextBlock Text="动作包来源"
+                                                               Style="{StaticResource SettingsRowLabel}"
+                                                               VerticalAlignment="Center" />
+                                                    <Button HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            Content="{Binding RefreshPetPacksText}"
+                                                            Style="{StaticResource Button.Ghost}"
+                                                            Command="{Binding RefreshPetPacksCommand}"
+                                                            AutomationProperties.Name="刷新动作包列表" />
+                                                </Grid>
+                                                <TextBox Margin="0,6,0,0"
+                                                         Style="{StaticResource SettingsField}"
+                                                         Text="{Binding PetPackSourceUrl, UpdateSourceTrigger=LostFocus}"
+                                                         AutomationProperties.Name="动作包索引地址" />
+                                                <TextBlock Margin="0,6,0,0"
+                                                           Text="{Binding PetPackSourceHint}"
+                                                           Style="{StaticResource Text.Meta}"
+                                                           Foreground="{DynamicResource Brush.Text3}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <ItemsControl Margin="0,2,0,0" ItemsSource="{Binding PetPacks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Padding="0,8"
+                                                            BorderBrush="{DynamicResource Brush.Line3}"
+                                                            BorderThickness="0,0,0,1">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}"
+                                                                           Style="{StaticResource SettingsRowLabel}" />
+                                                                <TextBlock Margin="0,3,0,0"
+                                                                           Text="{Binding Subtitle}"
+                                                                           Style="{StaticResource Text.Meta}"
+                                                                           Foreground="{DynamicResource Brush.Text3}"
+                                                                           TextWrapping="Wrap" />
+                                                                <TextBlock Margin="0,3,0,0"
+                                                                           Text="{Binding Status}"
+                                                                           Style="{StaticResource Text.Meta}"
+                                                                           Foreground="{DynamicResource Brush.Text2}"
+                                                                           TextWrapping="Wrap"
+                                                                           Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                                                            </StackPanel>
+                                                            <Button Grid.Column="1"
+                                                                    Margin="8,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    Content="{Binding ToggleText}"
+                                                                    Style="{StaticResource Button.Ghost}"
+                                                                    Command="{Binding ToggleCommand}"
+                                                                    Visibility="{Binding ShowToggle, Converter={StaticResource BoolToVisibility}}"
+                                                                    AutomationProperties.Name="{Binding ToggleText}" />
+                                                            <Button Grid.Column="2"
+                                                                    Margin="4,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    Content="{Binding ActionText}"
+                                                                    Style="{StaticResource Button.Ghost}"
+                                                                    Command="{Binding ActionCommand}"
+                                                                    AutomationProperties.Name="{Binding ActionText}" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <TextBlock Margin="0,10,0,9"
+                                                   Text="{Binding PetPackStatus}"
+                                                   Style="{StaticResource Text.Meta}"
+                                                   Foreground="{DynamicResource Brush.Text3}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{Binding HasPetPackStatus, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- 关于 -->

@@ -43,6 +43,12 @@ namespace MiaoWu.Core.Abstractions
         /// <summary>更新安装包缓存目录（<c>cache\updates</c>）。</summary>
         string UpdatesCacheDirectory { get; }
 
+        /// <summary>
+        /// 远程动作包的安装目录（<c>pets</c>）。程序目录安装后不可写，
+        /// 所以扩展素材只能落在用户目录里。
+        /// </summary>
+        string PetsDirectory { get; }
+
         /// <summary>创建缺失的应用目录。重复调用应为幂等操作。</summary>
         void EnsureCreated();
     }

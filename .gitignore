@@ -5,7 +5,7 @@ artifacts/
 .artifacts/
 *.binlog
 
-# ---- 技能自带的可执行文件（tools\miaowu-office\build.ps1 生成）----
+# ---- 技能自带的可执行文件（tools\wps-bridge\build.ps1 生成）----
 !/skills/office-wps/bin/
 !/skills/office-wps/bin/**
 

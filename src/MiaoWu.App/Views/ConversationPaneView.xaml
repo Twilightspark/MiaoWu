@@ -374,26 +374,26 @@
             </Grid>
         </DataTemplate>
 
-        <!-- 权限菜单一行：勾选标记 + 档位名称。菜单只有三行，不再写边界说明与页脚。 -->
+        <!-- 权限菜单一行：档位名称在左，已选中的勾放在右缘（不在文字前留空位）。 -->
         <DataTemplate x:Key="Composer.PermissionRow">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Path Width="12"
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding Label}"
+                           Style="{StaticResource Text.Chip}"
+                           Foreground="{DynamicResource Brush.Text2}" />
+                <Path Grid.Column="1"
+                      Width="12"
                       Height="12"
+                      Margin="12,0,0,0"
                       VerticalAlignment="Center"
                       Style="{StaticResource Icon}"
                       Data="{StaticResource Ico.Check}"
                       Fill="{DynamicResource Brush.Accent}"
                       Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Grid.Column="1"
-                           Margin="8,0,0,0"
-                           VerticalAlignment="Center"
-                           Text="{Binding Label}"
-                           Style="{StaticResource Text.Chip}"
-                           Foreground="{DynamicResource Brush.Text2}" />
             </Grid>
         </DataTemplate>
 
@@ -2006,7 +2006,7 @@
                     </Border>
                 </Popup>
 
-                <!-- 权限菜单：单级三行，向上展开、左缘与胶囊对齐；切到完全权限由 ViewModel 二次确认。 -->
+                <!-- 权限菜单：单级两行，向上展开、左缘与胶囊对齐；切到完全权限由 ViewModel 二次确认。 -->
                 <Popup x:Name="PermissionPopup"
                        Grid.RowSpan="2"
                        Placement="Custom"

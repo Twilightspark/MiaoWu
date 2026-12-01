@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace MiaowuOffice
+namespace WpsBridge
 {
     /// <summary>计划里的一条操作。</summary>
     internal sealed class OpItem
