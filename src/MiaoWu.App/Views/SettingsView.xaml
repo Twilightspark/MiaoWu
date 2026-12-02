@@ -1250,13 +1250,6 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-
-                                        <TextBlock Margin="0,10,0,9"
-                                                   Text="{Binding PetPackStatus}"
-                                                   Style="{StaticResource Text.Meta}"
-                                                   Foreground="{DynamicResource Brush.Text3}"
-                                                   TextWrapping="Wrap"
-                                                   Visibility="{Binding HasPetPackStatus, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

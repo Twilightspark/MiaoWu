@@ -967,7 +967,7 @@ namespace MiaoWu.App.Pet
                     _player.Resume();
                     return;
                 case PetState.Working:
-                    _player.Play(SlotOrIdle(PetSlots.Work));
+                    _player.Play(PickOrIdle(PetSlots.Work));
                     _player.Resume();
                     return;
                 case PetState.Finished:

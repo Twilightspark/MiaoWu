@@ -302,6 +302,32 @@ namespace MiaoWu.Tests.Storage
         }
 
         [Fact]
+        public void MirrorUrlDefaultsEmptyAndRoundTrips()
+        {
+            var store = new SettingsStore(_path);
+            AppSettings settings = store.Load();
+            Assert.Equal(string.Empty, settings.Agent.MirrorUrl);
+
+            settings.Agent.MirrorUrl = "https://gitee.com/bloodreed/MiaoWu/";
+            store.Save(settings);
+
+            // 末尾斜杠不进入配置文件；读取时归一。
+            JsonValue root = JsonParser.Parse(File.ReadAllText(_path));
+            Assert.Equal(
+                "https://gitee.com/bloodreed/MiaoWu",
+                root.Get("agent").Get("mirrorUrl").AsString());
+            Assert.Equal(
+                "https://gitee.com/bloodreed/MiaoWu",
+                new SettingsStore(_path).Load().Agent.MirrorUrl);
+
+            // 配置写坏了（非 HTTPS）就当没配，由 ReleaseSources 用内置默认值。
+            File.WriteAllText(
+                _path,
+                "{\"schemaVersion\":1,\"agent\":{\"mirrorUrl\":\"http://gitee.com/x/y\"}}");
+            Assert.Equal(string.Empty, new SettingsStore(_path).Load().Agent.MirrorUrl);
+        }
+
+        [Fact]
         public void UnknownCloseActionFallsBackToAsk()
         {
             File.WriteAllText(

@@ -441,6 +441,13 @@ def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
 
     alpha = keep_centre_blob(alpha, settings)
 
+    # 有些来源的「脚下光斑」是暖黄绿色，绿度落在前景阈值里，会被当成实体连在爪子上；
+    # groundFromY 以下只保留 R >= G 的像素（猫毛、爪子、尾巴），把 G > R 的光斑切掉。
+    ground_from = int(settings.get("groundFromY", 0))
+    if ground_from > 0:
+        rows = np.arange(alpha.shape[0])[:, None]
+        alpha = alpha * np.where((rows >= ground_from) & (g >= r), 0.0, 1.0)
+
     out = np.dstack([rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2],
                      alpha * 255.0]).clip(0, 255).astype(np.uint8)
     return out, alpha
@@ -756,13 +763,15 @@ def render_clip(clip: dict, sources: dict[str, dict], canvas: dict) -> dict | No
 
     # 边缘溢出检查：任何贴着画布边缘的实体像素都说明主体被切了。
     clipped = 0
-    for tile in tiles:
+    for tile_index, tile in enumerate(tiles):
         alpha = np.asarray(tile)[:, :, 3]
         if alpha.max() == 0:
             continue
         if (alpha[0, :] > 200).any() or (alpha[-1, :] > 200).any() \
                 or (alpha[:, 0] > 200).any() or (alpha[:, -1] > 200).any():
             clipped += 1
+            print("clip %-10s frame %3d touches the canvas edge"
+                  % (clip["id"], indices[tile_index]))
 
     return {
         "clip": clip,

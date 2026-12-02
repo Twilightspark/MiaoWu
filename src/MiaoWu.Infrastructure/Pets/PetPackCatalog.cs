@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MiaoWu.Core.Pets;
+using MiaoWu.Core.Updates;
 using MiaoWu.Infrastructure.Json;
 
 namespace MiaoWu.Infrastructure.Pets
@@ -73,6 +74,15 @@ namespace MiaoWu.Infrastructure.Pets
         /// <summary>打包进程序的官方索引地址；设置页不再开放改来源。</summary>
         public const string DefaultIndexUrl =
             "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/index.json";
+
+        /// <summary>
+        /// 索引的候选地址：GitHub raw 打头，国内镜像（码云同分支的 raw）兜底。两处内容一样，
+        /// 只是主机不同；调用方按顺序各试两次。
+        /// </summary>
+        public static IList<string> IndexUrls(string domesticBase)
+        {
+            return ReleaseSources.Candidates(DefaultIndexUrl, domesticBase);
+        }
 
         /// <summary>索引里一条能干活的包都读不出时返回空列表，不抛异常。</summary>
         public static IList<PetPackInfo> Parse(string json)

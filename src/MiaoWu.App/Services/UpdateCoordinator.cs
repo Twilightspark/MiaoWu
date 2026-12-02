@@ -12,6 +12,8 @@ namespace MiaoWu.App.Services
     /// 更新流程的唯一协调者：手动检查（设置 → 关于）与自动更新共用同一把互斥锁，
     /// 避免两个入口同时请求 / 下载。自动更新开启时每 4 小时检查一次；发现新版本后
     /// 静默下载，完成后 <see cref="IsUpdateReady"/> 置位，左栏设置按钮右侧出现更新入口。
+    /// 检查与下载都由 <see cref="AppServices.Updates"/> / <see cref="AppServices.UpdateDownloader"/>
+    /// 先走 GitHub 两次、再走国内镜像两次。
     /// </summary>
     public sealed class UpdateCoordinator : ObservableObject, IDisposable
     {

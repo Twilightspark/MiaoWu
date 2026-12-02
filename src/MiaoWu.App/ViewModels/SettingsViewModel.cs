@@ -246,7 +246,6 @@ namespace MiaoWu.App.ViewModels
         private bool _isTesting;
         private bool _isFetchingModels;
         private string _modelFetchStatus;
-        private string _petPackStatus;
         private bool _petPacksLoaded;
         private bool _isFetchingPetPacks;
 
@@ -716,7 +715,6 @@ namespace MiaoWu.App.ViewModels
                 if (value.Enabled && IsPetPage)
                 {
                     // 刚把宠物打开：顺手把扩展动作列表拉下来，省得用户再翻一次页。
-                    PetPackStatus = null;
                     EnsurePetPacksLoaded();
                 }
             }
@@ -848,23 +846,6 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        public string PetPackStatus
-        {
-            get { return _petPackStatus; }
-            private set
-            {
-                if (SetProperty(ref _petPackStatus, value))
-                {
-                    OnPropertyChanged(nameof(HasPetPackStatus));
-                }
-            }
-        }
-
-        public bool HasPetPackStatus
-        {
-            get { return !string.IsNullOrEmpty(_petPackStatus); }
-        }
-
         /// <summary>宠物页第一次打开时拉一次索引；失败不提示，重新打开设置会重试。</summary>
         private void EnsurePetPacksLoaded()
         {
@@ -876,7 +857,6 @@ namespace MiaoWu.App.ViewModels
             // 桌宠没开就不去打扰 GitHub：扩展动作只对真的在显示的宠物有意义。
             if (!_app.Settings.Ui.Pet.Enabled)
             {
-                PetPackStatus = "先把宠物打开，再来挑扩展动作。";
                 return;
             }
 
@@ -891,11 +871,10 @@ namespace MiaoWu.App.ViewModels
             }
 
             _isFetchingPetPacks = true;
-            PetPackStatus = "正在读取动作包列表…";
             try
             {
                 PetPackFetchResult result = await _app.PetPacks
-                    .FetchCatalogAsync(PetPackCatalog.DefaultIndexUrl, CancellationToken.None);
+                    .FetchCatalogAsync(PetPackCatalog.IndexUrls(_app.DomesticBase), CancellationToken.None);
 
                 await RunOnUiAsync(() =>
                 {
@@ -904,17 +883,15 @@ namespace MiaoWu.App.ViewModels
                     {
                         // 索引读不到不在页面上报错：扩展动作只是可选素材，失败原因由
                         // PetPackInstaller 写进日志；重新打开设置就是重试。
-                        PetPackStatus = null;
                         return;
                     }
 
                     RebuildPetPacks(result.Packs);
-                    PetPackStatus = result.FromCache ? null : result.Message;
                 });
             }
             catch (Exception)
             {
-                await RunOnUiAsync(() => PetPackStatus = null);
+                // 索引读取失败只写日志，页面保持空白。
             }
             finally
             {
@@ -981,7 +958,6 @@ namespace MiaoWu.App.ViewModels
                     item.Installed = true;
                     item.Enabled = true;
                     SetPackEnabled(item.Id, true);
-                    PetPackStatus = "已安装 " + item.Title + "，桌宠正在换素材。";
                 });
             }
             catch (Exception exception)
@@ -1012,7 +988,6 @@ namespace MiaoWu.App.ViewModels
             item.Enabled = false;
             item.SetStatus(null);
             SetPackEnabled(item.Id, false);
-            PetPackStatus = "已删除 " + item.Title + "。";
         }
 
         private void TogglePetPack(PetPackItemViewModel item)
@@ -1025,7 +1000,6 @@ namespace MiaoWu.App.ViewModels
             bool enabled = !item.Enabled;
             item.Enabled = enabled;
             SetPackEnabled(item.Id, enabled);
-            PetPackStatus = (enabled ? "已启用 " : "已停用 ") + item.Title + "。";
         }
 
         /// <summary>写 ui.pet.packs 并让桌宠按新素材集合重新加载。</summary>

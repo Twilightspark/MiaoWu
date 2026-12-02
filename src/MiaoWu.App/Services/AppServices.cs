@@ -113,14 +113,20 @@ namespace MiaoWu.App.Services
                         new AnthropicMessagesApi(Http)
                     });
 
+            DomesticBase = ReleaseSources.DomesticBase(Settings.Agent.MirrorUrl);
+
             // 传工厂而不是当前实例：设置里切换代理会重建 Http，更新流程要跟着用新 transport。
-            Updates = updates ?? new GitHubReleaseUpdateService(
-                () => Http,
-                Settings.Agent.UpdateUrl,
-                MiaoWu.Core.AppInfo.Version);
-            UpdateDownloader = updateDownloader ?? new GitHubUpdateDownloader(
-                () => Http,
-                paths.UpdatesCacheDirectory);
+            // 检查与下载都先走 GitHub 两次，再走国内镜像两次（码云同标签、同文件名）。
+            IUpdateService mirrorUpdates = updates != null ? null : CreateMirrorUpdateService();
+            Updates = updates ?? new MirrorUpdateService(
+                new GitHubReleaseUpdateService(
+                    () => Http,
+                    Settings.Agent.UpdateUrl,
+                    MiaoWu.Core.AppInfo.Version),
+                mirrorUpdates);
+            UpdateDownloader = updateDownloader ?? new MirroredUpdateDownloader(
+                new GitHubUpdateDownloader(() => Http, paths.UpdatesCacheDirectory),
+                DomesticBase);
             UpdateInstaller = updateInstaller ?? new SetupUpdateInstaller();
 
             // 远程动作包：索引与包体都从网上取，落到用户目录（程序目录安装后不可写）。
@@ -128,7 +134,8 @@ namespace MiaoWu.App.Services
                 () => Http,
                 paths.PetsDirectory,
                 System.IO.Path.Combine(paths.CacheDirectory, "pets"),
-                message => Logger.Warn("pet.pack", message));
+                message => Logger.Warn("pet.pack", message),
+                DomesticBase);
             PetPacks.CleanStaging();
 
             // 所有会话共用这一份模型选择；它同时是 config.json 里记录的默认模型。
@@ -196,6 +203,23 @@ namespace MiaoWu.App.Services
                 + "，模型 " + Models.Models.Count + "。");
         }
 
+        /// <summary>
+        /// 国内镜像的检查服务：码云发行版列表接口，取最高数字版本。没有可换算的码云地址时
+        /// 返回 null，检查链退化成只重试 GitHub。
+        /// </summary>
+        private IUpdateService CreateMirrorUpdateService()
+        {
+            string releasesPage = DomesticBase + "/releases";
+            string listApi = ReleasePages.ToGiteeReleaseListApi(releasesPage);
+            return listApi == null
+                ? null
+                : new ReleaseListUpdateService(
+                    () => Http,
+                    listApi,
+                    MiaoWu.Core.AppInfo.Version,
+                    releasesPage);
+        }
+
         public IAppPaths Paths { get; }
 
         /// <summary>定时任务：进程内到达时间后把 prompt 作为用户消息投递回会话。</summary>
@@ -234,6 +258,9 @@ namespace MiaoWu.App.Services
 
         /// <summary>启动已下载的安装包；安装器自身负责提权与关闭旧版本。</summary>
         public IUpdateInstaller UpdateInstaller { get; }
+
+        /// <summary>国内镜像仓库根地址（码云）；宠物索引与更新下载都按它换算地址。</summary>
+        public string DomesticBase { get; }
 
         /// <summary>
         /// 远程动作包：拉索引、下载、校验（字节数 + SHA-256）、解压到

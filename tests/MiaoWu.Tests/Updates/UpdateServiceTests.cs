@@ -33,6 +33,11 @@ namespace MiaoWu.Tests.Updates
             // 预发布版同数字版本时排在正式版之前。
             Assert.True(UpdateVersions.Compare("0.8.0-beta.1", "0.8.0") < 0);
             Assert.True(UpdateVersions.Compare("0.8.0", "0.8.0-rc.1") > 0);
+            // 镜像里的非版本标签不参与「最新版本」比较。
+            Assert.True(UpdateVersions.IsNumericVersion("v0.10.0"));
+            Assert.True(UpdateVersions.IsNumericVersion("0.10"));
+            Assert.False(UpdateVersions.IsNumericVersion("pet-packs-v1"));
+            Assert.False(UpdateVersions.IsNumericVersion(""));
         }
 
         [Fact]
@@ -55,6 +60,21 @@ namespace MiaoWu.Tests.Updates
                 "https://example.com/update.json",
                 ReleasePages.ToLatestReleaseApi("https://example.com/update.json"));
             Assert.Null(ReleasePages.ToLatestReleaseApi(null));
+        }
+
+        [Fact]
+        public void MapsGiteeReleasePageToV5Api()
+        {
+            Assert.Equal(
+                "https://gitee.com/api/v5/repos/bloodreed/MiaoWu/releases/latest",
+                ReleasePages.ToLatestReleaseApi("https://gitee.com/bloodreed/MiaoWu/releases"));
+            Assert.Equal(
+                "https://gitee.com/api/v5/repos/bloodreed/MiaoWu/releases?per_page=50&direction=desc",
+                ReleasePages.ToGiteeReleaseListApi("https://gitee.com/bloodreed/MiaoWu/releases"));
+            Assert.Equal(
+                "https://gitee.com/api/v5/repos/bloodreed/MiaoWu/releases?per_page=50&direction=desc",
+                ReleasePages.ToGiteeReleaseListApi("https://gitee.com/bloodreed/MiaoWu"));
+            Assert.Null(ReleasePages.ToGiteeReleaseListApi(ReleasesPage));
         }
 
         [Fact]

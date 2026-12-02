@@ -297,6 +297,23 @@ namespace MiaoWu.Core.Updates
             return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// 标签是否是一个数字版本（如 <c>0.10.0</c>）。镜像里混着宠物包这类非版本标签
+        /// （<c>pet-packs-v1</c>）时，只有数字版本参与「最新版本」的比较。
+        /// </summary>
+        public static bool IsNumericVersion(string value)
+        {
+            string normalized = Normalize(value);
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return false;
+            }
+
+            Version version;
+            string suffix;
+            return TryParseNumeric(normalized, out version, out suffix) && version != null;
+        }
+
         /// <summary>把 <c>1.2.3-beta.1+sha</c> 拆成数字版本与后缀；后缀含前导 <c>-</c> 或 <c>+</c>。</summary>
         private static bool TryParseNumeric(string value, out Version version, out string suffix)
         {
@@ -314,12 +331,17 @@ namespace MiaoWu.Core.Updates
         }
     }
 
-    /// <summary>release 页面地址与 GitHub API 地址之间的换算。</summary>
+    /// <summary>release 页面地址与 GitHub / 码云 API 地址之间的换算。</summary>
     public static class ReleasePages
     {
         private const string ApiHost = "api.github.com";
         private const string WebHost = "github.com";
         private const string LatestPath = "/releases/latest";
+        private const string GiteeHost = "gitee.com";
+        private const string GiteeWwwHost = "www.gitee.com";
+        private const string GiteeApiPrefix = "https://gitee.com/api/v5/repos/";
+        // 码云列表默认按时间升序，必须显式 desc，否则版本多了以后第一页只剩最早的那些。
+        private const string ReleaseListQuery = "?per_page=50&direction=desc";
 
         /// <summary>
         /// 把 <c>https://github.com/owner/repo/releases</c>（或带 <c>/tag/...</c>、末尾斜杠、
@@ -369,7 +391,67 @@ namespace MiaoWu.Core.Updates
                 }
             }
 
+            if (string.Equals(uri.Host, GiteeHost, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(uri.Host, GiteeWwwHost, StringComparison.OrdinalIgnoreCase))
+            {
+                string repoPath = GiteeRepoPath(segments);
+                if (repoPath != null)
+                {
+                    return GiteeApiPrefix + repoPath + LatestPath;
+                }
+            }
+
             return value;
+        }
+
+        /// <summary>
+        /// 把码云仓库的 releases 页换算成发行版列表 API（<c>/releases?per_page=50&amp;direction=desc</c>）；
+        /// 不是码云地址时返回 null。列表接口比 <c>latest</c> 更适合镜像：码云的 latest 只按创建
+        /// 时间取，宠物包这类非版本标签的发版会把它顶掉，调用方需要自己按版本号挑最高的。
+        /// </summary>
+        public static string ToGiteeReleaseListApi(string releasesUrl)
+        {
+            if (string.IsNullOrWhiteSpace(releasesUrl))
+            {
+                return null;
+            }
+
+            Uri uri;
+            if (!Uri.TryCreate(releasesUrl.Trim(), UriKind.Absolute, out uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return null;
+            }
+
+            if (!string.Equals(uri.Host, GiteeHost, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(uri.Host, GiteeWwwHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            string[] segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            string repoPath = GiteeRepoPath(segments);
+            return repoPath == null ? null : GiteeApiPrefix + repoPath + "/releases" + ReleaseListQuery;
+        }
+
+        /// <summary>从路径段里取出 owner/repo：已经带 <c>api/v5/repos</c> 前缀时跳过它。</summary>
+        private static string GiteeRepoPath(string[] segments)
+        {
+            int start = 0;
+            if (segments.Length >= 5
+                && string.Equals(segments[0], "api", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[1], "v5", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[2], "repos", StringComparison.OrdinalIgnoreCase))
+            {
+                start = 3;
+            }
+
+            if (segments.Length < start + 2)
+            {
+                return null;
+            }
+
+            return segments[start] + "/" + segments[start + 1];
         }
     }
 }

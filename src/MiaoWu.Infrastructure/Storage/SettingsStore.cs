@@ -185,6 +185,7 @@ namespace MiaoWu.Infrastructure.Storage
             value.CheckUpdatesOnStartup = GetBool(node, "checkUpdatesOnStartup", value.CheckUpdatesOnStartup);
             value.AutoUpdate = GetBool(node, "autoUpdate", value.AutoUpdate);
             value.UpdateUrl = GetString(node, "updateUrl") ?? value.UpdateUrl;
+            value.MirrorUrl = GetString(node, "mirrorUrl") ?? value.MirrorUrl;
 
             JsonValue maxOutput = node.Get("maxOutputTokens");
             if (maxOutput != null && maxOutput.Kind == JsonKind.Number)
@@ -407,6 +408,7 @@ namespace MiaoWu.Infrastructure.Storage
             agent["checkUpdatesOnStartup"] = JsonValue.From(agentValue.CheckUpdatesOnStartup);
             agent["autoUpdate"] = JsonValue.From(agentValue.AutoUpdate);
             agent["updateUrl"] = StringValue(agentValue.UpdateUrl);
+            agent["mirrorUrl"] = StringValue(agentValue.MirrorUrl);
 
             JsonValue toolOutput = JsonValue.NewObject();
             toolOutput["maxLines"] = JsonValue.From(agentValue.ToolOutput.MaxLines);

@@ -113,6 +113,7 @@ namespace MiaoWu.Core.Settings
             CheckUpdatesOnStartup = true;
             AutoUpdate = true;
             UpdateUrl = "https://github.com/Twilightspark/MiaoWu/releases";
+            MirrorUrl = string.Empty;
         }
 
         public string SystemPrompt { get; set; }
@@ -199,6 +200,12 @@ namespace MiaoWu.Core.Settings
 
         public string UpdateUrl { get; set; }
 
+        /// <summary>
+        /// 国内镜像仓库根地址（例如 <c>https://gitee.com/bloodreed/MiaoWu</c>）。检查更新、下载
+        /// 安装包与宠物动作包都先走 GitHub 两次、再走这里两次；留空用内置默认值。
+        /// </summary>
+        public string MirrorUrl { get; set; }
+
         public AgentSettings Clone()
         {
             return new AgentSettings
@@ -241,7 +248,8 @@ namespace MiaoWu.Core.Settings
                 StartMinimized = StartMinimized,
                 CheckUpdatesOnStartup = CheckUpdatesOnStartup,
                 AutoUpdate = AutoUpdate,
-                UpdateUrl = UpdateUrl
+                UpdateUrl = UpdateUrl,
+                MirrorUrl = MirrorUrl
             };
         }
 
@@ -304,6 +312,20 @@ namespace MiaoWu.Core.Settings
             {
                 value.UpdateUrl = "https://github.com/Twilightspark/MiaoWu/releases";
             }
+
+            // 国内镜像：只接受 HTTPS 的仓库根地址；写坏了就清空，由 ReleaseSources 用内置默认值。
+            string mirror = value.MirrorUrl == null ? string.Empty : value.MirrorUrl.Trim();
+            if (mirror.Length > 0)
+            {
+                Uri mirrorUri;
+                mirror = Uri.TryCreate(mirror, UriKind.Absolute, out mirrorUri)
+                    && string.Equals(mirrorUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(mirrorUri.Host)
+                    ? mirror.TrimEnd('/')
+                    : string.Empty;
+            }
+
+            value.MirrorUrl = mirror;
 
             return value;
         }

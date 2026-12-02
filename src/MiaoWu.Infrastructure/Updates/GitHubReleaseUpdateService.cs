@@ -141,6 +141,24 @@ namespace MiaoWu.Infrastructure.Updates
                 return Failure("没能解析发布信息：返回内容不是对象。");
             }
 
+            return ParseRelease(root, currentVersion, fallbackReleaseUrl);
+        }
+
+        /// <summary>
+        /// 解析单个 release 对象（GitHub 与码云的字段一致：<c>tag_name</c> / <c>html_url</c> /
+        /// <c>assets[].name</c> / <c>assets[].browser_download_url</c>）。码云资产没有 <c>size</c>，
+        /// 读不到时 <see cref="UpdateCheckResult.AssetSize"/> 为 0，下载时跳过字节数校验。
+        /// </summary>
+        public static UpdateCheckResult ParseRelease(
+            JsonValue root,
+            string currentVersion,
+            string fallbackReleaseUrl)
+        {
+            if (root == null || root.Kind != JsonKind.Object)
+            {
+                return Failure("没能解析发布信息：返回内容不是对象。");
+            }
+
             string tag = root.Get("tag_name") == null ? null : root.Get("tag_name").AsString();
             string latest = UpdateVersions.Normalize(tag);
             if (string.IsNullOrWhiteSpace(latest))

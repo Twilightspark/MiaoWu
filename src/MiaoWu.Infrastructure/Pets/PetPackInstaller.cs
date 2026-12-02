@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MiaoWu.Core.Updates;
 using MiaoWu.Infrastructure.Json;
 using MiaoWu.Infrastructure.Providers;
 
@@ -72,12 +73,14 @@ namespace MiaoWu.Infrastructure.Pets
         private readonly string _petsDirectory;
         private readonly string _cacheDirectory;
         private readonly Action<string> _log;
+        private readonly string _domesticBase;
 
         public PetPackInstaller(
             Func<HttpTransport> transport,
             string petsDirectory,
             string cacheDirectory,
-            Action<string> log = null)
+            Action<string> log = null,
+            string domesticBase = null)
         {
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             if (string.IsNullOrWhiteSpace(petsDirectory))
@@ -88,6 +91,7 @@ namespace MiaoWu.Infrastructure.Pets
             _petsDirectory = petsDirectory;
             _cacheDirectory = cacheDirectory ?? Path.Combine(petsDirectory, ".cache");
             _log = log;
+            _domesticBase = ReleaseSources.DomesticBase(domesticBase);
         }
 
         public string PetsDirectory
@@ -184,25 +188,75 @@ namespace MiaoWu.Infrastructure.Pets
         }
 
         /// <summary>
-        /// 拉索引。网络失败时回退到上次缓存的索引（标记 <see cref="PetPackFetchResult.FromCache"/>），
-        /// 这样离线也能在设置页看到已装包、删包，不会因为断网整块空掉。
+        /// 拉索引：按候选地址依次尝试（GitHub 两次、国内镜像两次）。全部失败时回退到上次缓存的
+        /// 索引（标记 <see cref="PetPackFetchResult.FromCache"/>），这样离线也能在设置页看到已装包、
+        /// 删包，不会因为断网整块空掉。
         /// </summary>
-        public async Task<PetPackFetchResult> FetchCatalogAsync(
+        public Task<PetPackFetchResult> FetchCatalogAsync(
             string indexUrl,
             CancellationToken cancellationToken)
         {
-            Uri uri;
-            if (!Uri.TryCreate((indexUrl ?? string.Empty).Trim(), UriKind.Absolute, out uri)
-                || !PetPackCatalog.IsAllowedSource(uri))
+            return FetchCatalogAsync(
+                indexUrl == null ? null : new[] { indexUrl },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// 拉索引的候选版本：按顺序逐个地址、每个地址最多两次；任何一个成功就返回。
+        /// </summary>
+        public async Task<PetPackFetchResult> FetchCatalogAsync(
+            IList<string> indexUrls,
+            CancellationToken cancellationToken)
+        {
+            if (indexUrls == null || indexUrls.Count == 0)
             {
-                Log("动作包索引地址不合法：" + (indexUrl ?? string.Empty));
-                return PetPackFetchResult.Failure("动作包地址必须是以 https 开头的地址。");
+                Log("动作包索引地址为空");
+                return ReadCachedCatalog("没有配置动作包索引地址");
             }
 
+            if (_transport() == null)
+            {
+                return ReadCachedCatalog("网络服务尚未就绪");
+            }
+
+            string lastReason = null;
+            foreach (string indexUrl in indexUrls)
+            {
+                Uri uri;
+                if (!Uri.TryCreate((indexUrl ?? string.Empty).Trim(), UriKind.Absolute, out uri)
+                    || !PetPackCatalog.IsAllowedSource(uri))
+                {
+                    Log("动作包索引地址不合法：" + (indexUrl ?? string.Empty));
+                    lastReason = "动作包地址必须是以 https 开头的地址。";
+                    continue;
+                }
+
+                for (int attempt = 0; attempt < ReleaseSources.AttemptsPerSource; attempt++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    PetPackFetchResult result = await FetchCatalogOnceAsync(uri, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (result.Succeeded)
+                    {
+                        return result;
+                    }
+
+                    lastReason = result.Message;
+                }
+            }
+
+            return ReadCachedCatalog(lastReason ?? "读取动作包索引失败");
+        }
+
+        /// <summary>单个地址拉一次索引；失败只返回原因，不碰缓存。</summary>
+        private async Task<PetPackFetchResult> FetchCatalogOnceAsync(
+            Uri uri,
+            CancellationToken cancellationToken)
+        {
             HttpTransport transport = _transport();
             if (transport == null)
             {
-                return ReadCachedCatalog("网络服务尚未就绪");
+                return PetPackFetchResult.Failure("网络服务尚未就绪。");
             }
 
             string body;
@@ -218,8 +272,8 @@ namespace MiaoWu.Infrastructure.Pets
                     {
                         if (!response.IsSuccessStatusCode)
                         {
-                            return ReadCachedCatalog("读取动作包索引失败（HTTP "
-                                + (int)response.StatusCode + "）");
+                            return PetPackFetchResult.Failure(
+                                "读取动作包索引失败（HTTP " + (int)response.StatusCode + "）");
                         }
 
                         using (Stream stream = await response.Content
@@ -253,13 +307,13 @@ namespace MiaoWu.Infrastructure.Pets
             }
             catch (Exception exception)
             {
-                return ReadCachedCatalog("读取动作包索引失败：" + exception.Message);
+                return PetPackFetchResult.Failure("读取动作包索引失败：" + exception.Message);
             }
 
             IList<PetPackInfo> packs = PetPackCatalog.Parse(body);
             if (packs.Count == 0)
             {
-                return ReadCachedCatalog("动作包索引里没有可用的包");
+                return PetPackFetchResult.Failure("动作包索引里没有可用的包");
             }
 
             TryWriteCache(body);
@@ -325,7 +379,7 @@ namespace MiaoWu.Infrastructure.Pets
             }
         }
 
-        /// <summary>下载并安装一个动作包。</summary>
+        /// <summary>下载并安装一个动作包：先原地址（GitHub）两次，再国内镜像两次。</summary>
         public async Task<PetPackInstallResult> InstallAsync(
             PetPackInfo pack,
             IProgress<double> progress,
@@ -341,13 +395,55 @@ namespace MiaoWu.Infrastructure.Pets
                 return PetPackInstallResult.Failure("索引里没有这个包的校验值，已拒绝下载。");
             }
 
-            Uri uri;
-            if (!Uri.TryCreate(pack.Url, UriKind.Absolute, out uri)
-                || !PetPackCatalog.IsAllowedSource(uri))
+            if (_transport() == null)
             {
-                return PetPackInstallResult.Failure("动作包地址不是 HTTPS，已拒绝下载。");
+                return PetPackInstallResult.Failure("网络服务尚未就绪。");
             }
 
+            IList<string> urls = ReleaseSources.Candidates(pack.Url, _domesticBase);
+            if (urls.Count == 0)
+            {
+                return PetPackInstallResult.Failure("动作包地址为空。");
+            }
+
+            PetPackInstallResult last = null;
+            foreach (string url in urls)
+            {
+                Uri uri;
+                if (!Uri.TryCreate((url ?? string.Empty).Trim(), UriKind.Absolute, out uri)
+                    || !PetPackCatalog.IsAllowedSource(uri))
+                {
+                    last = PetPackInstallResult.Failure("动作包地址不是 HTTPS，已拒绝下载。");
+                    continue;
+                }
+
+                for (int attempt = 0; attempt < ReleaseSources.AttemptsPerSource; attempt++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    PetPackInstallResult result = await DownloadAndInstallOnceAsync(
+                        pack,
+                        uri,
+                        progress,
+                        cancellationToken).ConfigureAwait(false);
+                    if (result.Succeeded)
+                    {
+                        return result;
+                    }
+
+                    last = result;
+                }
+            }
+
+            return last ?? PetPackInstallResult.Failure("下载动作包失败。");
+        }
+
+        /// <summary>从一个地址下载一次并安装；失败只清掉临时文件，不留下半个包。</summary>
+        private async Task<PetPackInstallResult> DownloadAndInstallOnceAsync(
+            PetPackInfo pack,
+            Uri uri,
+            IProgress<double> progress,
+            CancellationToken cancellationToken)
+        {
             HttpTransport transport = _transport();
             if (transport == null)
             {

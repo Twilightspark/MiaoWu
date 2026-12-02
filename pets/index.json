@@ -6,15 +6,37 @@
   },
   "packs": [
     {
+      "id": "sleep",
+      "title": "睡觉与醒来",
+      "description": "躺下打盹、睡着的呼吸循环，以及被输入叫醒。",
+      "version": 1,
+      "clips": 3,
+      "bytes": 1137521,
+      "sha256": "62b507e713f48994a81aabcabebae6963b2fed76fb83efd77a1a363e3464d15e",
+      "file": "pet-pack-sleep-v1.zip",
+      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-sleep-v1.zip"
+    },
+    {
+      "id": "react",
+      "title": "点击反应",
+      "description": "被点一下时跳起来开心一下。",
+      "version": 1,
+      "clips": 1,
+      "bytes": 574933,
+      "sha256": "7ab0550d078eba9dfde368765797026e2894ad1389d85c44bcefcfce07f3bd11",
+      "file": "pet-pack-react-v1.zip",
+      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-react-v1.zip"
+    },
+    {
       "id": "idle-extra",
       "title": "常驻小动作",
       "description": "闲着的时候甩两下尾巴，隔一会儿来一次。",
-      "version": 1,
+      "version": 2,
       "clips": 1,
-      "bytes": 706759,
-      "sha256": "519afd041a42b870c2f6f20d60450b5860c279e1b7d59e1d0e557cf60de33d8e",
-      "file": "pet-pack-idle-extra-v1.zip",
-      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-idle-extra-v1.zip"
+      "bytes": 684587,
+      "sha256": "21c3748df280aacfada4a0244b1c72bfa69eebbacf0954498990571a8f7da51d",
+      "file": "pet-pack-idle-extra-v2.zip",
+      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-idle-extra-v2.zip"
     }
   ],
   "generatedBy": "tools/pet/pet_pipeline.py pack"
