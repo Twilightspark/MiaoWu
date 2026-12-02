@@ -90,6 +90,61 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Fact]
+        public void CeilingBounceHappensWhenTheHeadReachesTheTop()
+        {
+            PetThrowSimulation flight = Launch(900, 1000, 0, -2400);
+            double highest = double.MaxValue;
+            bool bounced = false;
+
+            for (int i = 0; i < 240 && !flight.IsAtRest; i++)
+            {
+                PetThrowStep step = flight.Step(1.0 / 60.0);
+                bounced |= step.Surface == PetImpactSurface.Ceiling;
+                highest = Math.Min(highest, flight.AnchorTop - BodyHeight);
+            }
+
+            Assert.True(bounced);
+            // 头顶正好停在工作区上沿：不能拿画布上方的透明留白提前反弹。
+            Assert.Equal(WorkTop, highest, 1);
+        }
+
+        [Fact]
+        public void LighterGravityKeepsBouncingLonger()
+        {
+            int light = CountBounces(PetGravity.Light);
+            int heavy = CountBounces(PetGravity.Heavy);
+
+            Assert.True(light > heavy + 2, "light=" + light + " heavy=" + heavy);
+        }
+
+        [Fact]
+        public void StrongDiagonalThrowHitsFloorCeilingAndWalls()
+        {
+            PetThrowSimulation flight = LaunchWith(
+                PetPhysicsOptions.Default, 900, 1000, 1600, -2400);
+            bool floor = false;
+            bool ceiling = false;
+            bool wall = false;
+
+            for (int i = 0; i < 600 && !flight.IsAtRest; i++)
+            {
+                PetThrowStep step = flight.Step(1.0 / 60.0);
+                if (!step.Bounced)
+                {
+                    continue;
+                }
+
+                floor |= step.Surface == PetImpactSurface.Floor;
+                ceiling |= step.Surface == PetImpactSurface.Ceiling;
+                wall |= step.Surface == PetImpactSurface.Wall;
+            }
+
+            Assert.True(floor, "没有撞地面");
+            Assert.True(ceiling, "没有撞天花板");
+            Assert.True(wall, "没有撞左右墙");
+        }
+
+        [Fact]
         public void LongFrameDoesNotTunnelThroughTheFloor()
         {
             PetThrowSimulation flight = Launch(900, 1000, 0, 1800);
@@ -139,6 +194,51 @@ namespace MiaoWu.Tests.Pets
                 flight.VelocityX * flight.VelocityX + flight.VelocityY * flight.VelocityY);
 
             Assert.Equal(PetPhysicsOptions.Default.MaxThrowSpeed, speed, 0);
+        }
+
+        [Theory]
+        [InlineData(PetGravity.Light, 1200.0)]
+        [InlineData(PetGravity.Medium, 1800.0)]
+        [InlineData(PetGravity.Heavy, 2400.0)]
+        public void GravityLevelsMapToTheirAcceleration(PetGravity level, double expected)
+        {
+            Assert.Equal(expected, PetGravityLevels.GravityOf(level), 3);
+            Assert.Equal(expected, PetPhysicsOptions.ForGravity(level).Gravity, 3);
+        }
+
+        [Fact]
+        public void DefaultPhysicsUsesTheMediumGravity()
+        {
+            // 旧版默认 2400 被用户反馈「太重」，现在默认中档 1800，重档仍是原来的手感。
+            Assert.Equal(PetGravityLevels.MediumGravity, PetPhysicsOptions.Default.Gravity, 3);
+            Assert.True(PetPhysicsOptions.Default.Gravity < 2400.0);
+        }
+
+        [Fact]
+        public void LighterGravityFallsMoreSlowly()
+        {
+            PetThrowSimulation light = LaunchWith(
+                PetPhysicsOptions.ForGravity(PetGravity.Light), 800, 400, 0, 0);
+            PetThrowSimulation heavy = LaunchWith(
+                PetPhysicsOptions.ForGravity(PetGravity.Heavy), 800, 400, 0, 0);
+
+            light.Step(0.2);
+            heavy.Step(0.2);
+
+            Assert.True(light.AnchorTop < heavy.AnchorTop);
+        }
+
+        [Theory]
+        [InlineData(null, PetGravity.Medium)]
+        [InlineData("light", PetGravity.Light)]
+        [InlineData("heavy", PetGravity.Heavy)]
+        [InlineData("bogus", PetGravity.Medium)]
+        public void GravityTextRoundTripsAndFallsBackToMedium(string text, PetGravity expected)
+        {
+            Assert.Equal(expected, PetGravityLevels.Parse(text));
+            Assert.Equal(
+                PetGravityLevels.ToJson(expected),
+                PetGravityLevels.ToJson(PetGravityLevels.Parse(PetGravityLevels.ToJson(expected))));
         }
 
         [Fact]
@@ -236,8 +336,36 @@ namespace MiaoWu.Tests.Pets
 
         private static PetThrowSimulation Launch(double left, double top, double velocityX, double velocityY)
         {
+            return LaunchWith(PetPhysicsOptions.Default, left, top, velocityX, velocityY);
+        }
+
+        /// <summary>同一条斜抛轨迹在某个重力档下弹了多少次（含地面 / 天花板 / 左右墙）。</summary>
+        private static int CountBounces(PetGravity level)
+        {
+            PetThrowSimulation flight = LaunchWith(
+                PetPhysicsOptions.ForGravity(level), 900, 1000, 1500, -2000);
+            int count = 0;
+            for (int i = 0; i < 1200 && !flight.IsAtRest; i++)
+            {
+                PetThrowStep step = flight.Step(1.0 / 60.0);
+                if (step.Bounced)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        private static PetThrowSimulation LaunchWith(
+            PetPhysicsOptions options,
+            double left,
+            double top,
+            double velocityX,
+            double velocityY)
+        {
             return new PetThrowSimulation(
-                PetPhysicsOptions.Default,
+                options,
                 WorkLeft,
                 WorkTop,
                 WorkRight,

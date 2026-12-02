@@ -12,6 +12,7 @@ using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Settings;
+using MiaoWu.Core.Skills;
 using MiaoWu.Core.Updates;
 using MiaoWu.Core.Workspaces;
 using MiaoWu.Infrastructure;
@@ -46,6 +47,9 @@ namespace MiaoWu.App.Services
             new Dictionary<string, SessionGoalState>(StringComparer.Ordinal);
         private readonly Dictionary<string, WorkspaceVersionService> _versionServices =
             new Dictionary<string, WorkspaceVersionService>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CachedSkillCatalog> _skillCatalogCache =
+            new Dictionary<string, CachedSkillCatalog>(StringComparer.OrdinalIgnoreCase);
+        private readonly ISkillCatalogService _skillCatalog;
         private readonly ModelCatalogClient _modelCatalog;
         private bool _disposed;
 
@@ -93,6 +97,7 @@ namespace MiaoWu.App.Services
             Logger = new RollingFileLogger(paths.LogsDirectory);
             ProviderConfigStore = new ProviderConfigStore(paths.ProvidersFilePath);
             Credentials = new DpapiCredentialStore(paths.SecretsFilePath);
+            _skillCatalog = new SkillCatalogService(paths.UserSkillsDirectory);
 
             Http = new HttpTransport(new HttpTransportOptions
             {
@@ -720,9 +725,13 @@ namespace MiaoWu.App.Services
                 ReasoningEffort = NormalizeReasoningEffort(Settings.Agent.ReasoningEffort),
                 ReasoningEffortProvider = () => NormalizeReasoningEffort(Settings.Agent.ReasoningEffort),
                 HistoryLimit = Settings.Agent.HistoryLimit,
-                MaxTurnsPerRun = Settings.Agent.MaxTurnsPerRun,
+                Context = Settings.Agent.Context,
+                ContextProvider = () => Settings.Agent.Context,
+                SkillCatalogProvider = Settings.Agent.SkillsEnabled
+                    ? (Func<IReadOnlyList<string>>)(() => BuildSkillCatalog(workspace))
+                    : null,
                 MaxToolCallsPerTurn = Settings.Agent.MaxToolCallsPerTurn,
-                MaxParallelToolCalls = Settings.Agent.MaxParallelReadTools,
+                MaxParallelToolCalls = Settings.Agent.MaxParallelTools,
                 ApprovalPolicy = Settings.Agent.ApprovalPolicy,
                 ApprovalPolicyProvider = () => Settings.Agent.ApprovalPolicy,
                 // 权限档位是会话级状态：新会话默认“默认权限”，之后由输入框切换。
@@ -739,6 +748,79 @@ namespace MiaoWu.App.Services
                 // 桌宠只观察，不订阅：不占 SubscriberCount，也不影响热会话淘汰。
                 ActivitySink = Activities
             };
+        }
+
+        /// <summary>
+        /// 会话系统提示里的技能目录：一行一个“名称：一句话”，只列当前工作区启用的有效技能。
+        /// 扫描磁盘较慢，按工作区缓存 60 秒；技能启停后最多一分钟生效（正文仍按 skill 工具实时加载）。
+        /// </summary>
+        private IReadOnlyList<string> BuildSkillCatalog(Workspace workspace)
+        {
+            if (!Settings.Agent.SkillsEnabled || workspace == null || string.IsNullOrWhiteSpace(workspace.Path))
+            {
+                return null;
+            }
+
+            string root = workspace.Path;
+            DateTimeOffset now = SystemClock.Instance.UtcNow;
+            lock (_gate)
+            {
+                CachedSkillCatalog cached;
+                if (_skillCatalogCache.TryGetValue(root, out cached)
+                    && now - cached.At < TimeSpan.FromSeconds(60))
+                {
+                    return cached.Lines;
+                }
+            }
+
+            var lines = new List<string>();
+            try
+            {
+                SkillCatalog catalog = _skillCatalog.Load(root);
+                foreach (SkillDescriptor skill in catalog.Skills ?? new List<SkillDescriptor>())
+                {
+                    if (skill == null || !skill.IsValid || !skill.IsEnabled)
+                    {
+                        continue;
+                    }
+
+                    string description = (skill.Description ?? string.Empty)
+                        .Replace("\r", " ")
+                        .Replace("\n", " ")
+                        .Trim();
+                    if (description.Length > 120)
+                    {
+                        description = description.Substring(0, 120) + "…";
+                    }
+
+                    lines.Add(string.IsNullOrEmpty(description)
+                        ? skill.Name
+                        : skill.Name + "：" + description);
+                }
+
+                lines.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("skill.catalog", "读取技能目录失败：" + exception.Message);
+            }
+
+            lock (_gate)
+            {
+                _skillCatalogCache[root] = new CachedSkillCatalog
+                {
+                    At = now,
+                    Lines = lines
+                };
+            }
+
+            return lines;
+        }
+
+        private sealed class CachedSkillCatalog
+        {
+            public DateTimeOffset At;
+            public IReadOnlyList<string> Lines;
         }
 
         /// <summary>导出当前工作区的全部会话。</summary>

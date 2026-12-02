@@ -328,6 +328,43 @@ namespace MiaoWu.Tests.Storage
         }
 
         [Fact]
+        public void ContextSettingsRoundTripAndNormalize()
+        {
+            var store = new SettingsStore(_path);
+            AppSettings settings = store.Load();
+            Assert.True(settings.Agent.Context.TimeContextEnabled);
+            Assert.Equal(10, settings.Agent.Context.TimeContextIntervalMinutes);
+            Assert.Equal(40, settings.Agent.Context.ReminderPercent);
+            Assert.Equal(55, settings.Agent.Context.AutoCompactPercent);
+            Assert.Equal(20000, settings.Agent.Context.RecentBudgetTokens);
+
+            settings.Agent.Context.TimeContextIntervalMinutes = 0;
+            settings.Agent.Context.ReminderPercent = 70;
+            settings.Agent.Context.AutoCompactPercent = 60;
+            settings.Agent.Context.RecentBudgetTokens = 32000;
+            settings.Agent.Context.SummaryTokenLimit = 12000;
+            store.Save(settings);
+
+            ContextSettings loaded = new SettingsStore(_path).Load().Agent.Context;
+            Assert.Equal(0, loaded.TimeContextIntervalMinutes);
+            Assert.Equal(32000, loaded.RecentBudgetTokens);
+            Assert.Equal(12000, loaded.SummaryTokenLimit);
+
+            // 自动压缩线不得低于提醒线；越界的窗口预算按默认值修复。
+            Assert.Equal(70, loaded.AutoCompactPercent);
+
+            File.WriteAllText(
+                _path,
+                "{\"schemaVersion\":1,\"agent\":{\"context\":{\"recentBudgetTokens\":1,"
+                + "\"summaryTokenLimit\":999999,\"autoCompactPercent\":10,\"reminderPercent\":60}}}");
+            ContextSettings repaired = new SettingsStore(_path).Load().Agent.Context;
+            Assert.Equal(60, repaired.AutoCompactPercent);
+            Assert.Equal(20000, repaired.RecentBudgetTokens);
+            Assert.Equal(8192, repaired.SummaryTokenLimit);
+            Assert.Equal(60, repaired.ReminderPercent);
+        }
+
+        [Fact]
         public void UnknownCloseActionFallsBackToAsk()
         {
             File.WriteAllText(

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -22,11 +22,13 @@ namespace MiaoWu.Infrastructure.Tools
 
         private readonly FileBackupService _backups;
         private readonly IClock _clock;
+        private readonly FileMutationQueue _mutations;
 
-        public WriteTool(FileBackupService backups, IClock clock)
+        public WriteTool(FileBackupService backups, IClock clock, FileMutationQueue mutations = null)
         {
             _backups = backups ?? throw new ArgumentNullException(nameof(backups));
             _clock = clock ?? SystemClock.Instance;
+            _mutations = mutations ?? FileMutationQueue.Shared;
         }
 
         public string Name
@@ -98,6 +100,33 @@ namespace MiaoWu.Infrastructure.Tools
         }
 
         private ToolResult ExecuteCore(
+            ToolCall call,
+            ToolContext context,
+            CancellationToken cancellationToken)
+        {
+            string targetPath;
+            try
+            {
+                targetPath = ResolveTargetPath(call, context);
+            }
+            catch (ToolArgumentException exception)
+            {
+                return ToolResultFactory.InvalidArguments(call, exception);
+            }
+            catch (ToolPreparationException exception)
+            {
+                return ToolResult.Failure(call, exception.Status, exception.Code, exception.Message);
+            }
+
+            // 先拿同路径写锁，再读文件状态：并行的另一个 write 可能刚写完同一个文件，
+            // 审批时记下的 StateToken 只有对照锁内的最新状态才算数，否则会静默丢更新。
+            using (_mutations.Enter(targetPath, cancellationToken))
+            {
+                return ExecuteLocked(call, context, cancellationToken);
+            }
+        }
+
+        private ToolResult ExecuteLocked(
             ToolCall call,
             ToolContext context,
             CancellationToken cancellationToken)
@@ -223,16 +252,18 @@ namespace MiaoWu.Infrastructure.Tools
             return result;
         }
 
-        private WritePlan Prepare(ToolCall call, ToolContext context)
+        /// <summary>
+        /// 只解析目标文件的绝对路径（不读文件、不求哈希）：写锁要在读状态之前拿到，
+        /// 所以这一步不能等 Prepare。参数不合法时抛 <see cref="ToolPreparationException"/>。
+        /// </summary>
+        private static string ResolveTargetPath(ToolCall call, ToolContext context)
         {
             ToolArguments arguments;
             string requestedPath;
-            string content;
             try
             {
                 arguments = ToolArguments.Parse(call.ArgumentsJson);
                 requestedPath = arguments.GetRequiredString(ToolArgumentNames.Path, MaxPathLength);
-                content = arguments.GetRequiredStringAllowEmpty("content", MaxContentChars);
             }
             catch (ToolArgumentException exception)
             {
@@ -253,7 +284,29 @@ namespace MiaoWu.Infrastructure.Tools
                     resolved.Detail);
             }
 
-            string parent = Path.GetDirectoryName(resolved.NormalizedPath);
+            return resolved.NormalizedPath;
+        }
+
+        private WritePlan Prepare(ToolCall call, ToolContext context)
+        {
+            string normalizedPath = ResolveTargetPath(call, context);
+
+            ToolArguments arguments;
+            string content;
+            try
+            {
+                arguments = ToolArguments.Parse(call.ArgumentsJson);
+                content = arguments.GetRequiredStringAllowEmpty("content", MaxContentChars);
+            }
+            catch (ToolArgumentException exception)
+            {
+                throw new ToolPreparationException(
+                    exception.Code,
+                    exception.Message,
+                    ToolResultStatus.InvalidArguments);
+            }
+
+            string parent = Path.GetDirectoryName(normalizedPath);
             if (string.IsNullOrEmpty(parent))
             {
                 throw new ToolPreparationException("invalid_path", "无法解析目标文件的父目录。");
@@ -263,12 +316,12 @@ namespace MiaoWu.Infrastructure.Tools
             // 自测里 write 因为没建目录失败过一次，模型只好多跑一轮 pwsh mkdir。
             bool createsParent = !Directory.Exists(parent);
 
-            if (Directory.Exists(resolved.NormalizedPath))
+            if (Directory.Exists(normalizedPath))
             {
                 throw new ToolPreparationException("wrong_path_kind", "目标是目录，不是文件。");
             }
 
-            bool exists = File.Exists(resolved.NormalizedPath);
+            bool exists = File.Exists(normalizedPath);
             byte[] oldBytes = new byte[0];
             string oldText = string.Empty;
             string oldHash = string.Empty;
@@ -279,7 +332,7 @@ namespace MiaoWu.Infrastructure.Tools
                 long length;
                 try
                 {
-                    var info = new FileInfo(resolved.NormalizedPath);
+                    var info = new FileInfo(normalizedPath);
                     length = info.Length;
                     lastWriteTicks = info.LastWriteTimeUtc.Ticks;
                 }
@@ -298,7 +351,7 @@ namespace MiaoWu.Infrastructure.Tools
 
                 try
                 {
-                    oldBytes = ReadAllBytesShared(resolved.NormalizedPath);
+                    oldBytes = ReadAllBytesShared(normalizedPath);
                 }
                 catch (Exception exception) when (
                     exception is IOException || exception is UnauthorizedAccessException)
@@ -357,7 +410,7 @@ namespace MiaoWu.Infrastructure.Tools
                     "新内容编码后超过 2 MB，write 拒绝写入。");
             }
 
-            string relative = context.Sandbox.ToRelativePath(resolved.NormalizedPath);
+            string relative = context.Sandbox.ToRelativePath(normalizedPath);
             string display = ToolText.ToDisplayPath(relative);
             string parentDisplay = string.Empty;
             if (createsParent)
@@ -389,13 +442,13 @@ namespace MiaoWu.Infrastructure.Tools
                 CanApproveForSession = true,
                 CanShowDiff = !diff.IsEmpty,
                 Diff = diff.Text,
-                ScopeKey = resolved.NormalizedPath,
+                ScopeKey = normalizedPath,
                 StateToken = BuildStateToken(exists, oldHash, lastWriteTicks)
             };
 
             return new WritePlan
             {
-                NormalizedPath = resolved.NormalizedPath,
+                NormalizedPath = normalizedPath,
                 RelativeDisplay = display,
                 ParentPath = parent,
                 ParentDisplay = parentDisplay,
@@ -572,3 +625,4 @@ namespace MiaoWu.Infrastructure.Tools
         }
     }
 }
+

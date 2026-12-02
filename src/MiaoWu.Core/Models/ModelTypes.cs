@@ -97,8 +97,10 @@ namespace MiaoWu.Core.Models
     {
         public ModelDefinition()
         {
-            ContextWindow = 128000;
-            MaxOutputTokens = 8192;
+            ContextWindow = ModelOutputBudget.DefaultContextWindow;
+            // 默认输出按窗口推导（窗口的一半、最高 32K），
+            // 不再写死 8192：推理模型的思考会把 8K 吃光，正文一个字都出不来。
+            MaxOutputTokens = ModelOutputBudget.ForContext(ContextWindow);
         }
 
         public string Id { get; set; }
@@ -194,7 +196,14 @@ namespace MiaoWu.Core.Models
     /// <summary>Provider 与模型目录。data/providers.json 的强类型形态。</summary>
     public sealed class ProviderCatalog
     {
-        public const int CurrentSchemaVersion = 1;
+        /// <summary>
+        /// 配置版本。2：旧版本把“接口没披露”的输出上限一律写成 8192，
+        /// 加载时按窗口重新推导（见 <c>ProviderConfigStore.Load</c>）。
+        /// </summary>
+        public const int CurrentSchemaVersion = 2;
+
+        /// <summary>v1 时期写死的输出上限，只用于识别需要迁移的模型。</summary>
+        public const int LegacyMaxOutputTokens = 8192;
 
         public ProviderCatalog()
         {

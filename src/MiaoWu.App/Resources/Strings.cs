@@ -140,8 +140,6 @@ namespace MiaoWu.App.Resources
 
         public static string TopBarAutomation => Get(nameof(TopBarAutomation));
 
-        public static string LeftSplitterAutomation => Get(nameof(LeftSplitterAutomation));
-
         public static string RightSplitterAutomation => Get(nameof(RightSplitterAutomation));
 
         public static string PlaceholderWorkspaceName => Get(nameof(PlaceholderWorkspaceName));

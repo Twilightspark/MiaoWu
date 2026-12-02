@@ -448,6 +448,26 @@ namespace MiaoWu.Infrastructure.Conversations
                     body["lastCoveredMessageId"] = JsonValue.From(compaction.LastCoveredMessageId);
                 }
 
+                if (compaction.Epoch > 0)
+                {
+                    body["epoch"] = JsonValue.From(compaction.Epoch);
+                }
+
+                if (compaction.BeforeTokens > 0)
+                {
+                    body["beforeTokens"] = JsonValue.From(compaction.BeforeTokens);
+                }
+
+                if (compaction.AfterTokens > 0)
+                {
+                    body["afterTokens"] = JsonValue.From(compaction.AfterTokens);
+                }
+
+                if (!string.IsNullOrWhiteSpace(compaction.Reason))
+                {
+                    body["reason"] = JsonValue.From(compaction.Reason);
+                }
+
                 body["compactedAt"] = JsonValue.From(ConversationJson.FormatTimestamp(
                     compaction.CompactedAt == default(DateTimeOffset) ? now : compaction.CompactedAt));
                 AppendEvent(sessionId, path, now, "session.compacted", body);
@@ -836,6 +856,26 @@ namespace MiaoWu.Infrastructure.Conversations
                     compacted["summary"] = JsonValue.From(compaction.Summary);
                     compacted["coveredMessages"] = JsonValue.From(compaction.CoveredMessages);
                     compacted["lastCoveredMessageId"] = JsonValue.From(compaction.LastCoveredMessageId);
+                    if (compaction.Epoch > 0)
+                    {
+                        compacted["epoch"] = JsonValue.From(compaction.Epoch);
+                    }
+
+                    if (compaction.BeforeTokens > 0)
+                    {
+                        compacted["beforeTokens"] = JsonValue.From(compaction.BeforeTokens);
+                    }
+
+                    if (compaction.AfterTokens > 0)
+                    {
+                        compacted["afterTokens"] = JsonValue.From(compaction.AfterTokens);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(compaction.Reason))
+                    {
+                        compacted["reason"] = JsonValue.From(compaction.Reason);
+                    }
+
                     compacted["compactedAt"] = JsonValue.From(
                         ConversationJson.FormatTimestamp(compaction.CompactedAt));
                     AppendLine(builder, ref sequence, now, "session.compacted", compacted);
@@ -1187,7 +1227,17 @@ namespace MiaoWu.Infrastructure.Conversations
                 }
             }
 
-            bool sawUnfinishedAssistant = false;
+            AgentMessage last = ordered.Count == 0 ? null : ordered[ordered.Count - 1];
+
+            // 只有“尾巴上的助手消息还没收尾”才说明这一轮被打断。历史里更早的 streaming
+            // 消息是之前几轮崩溃留下的：它们在内存里补成 interrupted 供展示，但后面的轮次
+            // 已经完成，不能因此把整个会话一直判成未完成——否则每次打开都会重新落一条
+            // interrupted 暂停，回答早就结束了还显示“已暂停”。
+            bool unfinishedLastAssistant = last != null
+                && last.Role == AgentMessageRole.Assistant
+                && (last.Status == AgentMessageStatus.Streaming
+                    || last.Status == AgentMessageStatus.Pending);
+
             foreach (AgentMessage message in ordered)
             {
                 if (message.Role == AgentMessageRole.Assistant
@@ -1196,13 +1246,11 @@ namespace MiaoWu.Infrastructure.Conversations
                 {
                     message.Status = AgentMessageStatus.Interrupted;
                     message.StopReason = StopReason.Aborted;
-                    sawUnfinishedAssistant = true;
                 }
             }
 
             // 进程崩溃 / 被错误退出打断的轮次留作加载期信号（HasUnfinishedTurn）：
             // 由运行时在真正创建会话时转成“已暂停”并落盘，避免导出等只读重放误标。
-            AgentMessage last = ordered.Count == 0 ? null : ordered[ordered.Count - 1];
             bool danglingTurn = false;
             if (last != null)
             {
@@ -1236,7 +1284,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 }
             }
 
-            transcript.HasUnfinishedTurn = sawUnfinishedAssistant || danglingTurn;
+            transcript.HasUnfinishedTurn = unfinishedLastAssistant || danglingTurn;
 
             if (!sawSessionCreated && ordered.Count > 0)
             {
@@ -1336,6 +1384,10 @@ namespace MiaoWu.Infrastructure.Conversations
                 Summary = summary,
                 CoveredMessages = ConversationJson.GetInt(evt, "coveredMessages"),
                 LastCoveredMessageId = ConversationJson.GetString(evt, "lastCoveredMessageId"),
+                Epoch = ConversationJson.GetInt(evt, "epoch"),
+                BeforeTokens = ConversationJson.GetInt(evt, "beforeTokens"),
+                AfterTokens = ConversationJson.GetInt(evt, "afterTokens"),
+                Reason = ConversationJson.GetString(evt, "reason"),
                 CompactedAt = ConversationJson.ParseTimestamp(evt.Get("compactedAt"), timestamp)
             };
         }

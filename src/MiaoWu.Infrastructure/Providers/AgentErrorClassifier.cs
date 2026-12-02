@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading.Tasks;
@@ -61,6 +62,24 @@ namespace MiaoWu.Infrastructure.Providers
                 {
                     Kind = AgentErrorKind.Network,
                     Message = "网络不可用，请检查连接或代理设置。",
+                    Detail = LogSanitizer.Shorten(exception.Message, 200),
+                    Retryable = true
+                };
+            }
+
+            // 流已经在读、连接被对端提前关掉（SSE 半截、响应体提前结束）时会抛 IOException /
+            // WebException / ObjectDisposedException。这类是传输层抖动，按网络错误重试；
+            // 以前落到 Unknown + 不可重试，一次断流就把整轮判死。
+            if (exception is IOException
+                || exception is System.Net.WebException
+                || exception is ObjectDisposedException)
+            {
+                // 消息里不写“正在重试”：正文已经开始流出时不会再重试，
+                // 重试与否由 AgentSession 的 hasVisibleDelta 决定，界面另有「重试 N/M」提示。
+                return new AgentError
+                {
+                    Kind = AgentErrorKind.Network,
+                    Message = "与模型的连接中断。",
                     Detail = LogSanitizer.Shorten(exception.Message, 200),
                     Retryable = true
                 };

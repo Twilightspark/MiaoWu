@@ -117,27 +117,35 @@ namespace MiaoWu.Tests.Pets
             AppSettings defaults = store.Load();
             Assert.False(defaults.Ui.Pet.Enabled);
             Assert.Equal(1.0, defaults.Ui.Pet.Scale, 3);
+            Assert.Equal(PetGravity.Medium, defaults.Ui.Pet.Gravity);
+            Assert.Equal(200, PetSettings.SizeFromScale(defaults.Ui.Pet.Scale));
             Assert.Equal(5, defaults.Ui.Pet.SleepMinutes);
             Assert.True(defaults.Ui.Pet.Topmost);
             Assert.False(defaults.Ui.Pet.HasPosition);
 
             defaults.Ui.Pet.Enabled = true;
             defaults.Ui.Pet.Scale = 1.25;
+            defaults.Ui.Pet.Gravity = PetGravity.Heavy;
             defaults.Ui.Pet.SleepMinutes = 0;
             defaults.Ui.Pet.Topmost = false;
             defaults.Ui.Pet.HasPosition = true;
             defaults.Ui.Pet.Left = 640;
             defaults.Ui.Pet.Top = 320;
+            defaults.Ui.Pet.PacksEnabled = false;
+            defaults.Ui.Pet.Packs.Add("click-extra");
             store.Save(defaults);
 
             PetSettings loaded = new SettingsStore(path).Load().Ui.Pet;
             Assert.True(loaded.Enabled);
             Assert.Equal(1.25, loaded.Scale, 3);
+            Assert.Equal(PetGravity.Heavy, loaded.Gravity);
             Assert.Equal(0, loaded.SleepMinutes);
             Assert.False(loaded.Topmost);
             Assert.True(loaded.HasPosition);
             Assert.Equal(640, loaded.Left, 3);
             Assert.Equal(320, loaded.Top, 3);
+            Assert.False(loaded.PacksEnabled);
+            Assert.Equal(new[] { "click-extra" }, loaded.Packs);
         }
 
         [Fact]
@@ -159,6 +167,29 @@ namespace MiaoWu.Tests.Pets
 
             Assert.Equal(PetSettings.MinScale, UiSettingsPolicy.NormalizePet(new PetSettings { Scale = 0.1 }).Scale, 3);
             Assert.Equal(180, UiSettingsPolicy.NormalizePet(new PetSettings { SleepMinutes = 9999 }).SleepMinutes);
+            Assert.Equal(
+                PetGravity.Medium,
+                UiSettingsPolicy.NormalizePet(new PetSettings { Gravity = (PetGravity)99 }).Gravity);
+        }
+
+        [Theory]
+        [InlineData(200, 1.0)]
+        [InlineData(240, 1.2)]
+        [InlineData(120, PetSettings.MinScale)]
+        [InlineData(9999, PetSettings.MaxScale)]
+        [InlineData(0, PetSettings.MinScale)]
+        public void PetSizePixelsMapToDisplayScale(double pixels, double expectedScale)
+        {
+            Assert.Equal(expectedScale, PetSettings.ScaleFromSize(pixels), 3);
+        }
+
+        [Theory]
+        [InlineData(1.0, 200)]
+        [InlineData(0.75, 150)]
+        [InlineData(1.25, 250)]
+        public void DisplayScaleMapsBackToPetSizePixels(double scale, int expectedPixels)
+        {
+            Assert.Equal(expectedPixels, PetSettings.SizeFromScale(scale));
         }
 
         private void WriteManifest(string json)

@@ -248,7 +248,10 @@ namespace MiaoWu.Infrastructure.Providers
 
             switch (finishReason)
             {
+                // OpenAI 官方写 length；有的兼容网关（以及 Anthropic 风格）写 max_tokens。
+                // 两者都必须归成“输出被截断”，否则截断会被当成正常收尾，界面上什么都看不到。
                 case "length":
+                case "max_tokens":
                     return StopReason.Length;
                 case "tool_calls":
                 case "function_call":

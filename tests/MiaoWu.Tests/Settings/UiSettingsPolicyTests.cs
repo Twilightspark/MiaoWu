@@ -17,7 +17,7 @@ namespace MiaoWu.Tests.Settings
             Assert.NotNull(settings.Ui);
             Assert.Equal(1440, settings.Ui.WindowWidth);
             Assert.Equal(900, settings.Ui.WindowHeight);
-            Assert.Equal(262, settings.Ui.LeftPaneWidth);
+            Assert.Equal(280, settings.Ui.LeftPaneWidth);
             Assert.Equal(580, settings.Ui.RightPaneWidth);
             Assert.Equal("light", settings.Ui.Theme);
             Assert.Equal("zh-CN", settings.Ui.Language);
@@ -25,11 +25,11 @@ namespace MiaoWu.Tests.Settings
         }
 
         [Theory]
-        [InlineData(double.NaN, 262)]
-        [InlineData(double.PositiveInfinity, 262)]
-        [InlineData(10, 208)]
-        [InlineData(5000, 320)]
-        public void LeftWidthIsClamped(double value, double expected)
+        [InlineData(double.NaN, 280)]
+        [InlineData(double.PositiveInfinity, 280)]
+        [InlineData(10, 280)]
+        [InlineData(5000, 280)]
+        public void LeftWidthIsAlwaysFixed(double value, double expected)
         {
             var settings = new AppSettings();
             settings.Ui.LeftPaneWidth = value;
@@ -67,7 +67,7 @@ namespace MiaoWu.Tests.Settings
             small.Ui.WindowWidth = 900;
             small.Ui.WindowHeight = 600;
             UiSettingsPolicy.Normalize(small, Limits);
-            Assert.Equal(1080, small.Ui.WindowWidth);
+            Assert.Equal(1152, small.Ui.WindowWidth);
             Assert.Equal(760, small.Ui.WindowHeight);
         }
 

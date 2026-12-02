@@ -120,6 +120,62 @@ namespace MiaoWu.App.Views
             }
         }
 
+        /// <summary>宠物大小输入：Enter 保存，Esc 取消；两者都回到只读数字。</summary>
+        private void OnPetSizeKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_viewModel == null)
+            {
+                return;
+            }
+
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                _viewModel.CommitPetSizeEdit();
+                if (PetSizeValue != null)
+                {
+                    PetSizeValue.Focus();
+                }
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                _viewModel.CancelPetSizeEdit();
+                if (PetSizeValue != null)
+                {
+                    PetSizeValue.Focus();
+                }
+            }
+        }
+
+        /// <summary>点到别处也算「输入数字后保存」；解析失败时保持原值。</summary>
+        private void OnPetSizeLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (_viewModel != null && _viewModel.IsPetSizeEditing)
+            {
+                _viewModel.CommitPetSizeEdit();
+            }
+        }
+
+        /// <summary>输入框刚显示出来时聚焦并全选，用户可以直接键入新数字。</summary>
+        private void OnPetSizeBoxVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            var box = sender as TextBox;
+            if (box == null || !(e.NewValue is bool) || !(bool)e.NewValue)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (box.IsVisible)
+                {
+                    box.Focus();
+                    box.SelectAll();
+                }
+            }));
+        }
+
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (e.NewValue is bool && (bool)e.NewValue)
@@ -139,6 +195,18 @@ namespace MiaoWu.App.Views
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
+                if (viewModel.IsPetSizeEditing)
+                {
+                    // 大小输入框里按 Esc 只退出编辑，不关整个设置浮层。
+                    viewModel.CancelPetSizeEdit();
+                    if (PetSizeValue != null)
+                    {
+                        PetSizeValue.Focus();
+                    }
+
+                    return;
+                }
+
                 viewModel.CloseCommand.Execute(null);
                 return;
             }

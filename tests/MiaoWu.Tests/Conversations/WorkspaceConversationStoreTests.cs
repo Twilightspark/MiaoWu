@@ -201,6 +201,40 @@ namespace MiaoWu.Tests.Conversations
         }
 
         [Fact]
+        public void FinishedTurnAfterEarlierInterruptionIsNotUnfinished()
+        {
+            WorkspaceConversationStore store = NewStore();
+            store.CreateAsync(Descriptor("s_01", "t"), None).GetAwaiter().GetResult();
+            store.AppendMessageAsync("s_01", AgentMessage.CreateUser("m_01", "第一次"), None)
+                .GetAwaiter()
+                .GetResult();
+            store.AppendMessageAsync(
+                    "s_01",
+                    AgentMessage.CreateAssistantPlaceholder("m_02", "openai", "gpt-4o-mini"),
+                    None)
+                .GetAwaiter()
+                .GetResult();
+
+            // 崩溃后用户继续问，这一轮已经完整收尾。
+            _clock.Advance(TimeSpan.FromSeconds(10));
+            store.AppendMessageAsync("s_01", AgentMessage.CreateUser("m_03", "继续"), None)
+                .GetAwaiter()
+                .GetResult();
+            AgentMessage assistant = AgentMessage.CreateAssistantPlaceholder("m_04", "openai", "gpt-4o-mini");
+            assistant.Blocks.Add(new AgentContentBlock { Type = "text", Text = "已经完成" });
+            store.AppendMessageAsync("s_01", assistant, None).GetAwaiter().GetResult();
+            store.CompleteMessageAsync("s_01", assistant, None).GetAwaiter().GetResult();
+
+            ConversationTranscript transcript = LoadTranscript(store, "s_01");
+
+            Assert.Equal(4, transcript.Messages.Count);
+            Assert.Equal(AgentMessageStatus.Interrupted, transcript.Messages[1].Status);
+            Assert.Equal(AgentMessageStatus.Completed, transcript.Messages[3].Status);
+            // 历史里那条中断消息只影响展示，不应把已经完成的一轮重新判成未完成。
+            Assert.False(transcript.HasUnfinishedTurn);
+        }
+
+        [Fact]
         public void PausedMarkerRoundTripsAndIsRebuiltFromJsonl()
         {
             WorkspaceConversationStore store = NewStore();

@@ -159,6 +159,15 @@ namespace MiaoWu.App.ViewModels
 
         public bool QuestionMultiSelect { get; }
 
+        /// <summary>
+        /// 卡片右上角的「跳过」：只属于提问，放在标题行右端而不是单独占一行。
+        /// 单选 / 多选都要能跳过，答复之后随弹窗一起移除。
+        /// </summary>
+        public bool ShowSkip
+        {
+            get { return IsQuestion && !_isResolved; }
+        }
+
         /// <summary>问题选项；非提问弹窗为空集合。</summary>
         public ObservableCollection<QuestionOptionViewModel> Options { get; }
 
@@ -199,6 +208,7 @@ namespace MiaoWu.App.ViewModels
                 {
                     OnPropertyChanged(nameof(ShowApprovalActions));
                     OnPropertyChanged(nameof(ShowQuestionActions));
+                    OnPropertyChanged(nameof(ShowSkip));
                     InvalidateOptionState();
                     CommandManager.InvalidateRequerySuggested();
                 }

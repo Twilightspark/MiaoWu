@@ -281,6 +281,42 @@ namespace MiaoWu.Tests.Pets
             Assert.Equal(PetState.Working, behavior.State);
         }
 
+        [Fact]
+        public void ThrownPetLeavesTheDragPoseAndReturnsToWorkAfterLanding()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Work);
+
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1));
+            behavior.BeginDrag(Start.AddMinutes(1).AddSeconds(1));
+            Assert.Equal(PetState.Dragging, behavior.State);
+
+            behavior.BeginThrow(Start.AddMinutes(1).AddSeconds(2));
+            Assert.Equal(PetState.Thrown, behavior.State);
+
+            // 飞行中工作事件只更新档位，不打断待机（初始状态）姿势。
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1).AddSeconds(3));
+            Assert.Equal(PetState.Thrown, behavior.State);
+
+            behavior.EndThrow(Start.AddMinutes(1).AddSeconds(4));
+            Assert.Equal(PetState.Working, behavior.State);
+        }
+
+        [Fact]
+        public void ThrownPetWithoutWorkReturnsToIdleAndDoesNotSleepInFlight()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Sleep);
+
+            behavior.BeginDrag(Start.AddMinutes(4));
+            behavior.BeginThrow(Start.AddMinutes(4).AddSeconds(1));
+            Assert.Equal(PetState.Thrown, behavior.State);
+
+            behavior.Tick(Start.AddMinutes(30));
+            Assert.Equal(PetState.Thrown, behavior.State);
+
+            behavior.EndThrow(Start.AddMinutes(30));
+            Assert.Equal(PetState.Idle, behavior.State);
+        }
+
         private static PetBehavior Create(params string[] slots)
         {
             var available = new HashSet<string>(slots, StringComparer.Ordinal);

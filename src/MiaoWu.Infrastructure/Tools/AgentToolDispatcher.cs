@@ -11,8 +11,10 @@ namespace MiaoWu.Infrastructure.Tools
     /// <summary>
     /// 工具调度管线：查表 → 风险分级 → 审批 → 执行 → 审计。
     /// 所有失败都转成结构化结果，不向会话循环抛业务异常。
+    /// 同时实现 <see cref="IToolConcurrencyPolicy"/>：会话循环按“这次会不会弹审批”
+    /// 决定一个调用能否进并行池，而不是按工具名字一刀切。
     /// </summary>
-    public sealed class AgentToolDispatcher
+    public sealed class AgentToolDispatcher : IToolConcurrencyPolicy
     {
         private const int MaxArgumentsAuditLength = 400;
         private const int MaxTargetAuditLength = 300;
@@ -215,6 +217,51 @@ namespace MiaoWu.Infrastructure.Tools
                 }
 
                 RecordAudit(execution, context, preview);
+            }
+        }
+
+        /// <summary>
+        /// 运行时并发裁决：只有“这次调用会不会弹审批”决定独占。风险拦截、未知工具、
+        /// 参数 / 沙箱判定异常都按独占处理；自动放行（只读工具、沙箱内命令、
+        /// 完全权限档、never 策略）可以进并行池。裁决本身不产生副作用，也不预演 Describe。
+        /// </summary>
+        public ToolConcurrency Resolve(ToolCall call, ToolContext context)
+        {
+            if (call == null || string.IsNullOrWhiteSpace(call.Name) || context == null)
+            {
+                return ToolConcurrency.Exclusive;
+            }
+
+            IAgentTool tool;
+            if (!_registry.TryGet(call.Name, out tool) || tool == null)
+            {
+                return ToolConcurrency.Exclusive;
+            }
+
+            try
+            {
+                string reason;
+                ToolRisk risk = EvaluateRisk(tool, call, context, out reason);
+                if (risk == ToolRisk.Blocked)
+                {
+                    return ToolConcurrency.Exclusive;
+                }
+
+                PermissionAccess access = PermissionPolicy.Evaluate(
+                    ResolvePermissionMode(context),
+                    context.ApprovalPolicy,
+                    tool.RequiresApproval,
+                    risk,
+                    ResolveCommandConfinement(tool, call, context));
+
+                return access == PermissionAccess.Ask
+                    ? ToolConcurrency.Exclusive
+                    : ToolConcurrency.Parallel;
+            }
+            catch (Exception)
+            {
+                // 并行只是加速，不是正确性依赖：裁决失败按独占处理。
+                return ToolConcurrency.Exclusive;
             }
         }
 

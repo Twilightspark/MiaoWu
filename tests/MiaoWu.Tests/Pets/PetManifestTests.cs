@@ -139,6 +139,77 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Fact]
+        public void BodySizeUsesTheVisibleMaskInsteadOfTheCanvasTop()
+        {
+            PetManifest manifest = MaskedManifest();
+
+            double halfWidth;
+            double height;
+            PetGeometry.GetBodySize(manifest, 1.0, out halfWidth, out height);
+
+            // 占用格 5..12 列、4..12 行：头顶在 4 × (340/15) = 90.67，脚底锚点 291.31，
+            // 身高 200.6；画布上方还有 90.67 的透明留白，不能拿 AnchorY 当身高。
+            Assert.Equal(200.64, height, 1);
+            Assert.Equal(92.57, halfWidth, 1);
+            Assert.True(height < manifest.AnchorY);
+        }
+
+        [Fact]
+        public void BodySizeScalesWithThePetSize()
+        {
+            PetManifest manifest = MaskedManifest();
+
+            double halfWidth;
+            double height;
+            PetGeometry.GetBodySize(manifest, 1.5, out halfWidth, out height);
+
+            Assert.Equal(200.64 * 1.5, height, 1);
+            Assert.Equal(92.57 * 1.5, halfWidth, 1);
+        }
+
+        [Fact]
+        public void BodySizeFallsBackToTheCanvasWhenMasksAreMissing()
+        {
+            PetManifest manifest = SampleManifest();
+
+            double halfWidth;
+            double height;
+            PetGeometry.GetBodySize(manifest, 1.0, out halfWidth, out height);
+
+            Assert.Equal(232, height, 3);
+            Assert.Equal(78, halfWidth, 3);
+        }
+
+        [Fact]
+        public void FrameMaskReportsItsOccupiedBounds()
+        {
+            PetFrameMask mask = MaskedManifest().FindBySlot(PetSlots.Idle).MaskAt(0);
+
+            int left;
+            int top;
+            int right;
+            int bottom;
+            Assert.True(mask.TryGetBounds(out left, out top, out right, out bottom));
+
+            Assert.Equal(5, left);
+            Assert.Equal(4, top);
+            Assert.Equal(12, right);
+            Assert.Equal(12, bottom);
+        }
+
+        [Fact]
+        public void EmptyFrameMaskHasNoBounds()
+        {
+            var mask = new PetFrameMask(20, 15, new bool[300]);
+
+            int left;
+            int top;
+            int right;
+            int bottom;
+            Assert.False(mask.TryGetBounds(out left, out top, out right, out bottom));
+        }
+
+        [Fact]
         public void ClampToWorkAreaKeepsThePetReachable()
         {
             double left = 5000;
@@ -183,6 +254,45 @@ namespace MiaoWu.Tests.Pets
                 {
                     new PetClip { Id = "idle", Slot = PetSlots.Idle, Frames = 12 }
                 }
+            };
+        }
+
+        /// <summary>和随包素材同形的画布：440×340、脚底锚点 (202.57, 291.31)，猫只占中间一块。</summary>
+        private static PetManifest MaskedManifest()
+        {
+            const int columns = 20;
+            const int rows = 15;
+            var cells = new bool[columns * rows];
+            for (int row = 4; row <= 12; row++)
+            {
+                for (int column = 5; column <= 12; column++)
+                {
+                    cells[row * columns + column] = true;
+                }
+            }
+
+            var clip = new PetClip
+            {
+                Id = "idle",
+                Slot = PetSlots.Idle,
+                Frames = 1,
+                Width = 440,
+                Height = 340,
+                AnchorX = 202.57,
+                AnchorY = 291.31,
+                Masks = new List<PetFrameMask>
+                {
+                    new PetFrameMask(columns, rows, cells)
+                }
+            };
+
+            return new PetManifest
+            {
+                CanvasWidth = 440,
+                CanvasHeight = 340,
+                AnchorX = 202.57,
+                AnchorY = 291.31,
+                Clips = new List<PetClip> { clip }
             };
         }
     }

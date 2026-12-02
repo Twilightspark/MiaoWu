@@ -306,6 +306,46 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal(0, _approvals.GetPendingCount());
         }
 
+        [Fact]
+        public void ConcurrencyFollowsRuntimeApprovalNotTheToolName()
+        {
+            _registry.Register(new FakeTool("write", ToolRisk.High, true));
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+            ToolContext context = Context("s1");
+
+            // 默认权限下这次调用会弹审批：必须独占，否则两个审批卡会同时挂起。
+            Assert.Equal(ToolConcurrency.Exclusive, dispatcher.Resolve(Call("write", "{}"), context));
+
+            // 完全权限下不会弹审批：同一个工具进并行池。
+            context.PermissionMode = PermissionMode.FullAccess;
+            Assert.Equal(ToolConcurrency.Parallel, dispatcher.Resolve(Call("write", "{}"), context));
+        }
+
+        [Fact]
+        public void NeverPolicyMakesApprovalToolsParallel()
+        {
+            _registry.Register(new FakeTool("pwsh", ToolRisk.High, true));
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+            ToolContext context = Context("s1");
+            context.ApprovalPolicy = ToolApprovalPolicy.Never;
+
+            Assert.Equal(ToolConcurrency.Parallel, dispatcher.Resolve(Call("pwsh", "{}"), context));
+        }
+
+        [Fact]
+        public void BlockedRiskAndUnknownToolsAreNeverParallel()
+        {
+            _registry.Register(new BlockingTool("pwsh"));
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+            ToolContext context = Context("s1");
+            context.PermissionMode = PermissionMode.FullAccess;
+
+            Assert.Equal(
+                ToolConcurrency.Exclusive,
+                dispatcher.Resolve(Call("pwsh", "{\"command\":\"format C:\"}"), context));
+            Assert.Equal(ToolConcurrency.Exclusive, dispatcher.Resolve(Call("does_not_exist", "{}"), context));
+        }
+
         private AgentToolDispatcher CreateDispatcher()
         {
             return new AgentToolDispatcher(_registry, _approvals, _audit, _clock);

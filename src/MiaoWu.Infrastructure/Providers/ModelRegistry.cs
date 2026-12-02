@@ -191,6 +191,12 @@ namespace MiaoWu.Infrastructure.Providers
                         continue;
                     }
 
+                    // 窗口与输出预算都按策略补齐：输出预算不再回落到 2048，
+                    // 而是取“模型自报值，夹进窗口”的结果（见 ModelOutputBudget）。
+                    int contextWindow = model.ContextWindow <= 0
+                        ? ModelOutputBudget.DefaultContextWindow
+                        : model.ContextWindow;
+
                     models.Add(new ModelDescriptor
                     {
                         ProviderId = provider.Id,
@@ -198,8 +204,8 @@ namespace MiaoWu.Infrastructure.Providers
                         DisplayName = string.IsNullOrWhiteSpace(model.Name) ? model.Id : model.Name,
                         Api = string.IsNullOrWhiteSpace(provider.Api) ? "openai-completions" : provider.Api,
                         BaseUrl = provider.BaseUrl,
-                        ContextWindow = model.ContextWindow <= 0 ? 8192 : model.ContextWindow,
-                        MaxOutputTokens = model.MaxOutputTokens <= 0 ? 2048 : model.MaxOutputTokens,
+                        ContextWindow = contextWindow,
+                        MaxOutputTokens = ModelOutputBudget.Clamp(model.MaxOutputTokens, contextWindow),
                         SupportsImages = model.SupportsImages,
                         SupportsReasoning = model.SupportsReasoning,
                         Compat = provider.Compat == null ? new OpenAiCompat() : provider.Compat.Clone()

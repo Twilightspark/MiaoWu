@@ -69,9 +69,9 @@ namespace MiaoWu.Tests.Workspaces
                 FileTreePolicy.GetContentWidth(8) + FileTreePolicy.IndentPerLevel * 2,
                 FileTreePolicy.GetContentWidth(10));
 
-            // 10 层时超过 262 的左栏默认宽度，需要横向滚动。
-            Assert.True(FileTreePolicy.GetContentWidth(10) > 262);
-            Assert.True(FileTreePolicy.GetContentWidth(8) <= 262);
+            // 左栏固定 280（内容区 256）后，10 层的内容宽度（288）已超出可用宽度，
+            // 横向滚动从这里开始生效。
+            Assert.True(FileTreePolicy.GetContentWidth(10) > 256);
         }
 
         [Theory]

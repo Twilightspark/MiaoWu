@@ -266,6 +266,40 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
+        public async Task Compact_RecordsEpochReasonAndTokenAccounting()
+        {
+            IAgentSession session = await CreateSessionAsync("s1");
+            await SendAsync(session, "第一个问题", "第一个回答");
+            await SendAsync(session, "第二个问题", "第二个回答");
+
+            _api.EnqueueText(
+                "## 目标\n验证 v1 记账。\n## 硬约束\n- 不要改数据库。\n## 决策\n无。\n"
+                + "## 失败与坑\n无。\n## 产物\n无。\n## 未决问题\n无。\n## 下一步\n无。");
+            AgentCompactionResult result = await session.CompactAsync(CancellationToken.None);
+
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(1, result.Epoch);
+            Assert.Equal("manual", result.Reason);
+
+            AgentCompaction compaction = session.Snapshot().Compaction;
+            Assert.NotNull(compaction);
+            Assert.Equal(1, compaction.Epoch);
+            Assert.Equal("manual", compaction.Reason);
+            Assert.True(compaction.BeforeTokens > 0);
+            Assert.True(compaction.AfterTokens > 0);
+            Assert.Equal("- 不要改数据库。", SessionCompactor.ExtractSection(compaction.Summary, "硬约束"));
+
+            await _runtime.CloseAsync("s1", CancellationToken.None);
+            IAgentSession reloaded = await CreateSessionAsync("s1");
+            AgentCompaction persisted = reloaded.Snapshot().Compaction;
+            Assert.NotNull(persisted);
+            Assert.Equal(1, persisted.Epoch);
+            Assert.Equal("manual", persisted.Reason);
+            Assert.Equal(compaction.BeforeTokens, persisted.BeforeTokens);
+            Assert.Equal(compaction.AfterTokens, persisted.AfterTokens);
+        }
+
+        [Fact]
         public async Task Compact_WithoutMessagesReturnsReadableFailure()
         {
             IAgentSession session = await CreateSessionAsync("s-empty");

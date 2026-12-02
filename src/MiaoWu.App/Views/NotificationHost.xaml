@@ -14,13 +14,14 @@
         <conv:EmptyStringToVisibilityConverter x:Key="EmptyToVisibility" />
 
         <!-- 提问里的手动输入框。TextBox 会把控件 Padding 同步给 PART_ContentHost，
-             模板 Border 若再吃一次同样的内边距就是双份：30 高 + 4,4 只剩 12 的内容视口，
+             模板 Border 若再吃一次同样的内边距就是双份：34 高 + 4,4 只剩 16 的内容视口，
              打进去的正文被上下裁掉一截（占位提示是叠在框上的 TextBlock，不吃这个视口，
              所以空框看起来是正常的，只有在框里打字才露馅）。这里照引导页密码框的做法：
-             Border 不再吃 Padding，只由内容宿主留白 8,4 —— 30 高留出 20 的视口、
-             左内衬仍是 1+8=9（占位提示 11），聚焦时边框 1.5 也还有 19。 -->
+             Border 不再吃 Padding，只由内容宿主留白 8,4 —— 34 高留出 24 的视口、
+             左内衬仍是 1+8=9（占位提示 11），聚焦时边框 1.5 也还有 23。 -->
         <Style x:Key="PromptFreeText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-            <Setter Property="Height" Value="30" />
+            <!-- 与单个选项行同高：选项 = 上下边框 1+1 + 内衬 5+5 + 22 行盒 = 34。 -->
+            <Setter Property="Height" Value="34" />
             <Setter Property="Padding" Value="{StaticResource Pad.TextBox.Compact}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">
@@ -42,6 +43,49 @@
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                                 <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 提问选项：整行可点。单选点一下即回答；多选只切换选中，最后由「确认」提交。
+             行高 34 = 上下边框 1+1 + 内衬 5+5 + 22 行盒，与手动输入框同一把尺子。
+             多选时左侧给出 14 的勾选框，不需要用户猜“到底选上没有”。 -->
+        <Style x:Key="PromptOption" TargetType="Button">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="7,5" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{DynamicResource Brush.Transparent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Transparent}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource Radius.Button}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
@@ -76,7 +120,7 @@
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto"
                       Focusable="False">
-            <ItemsControl ItemsSource="{Binding Notifications}" Focusable="False">
+            <ItemsControl ItemsSource="{Binding VisibleNotifications}" Focusable="False">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Margin="0,9,0,0"
@@ -97,6 +141,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Path x:Name="NoticeIcon"
                                           Width="14"
@@ -107,10 +152,20 @@
                                           Data="{StaticResource Ico.Check}"
                                           Fill="{DynamicResource Brush.Success}" />
                                     <TextBlock Grid.Column="1"
-                                               Margin="8,0,0,0"
+                                               Margin="8,0,8,0"
                                                Text="{Binding Title}"
                                                Style="{StaticResource Text.H3}"
                                                TextWrapping="Wrap" />
+                                    <!-- 提问的跳过放在卡片右上角：它不是选项，也不该单独占一行。 -->
+                                    <Button Grid.Column="2"
+                                            Height="24"
+                                            Padding="6,0"
+                                            VerticalAlignment="Top"
+                                            Content="跳过"
+                                            Style="{StaticResource Button.Ghost}"
+                                            Command="{Binding SkipQuestionCommand}"
+                                            Visibility="{Binding ShowSkip, Converter={StaticResource BoolToVisibility}}"
+                                            AutomationProperties.Name="跳过这个问题" />
                                 </Grid>
 
                                 <TextBlock Grid.Row="1"
@@ -151,32 +206,66 @@
                                     <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Button Margin="0,2,0,0"
-                                                        Padding="4,6"
-                                                        HorizontalContentAlignment="Left"
-                                                        Style="{StaticResource Button.Ghost}"
+                                                <Button x:Name="OptionButton"
+                                                        Margin="0,2,0,0"
+                                                        Style="{StaticResource PromptOption}"
                                                         Command="{Binding ChooseCommand}"
                                                         AutomationProperties.Name="{Binding Label}">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding Label}"
-                                                                   Style="{StaticResource Text.Body}"
-                                                                   TextWrapping="Wrap" />
-                                                        <TextBlock Margin="0,2,0,0"
-                                                                   Text="{Binding Description}"
-                                                                   Style="{StaticResource Text.Meta}"
-                                                                   Foreground="{DynamicResource Brush.Text3}"
-                                                                   TextWrapping="Wrap"
-                                                                   Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
-                                                    </StackPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border x:Name="ChoiceBox"
+                                                                Width="14"
+                                                                Height="14"
+                                                                Margin="0,4,8,0"
+                                                                VerticalAlignment="Top"
+                                                                Background="Transparent"
+                                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="{StaticResource Radius.Check}"
+                                                                Visibility="{Binding DataContext.QuestionMultiSelect, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BoolToVisibility}}">
+                                                            <Path x:Name="ChoiceCheck"
+                                                                  Width="10"
+                                                                  Height="10"
+                                                                  Stretch="Uniform"
+                                                                  Data="{StaticResource Ico.Check}"
+                                                                  Fill="{DynamicResource Brush.OnAccent}"
+                                                                  Visibility="Collapsed" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock Text="{Binding Label}"
+                                                                       Style="{StaticResource Text.Body}"
+                                                                       TextWrapping="Wrap" />
+                                                            <TextBlock Margin="0,2,0,0"
+                                                                       Text="{Binding Description}"
+                                                                       Style="{StaticResource Text.Meta}"
+                                                                       Foreground="{DynamicResource Brush.Text3}"
+                                                                       TextWrapping="Wrap"
+                                                                       Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibility}}" />
+                                                        </StackPanel>
+                                                    </Grid>
                                                 </Button>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter TargetName="OptionButton" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                                                        <Setter TargetName="ChoiceBox" Property="Background" Value="{DynamicResource Brush.Accent}" />
+                                                        <Setter TargetName="ChoiceBox" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                                        <Setter TargetName="ChoiceCheck" Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
 
+                                    <!-- 手动输入与选项同一行高；多选时「确认」也放在这一行，
+                                         不另外占一行，避免卡片底部出现孤零零的按钮行。 -->
                                     <Grid Margin="0,8,0,0"
                                           Visibility="{Binding ShowsManualInput, Converter={StaticResource BoolToVisibility}}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Grid>
@@ -198,20 +287,17 @@
                                         <Button Grid.Column="1"
                                                 Margin="6,0,0,0"
                                                 Content="提交"
-                                                Style="{StaticResource Button.Primary}"
-                                                Command="{Binding SubmitFreeTextCommand}" />
-                                    </Grid>
-
-                                    <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                                        <Button Content="确认"
+                                                Style="{StaticResource Button.Ghost}"
+                                                Command="{Binding SubmitFreeTextCommand}"
+                                                AutomationProperties.Name="提交手动输入的回答" />
+                                        <Button Grid.Column="2"
+                                                Margin="6,0,0,0"
+                                                Content="确认"
                                                 Style="{StaticResource Button.Primary}"
                                                 Command="{Binding SubmitAnswerCommand}"
-                                                Visibility="{Binding QuestionMultiSelect, Converter={StaticResource BoolToVisibility}}" />
-                                        <Button Margin="6,0,0,0"
-                                                Content="跳过"
-                                                Style="{StaticResource Button.Ghost}"
-                                                Command="{Binding SkipQuestionCommand}" />
-                                    </StackPanel>
+                                                Visibility="{Binding QuestionMultiSelect, Converter={StaticResource BoolToVisibility}}"
+                                                AutomationProperties.Name="确认选中的选项" />
+                                    </Grid>
                                 </StackPanel>
 
                                 <!-- 改动预览留在弹窗里：审批不再进消息流，diff 只能在这里看。 -->

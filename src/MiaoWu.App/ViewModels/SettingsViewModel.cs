@@ -13,6 +13,7 @@ using MiaoWu.Core;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Models;
+using MiaoWu.Core.Pets;
 using MiaoWu.Core.Settings;
 using MiaoWu.Core.Updates;
 using MiaoWu.Infrastructure.Pets;
@@ -117,16 +118,16 @@ namespace MiaoWu.App.ViewModels
         public string Title { get; }
     }
 
-    /// <summary>桌宠大小：写进 ui.pet.scale。</summary>
-    public sealed class PetScaleChoice
+    /// <summary>桌宠抛掷重力：小 / 中 / 大三档，写进 ui.pet.gravity。</summary>
+    public sealed class PetGravityChoice
     {
-        public PetScaleChoice(double scale, string title)
+        public PetGravityChoice(PetGravity gravity, string title)
         {
-            Scale = scale;
+            Gravity = gravity;
             Title = title;
         }
 
-        public double Scale { get; }
+        public PetGravity Gravity { get; }
 
         public string Title { get; }
     }
@@ -246,8 +247,9 @@ namespace MiaoWu.App.ViewModels
         private bool _isTesting;
         private bool _isFetchingModels;
         private string _modelFetchStatus;
-        private bool _petPacksLoaded;
         private bool _isFetchingPetPacks;
+        private bool _isPetSizeEditing;
+        private string _petSizeEditText;
 
         public SettingsViewModel(
             AppServices app,
@@ -309,11 +311,11 @@ namespace MiaoWu.App.ViewModels
                 new PetToggleChoice(false, "关"),
                 new PetToggleChoice(true, "开")
             };
-            PetScaleOptions = new[]
+            PetGravityOptions = new[]
             {
-                new PetScaleChoice(0.75, "小"),
-                new PetScaleChoice(1.0, "中"),
-                new PetScaleChoice(1.25, "大")
+                new PetGravityChoice(PetGravity.Light, "小"),
+                new PetGravityChoice(PetGravity.Medium, "中"),
+                new PetGravityChoice(PetGravity.Heavy, "大")
             };
             PetSleepOptions = new[]
             {
@@ -347,6 +349,7 @@ namespace MiaoWu.App.ViewModels
             _selectedPage = Pages[0];
 
             SelectPageCommand = new RelayCommand(parameter => SelectPage(parameter as SettingsNavItem));
+            BeginPetSizeEditCommand = new RelayCommand(BeginPetSizeEdit);
             CloseCommand = new RelayCommand(() => IsOpen = false);
             AddProviderCommand = new RelayCommand(OpenNewProvider);
             EditProviderCommand = new RelayCommand(parameter => OpenProviderEditor(parameter as ProviderEditorViewModel));
@@ -383,7 +386,7 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<PetToggleChoice> PetToggleOptions { get; }
 
-        public IReadOnlyList<PetScaleChoice> PetScaleOptions { get; }
+        public IReadOnlyList<PetGravityChoice> PetGravityOptions { get; }
 
         public IReadOnlyList<PetSleepChoice> PetSleepOptions { get; }
 
@@ -408,6 +411,9 @@ namespace MiaoWu.App.ViewModels
         }
 
         public RelayCommand SelectPageCommand { get; }
+
+        /// <summary>宠物大小行：点只读数字后进入编辑。</summary>
+        public RelayCommand BeginPetSizeEditCommand { get; }
 
         public RelayCommand CloseCommand { get; }
 
@@ -440,16 +446,16 @@ namespace MiaoWu.App.ViewModels
                     ResetUpdateState();
                     // 托盘也能切桌宠，打开设置页时按 config.json 重新对齐四个下拉。
                     OnPropertyChanged(nameof(SelectedPet));
-                    OnPropertyChanged(nameof(SelectedPetScale));
+                    OnPropertyChanged(nameof(SelectedPetGravity));
                     OnPropertyChanged(nameof(SelectedPetSleep));
                     OnPropertyChanged(nameof(SelectedPetTopmost));
                     OnPropertyChanged(nameof(SelectedPetPacksEnabled));
-                    // 每次打开设置都重新拉一次动作包索引：页面里没有手动刷新入口，
-                    // 失败后重新打开就是重试。
-                    _petPacksLoaded = false;
+                    OnPropertyChanged(nameof(PetSizeDisplay));
+                    CancelPetSizeEdit();
+                    // 打开设置时如果正停在宠物页，也当作「打开宠物页」刷新一次扩展动作索引。
                     if (IsPetPage)
                     {
-                        EnsurePetPacksLoaded();
+                        RefreshPetPacks();
                     }
                 }
             }
@@ -465,8 +471,9 @@ namespace MiaoWu.App.ViewModels
                     RaisePageFlags();
                     if (value.Page == SettingsPage.Pet)
                     {
-                        // 只有真的翻到宠物页才去拉动作包索引，打开设置不等于要联网。
-                        EnsurePetPacksLoaded();
+                        // 每次翻到宠物页都拉一次动作包索引：扩展动作可能刚更新，
+                        // 页面里没有手动刷新入口，重新进入这一页就是重试。
+                        RefreshPetPacks();
                     }
                 }
             }
@@ -711,46 +718,160 @@ namespace MiaoWu.App.ViewModels
                 _app.Settings.Ui.Pet.Enabled = value.Enabled;
                 OnPropertyChanged();
                 ApplyPetSettings();
-
-                if (value.Enabled && IsPetPage)
-                {
-                    // 刚把宠物打开：顺手把扩展动作列表拉下来，省得用户再翻一次页。
-                    EnsurePetPacksLoaded();
-                }
             }
         }
 
-        /// <summary>桌宠大小：0.75 / 1.0 / 1.25 倍。</summary>
-        public PetScaleChoice SelectedPetScale
+        /// <summary>桌宠抛掷重力：小 / 中 / 大，默认中。</summary>
+        public PetGravityChoice SelectedPetGravity
         {
             get
             {
-                double current = _app.Settings.Ui.Pet.Scale;
-                PetScaleChoice closest = PetScaleOptions[1];
-                double best = double.MaxValue;
-                foreach (PetScaleChoice choice in PetScaleOptions)
+                PetGravity current = _app.Settings.Ui.Pet.Gravity;
+                foreach (PetGravityChoice choice in PetGravityOptions)
                 {
-                    double distance = Math.Abs(choice.Scale - current);
-                    if (distance < best)
+                    if (choice.Gravity == current)
                     {
-                        best = distance;
-                        closest = choice;
+                        return choice;
                     }
                 }
 
-                return closest;
+                return PetGravityOptions[1];
             }
             set
             {
-                if (value == null || Math.Abs(_app.Settings.Ui.Pet.Scale - value.Scale) < 0.001)
+                if (value == null || _app.Settings.Ui.Pet.Gravity == value.Gravity)
                 {
                     return;
                 }
 
-                _app.Settings.Ui.Pet.Scale = value.Scale;
+                _app.Settings.Ui.Pet.Gravity = value.Gravity;
                 OnPropertyChanged();
                 ApplyPetSettings();
             }
+        }
+
+        /// <summary>
+        /// 宠物大小：收起态显示「200 px」这类只读文字，点一下才变成输入框。
+        /// 文字与输入框都在同一行，与原来的行内下拉同高。
+        /// </summary>
+        public string PetSizeDisplay
+        {
+            get { return PetSettings.SizeFromScale(_app.Settings.Ui.Pet.Scale) + " px"; }
+        }
+
+        /// <summary>大小行是否处于输入态。</summary>
+        public bool IsPetSizeEditing
+        {
+            get { return _isPetSizeEditing; }
+            private set
+            {
+                if (SetProperty(ref _isPetSizeEditing, value))
+                {
+                    OnPropertyChanged(nameof(IsPetSizeReading));
+                }
+            }
+        }
+
+        /// <summary>给 XAML 的反向可见性用：收起态显示数字，输入态显示输入框。</summary>
+        public bool IsPetSizeReading
+        {
+            get { return !_isPetSizeEditing; }
+        }
+
+        /// <summary>输入框里的草稿（只有数字，不带 px）。</summary>
+        public string PetSizeEditText
+        {
+            get { return _petSizeEditText; }
+            set { SetProperty(ref _petSizeEditText, value); }
+        }
+
+        /// <summary>点数字进入编辑：把当前像素值填进输入框，由视图聚焦并全选。</summary>
+        public void BeginPetSizeEdit()
+        {
+            if (IsPetSizeEditing)
+            {
+                return;
+            }
+
+            PetSizeEditText = PetSettings.SizeFromScale(_app.Settings.Ui.Pet.Scale)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+            IsPetSizeEditing = true;
+        }
+
+        /// <summary>
+        /// 提交大小：接受「200」「200px」「200 px」这几种写法，夹到 120–320px；
+        /// 解析不出数字就保持原值并退出编辑。保存后立即通知宿主换尺寸。
+        /// </summary>
+        public void CommitPetSizeEdit()
+        {
+            if (!IsPetSizeEditing)
+            {
+                return;
+            }
+
+            double pixels;
+            bool parsed = TryParsePetSize(PetSizeEditText, out pixels);
+            IsPetSizeEditing = false;
+            PetSizeEditText = null;
+
+            if (!parsed)
+            {
+                OnPropertyChanged(nameof(PetSizeDisplay));
+                return;
+            }
+
+            double scale = PetSettings.ScaleFromSize(pixels);
+            if (Math.Abs(_app.Settings.Ui.Pet.Scale - scale) > 0.0005)
+            {
+                _app.Settings.Ui.Pet.Scale = scale;
+                ApplyPetSettings();
+            }
+
+            OnPropertyChanged(nameof(PetSizeDisplay));
+        }
+
+        /// <summary>放弃输入（Esc 或重新打开设置）：回到只读数字，不改设置。</summary>
+        public void CancelPetSizeEdit()
+        {
+            if (!IsPetSizeEditing && PetSizeEditText == null)
+            {
+                return;
+            }
+
+            IsPetSizeEditing = false;
+            PetSizeEditText = null;
+            OnPropertyChanged(nameof(PetSizeDisplay));
+        }
+
+        /// <summary>解析大小输入；尾部允许跟 px，前后空白忽略，非法输入返回 false。</summary>
+        private static bool TryParsePetSize(string text, out double pixels)
+        {
+            pixels = 0;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            string value = text.Trim();
+            if (value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+            {
+                value = value.Substring(0, value.Length - 2).Trim();
+            }
+
+            double parsed;
+            if (!double.TryParse(
+                value,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out parsed)
+                || double.IsNaN(parsed)
+                || double.IsInfinity(parsed))
+            {
+                return false;
+            }
+
+            pixels = parsed;
+            return true;
         }
 
         /// <summary>多久没有输入就去睡觉；「不睡」写 0。</summary>
@@ -846,16 +967,13 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>宠物页第一次打开时拉一次索引；失败不提示，重新打开设置会重试。</summary>
-        private void EnsurePetPacksLoaded()
+        /// <summary>
+        /// 每次打开宠物页都拉一次扩展动作索引（不受桌宠开关影响）。
+        /// 同一时刻只保留一个请求；失败不提示，下次进入这一页自然重试。
+        /// </summary>
+        private void RefreshPetPacks()
         {
-            if (_petPacksLoaded || _isFetchingPetPacks)
-            {
-                return;
-            }
-
-            // 桌宠没开就不去打扰 GitHub：扩展动作只对真的在显示的宠物有意义。
-            if (!_app.Settings.Ui.Pet.Enabled)
+            if (_isFetchingPetPacks)
             {
                 return;
             }
@@ -865,7 +983,7 @@ namespace MiaoWu.App.ViewModels
 
         private async Task LoadPetPacksAsync()
         {
-            if (_isFetchingPetPacks || _petPacksLoaded)
+            if (_isFetchingPetPacks)
             {
                 return;
             }
@@ -878,11 +996,10 @@ namespace MiaoWu.App.ViewModels
 
                 await RunOnUiAsync(() =>
                 {
-                    _petPacksLoaded = result.Succeeded;
                     if (!result.Succeeded)
                     {
                         // 索引读不到不在页面上报错：扩展动作只是可选素材，失败原因由
-                        // PetPackInstaller 写进日志；重新打开设置就是重试。
+                        // PetPackInstaller 写进日志；重新进入宠物页就是重试。
                         return;
                     }
 
@@ -2480,8 +2597,9 @@ namespace MiaoWu.App.ViewModels
             {
                 Id = string.Empty,
                 Name = string.Empty,
-                ContextWindow = 128000,
-                MaxOutputTokens = 8192
+                ContextWindow = ModelOutputBudget.DefaultContextWindow,
+                // 与目录合并同一套策略：默认按窗口推导，不再默认 8K。
+                MaxOutputTokens = ModelOutputBudget.ForContext(ModelOutputBudget.DefaultContextWindow)
             });
             Models.Add(model);
             SelectedModel = model;

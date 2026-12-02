@@ -44,7 +44,7 @@ namespace MiaoWu.Core.Settings
         {
             WindowWidth = 1440;
             WindowHeight = 900;
-            LeftPaneWidth = 262;
+            LeftPaneWidth = 280;
             RightPaneWidth = 580;
             Theme = "light";
             Language = "zh-CN";
@@ -103,6 +103,14 @@ namespace MiaoWu.Core.Settings
         public const double MinScale = 0.6;
         public const double MaxScale = 1.6;
 
+        /// <summary>1.0 倍率对应的宠物显示高度（DIP）。设置页把大小写成 200px，默认即这一档。</summary>
+        public const double ReferenceSizePixels = 200.0;
+
+        /// <summary>设置页能输入的最小 / 最大像素高度，与倍率上下限一致（120 / 320）。</summary>
+        public const double MinSizePixels = MinScale * ReferenceSizePixels;
+
+        public const double MaxSizePixels = MaxScale * ReferenceSizePixels;
+
         /// <summary>已启用的动作包上限：包再多也只会挑几个用，列表太长设置页也放不下。</summary>
         public const int MaxPacks = 24;
 
@@ -110,6 +118,7 @@ namespace MiaoWu.Core.Settings
         {
             Enabled = false;
             Scale = 1.0;
+            Gravity = PetGravity.Medium;
             SleepMinutes = 5;
             Topmost = true;
             PacksEnabled = true;
@@ -120,6 +129,9 @@ namespace MiaoWu.Core.Settings
 
         /// <summary>显示倍率：1.0 表示素材原始像素（站姿约 200px 高）。</summary>
         public double Scale { get; set; }
+
+        /// <summary>抛掷重力档位：小 / 中 / 大，默认中。</summary>
+        public PetGravity Gravity { get; set; }
 
         /// <summary>多少分钟没有输入就去睡觉；0 表示不睡。</summary>
         public int SleepMinutes { get; set; }
@@ -148,6 +160,7 @@ namespace MiaoWu.Core.Settings
             {
                 Enabled = Enabled,
                 Scale = Scale,
+                Gravity = Gravity,
                 SleepMinutes = SleepMinutes,
                 Topmost = Topmost,
                 HasPosition = HasPosition,
@@ -157,6 +170,50 @@ namespace MiaoWu.Core.Settings
                 Packs = Packs == null ? new List<string>() : new List<string>(Packs)
             };
         }
+
+        /// <summary>
+        /// 设置页里的像素高度 → 显示倍率。传入非法值回落到默认 200px；
+        /// 越界值夹到 <see cref="MinSizePixels"/> / <see cref="MaxSizePixels"/>。
+        /// </summary>
+        public static double ScaleFromSize(double pixels)
+        {
+            if (double.IsNaN(pixels) || double.IsInfinity(pixels))
+            {
+                return 1.0;
+            }
+
+            if (pixels < MinSizePixels)
+            {
+                return MinScale;
+            }
+
+            if (pixels > MaxSizePixels)
+            {
+                return MaxScale;
+            }
+
+            return pixels / ReferenceSizePixels;
+        }
+
+        /// <summary>显示倍率 → 设置页里的像素高度（四舍五入到整数，默认 200px）。</summary>
+        public static int SizeFromScale(double scale)
+        {
+            if (double.IsNaN(scale) || double.IsInfinity(scale))
+            {
+                scale = 1.0;
+            }
+
+            if (scale < MinScale)
+            {
+                scale = MinScale;
+            }
+            else if (scale > MaxScale)
+            {
+                scale = MaxScale;
+            }
+
+            return (int)Math.Round(scale * ReferenceSizePixels, MidpointRounding.AwayFromZero);
+        }
     }
 
     /// <summary>界面尺寸的合法范围。默认值与 Themes/Tokens.xaml 及 02 第 4 节一致。</summary>
@@ -164,12 +221,11 @@ namespace MiaoWu.Core.Settings
     {
         public UiLimits()
         {
-            MinWindowWidth = 1080;
+            MinWindowWidth = 1152;
             MinWindowHeight = 760;
             MaxWindowWidth = 3840;
             MaxWindowHeight = 2160;
-            LeftMin = 208;
-            LeftMax = 320;
+            LeftWidth = 280;
             RightMin = 384;
             RightMax = 640;
             MaxTabs = TabStripPolicy.MaxTabs;
@@ -183,9 +239,8 @@ namespace MiaoWu.Core.Settings
 
         public double MaxWindowHeight { get; set; }
 
-        public double LeftMin { get; set; }
-
-        public double LeftMax { get; set; }
+        /// <summary>左栏固定宽度，不再接受用户拖动；读到旧配置时统一归一到这个值。</summary>
+        public double LeftWidth { get; set; }
 
         public double RightMin { get; set; }
 
@@ -244,7 +299,7 @@ namespace MiaoWu.Core.Settings
 
             ui.WindowWidth = Clamp(ui.WindowWidth, effective.MinWindowWidth, maxWindowWidth, 1440);
             ui.WindowHeight = Clamp(ui.WindowHeight, effective.MinWindowHeight, maxWindowHeight, 900);
-            ui.LeftPaneWidth = Clamp(ui.LeftPaneWidth, effective.LeftMin, effective.LeftMax, 262);
+            ui.LeftPaneWidth = effective.LeftWidth;
             ui.RightPaneWidth = Clamp(ui.RightPaneWidth, effective.RightMin, effective.RightMax, 580);
             ui.DocumentScrollOffset = Clamp(ui.DocumentScrollOffset, 0, double.MaxValue, 0);
             ui.Theme = NormalizeChoice(ui.Theme, "light", "dark", "system");
@@ -308,13 +363,17 @@ namespace MiaoWu.Core.Settings
         }
 
         /// <summary>
-        /// 桌宠设置校验：倍率夹到 0.6~1.6，睡觉时间夹到 0~180 分钟，
+        /// 桌宠设置校验：倍率夹到 0.6~1.6，重力档位回落到中档，睡觉时间夹到 0~180 分钟，
         /// 位置在读不到时标成“没记过”，下次按工作区右下角摆放。
         /// </summary>
         public static PetSettings NormalizePet(PetSettings pet)
         {
             PetSettings value = pet ?? new PetSettings();
             value.Scale = Clamp(value.Scale, PetSettings.MinScale, PetSettings.MaxScale, 1.0);
+            if (!Enum.IsDefined(typeof(PetGravity), value.Gravity))
+            {
+                value.Gravity = PetGravity.Medium;
+            }
             if (value.SleepMinutes < 0)
             {
                 value.SleepMinutes = 0;

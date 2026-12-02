@@ -684,7 +684,7 @@
     <!-- 会话行：32 高、7px 胶囊、选中 600；分组标题行禁用并保持 25 + 上间距 10。 -->
     <Style x:Key="ListBoxItem.Session" TargetType="ListBoxItem">
         <Setter Property="Height" Value="{StaticResource Metric.Row.Session}" />
-        <Setter Property="Margin" Value="8,0" />
+        <Setter Property="Margin" Value="0" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -730,7 +730,7 @@
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsHeader}" Value="True">
                 <Setter Property="Height" Value="{StaticResource Metric.Row.Group}" />
-                <Setter Property="Margin" Value="8,10,8,0" />
+                <Setter Property="Margin" Value="0,10,0,0" />
                 <Setter Property="IsEnabled" Value="False" />
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="Opacity" Value="1" />

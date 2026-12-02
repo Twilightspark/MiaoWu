@@ -6,7 +6,7 @@
              xmlns:conv="clr-namespace:MiaoWu.App.Converters"
              xmlns:res="clr-namespace:MiaoWu.App.Resources"
              mc:Ignorable="d"
-             d:DesignWidth="262"
+             d:DesignWidth="280"
              d:DesignHeight="856"
              x:Name="LeftRoot"
              Focusable="False"
@@ -140,6 +140,37 @@
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSchedulesOpen}" Value="True">
                     <Setter Property="Stroke" Value="{DynamicResource Brush.Text2}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 会话行状态：运行中是转圈缺口圆环，其余状态是 6px 小点。
+             当前激活会话不显示（行数据里 VisibleActivity 已经返回 None）。 -->
+        <Style x:Key="SessionRunSpinner" TargetType="Ellipse">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}" />
+            <Setter Property="StrokeThickness" Value="1.4" />
+            <Setter Property="StrokeDashArray" Value="2.2 1.6" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ShowRunning}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="SessionRunSpin">
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                 From="0"
+                                                 To="360"
+                                                 Duration="0:0:0.9"
+                                                 RepeatBehavior="Forever" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <StopStoryboard BeginStoryboardName="SessionRunSpin" />
+                    </DataTrigger.ExitActions>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -385,7 +416,7 @@
                                         <!-- 会话视图顶部的新建入口：主题色实心按钮，图标 + 白字居中，取代工作区行悬停的 ＋ 图标 -->
                                         <Button x:Name="WorkspaceNewSessionButton"
                                                 Height="28"
-                                                Margin="8,0,8,4"
+                                                Margin="0,0,0,4"
                                                 Padding="9,0"
                                                 HorizontalAlignment="Stretch"
                                                 Style="{StaticResource Button.NavAccent}"
@@ -442,13 +473,43 @@
                                                               Margin="{StaticResource Pad.SessionRow}"
                                                               ContextMenu="{StaticResource SessionRowMenu}">
                                                             <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="14" />
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="*" />
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="44" />
                                                             </Grid.ColumnDefinitions>
 
-                                                            <Path Grid.Column="0"
+                                                            <!-- 会话行最前面的状态位：固定 14 宽，标题不会因为出现 /
+                                                                 消失的状态点左右跳动。 -->
+                                                            <Grid Grid.Column="0"
+                                                                  Width="14"
+                                                                  Height="14"
+                                                                  Margin="0,0,4,0"
+                                                                  VerticalAlignment="Center"
+                                                                  ToolTip="{Binding ActivityText}"
+                                                                  AutomationProperties.Name="{Binding ActivityText}"
+                                                                  Visibility="{Binding ShowActivity, Converter={StaticResource BoolToVisibility}}">
+                                                                <Ellipse Style="{StaticResource SessionRunSpinner}">
+                                                                    <Ellipse.RenderTransform>
+                                                                        <RotateTransform />
+                                                                    </Ellipse.RenderTransform>
+                                                                </Ellipse>
+                                                                <Ellipse Width="6"
+                                                                         Height="6"
+                                                                         Fill="{DynamicResource Brush.Warning}"
+                                                                         Visibility="{Binding ShowAttention, Converter={StaticResource BoolToVisibility}}" />
+                                                                <Ellipse Width="6"
+                                                                         Height="6"
+                                                                         Fill="{DynamicResource Brush.Danger}"
+                                                                         Visibility="{Binding ShowFailed, Converter={StaticResource BoolToVisibility}}" />
+                                                                <Ellipse Width="6"
+                                                                         Height="6"
+                                                                         Fill="{DynamicResource Brush.Success}"
+                                                                         Visibility="{Binding ShowCompleted, Converter={StaticResource BoolToVisibility}}" />
+                                                            </Grid>
+
+                                                            <Path Grid.Column="1"
                                                                   Width="14"
                                                                   Height="14"
                                                                   Margin="0,0,2,0"
@@ -458,7 +519,7 @@
                                                                   Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}" />
 
                                                             <TextBlock x:Name="SessionTitle"
-                                                                       Grid.Column="1"
+                                                                       Grid.Column="2"
                                                                        VerticalAlignment="Center"
                                                                        Text="{Binding Title}"
                                                                        ToolTip="{Binding ToolTip}"
@@ -468,7 +529,7 @@
                                                                        Visibility="{Binding IsRenaming, Converter={StaticResource InverseBoolToVisibility}}" />
 
                                                             <TextBox x:Name="SessionTitleBox"
-                                                                     Grid.Column="1"
+                                                                     Grid.Column="2"
                                                                      Height="24"
                                                                      Margin="0,0,6,0"
                                                                      Padding="{StaticResource Pad.Button.Toolbar}"
@@ -480,15 +541,9 @@
                                                                      LostFocus="OnInlineRenameLostFocus"
                                                                      AutomationProperties.Name="{x:Static res:Strings.RenameSessionTitle}" />
 
-                                                            <StackPanel Grid.Column="2"
+                                                            <StackPanel Grid.Column="3"
                                                                         Orientation="Horizontal"
                                                                         VerticalAlignment="Center">
-                                                                <Ellipse Width="6"
-                                                                         Height="6"
-                                                                         Margin="4,0,0,0"
-                                                                         Fill="{DynamicResource Brush.Warning}"
-                                                                         Visibility="{Binding HasPendingApproval, Converter={StaticResource BoolToVisibility}}"
-                                                                         ToolTip="{x:Static res:Strings.PendingApproval}" />
                                                                 <Ellipse Width="6"
                                                                          Height="6"
                                                                          Margin="4,0,0,0"
@@ -496,7 +551,7 @@
                                                                          Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}" />
                                                             </StackPanel>
 
-                                                            <Grid Grid.Column="3"
+                                                            <Grid Grid.Column="4"
                                                                   HorizontalAlignment="Right"
                                                                   VerticalAlignment="Center">
                                                                 <TextBlock x:Name="SessionTime"
@@ -559,7 +614,7 @@
                                         </Button>
 
                                         <Button Height="28"
-                                                Margin="8,0,8,4"
+                                                Margin="0,0,0,4"
                                                 Padding="9,0"
                                                 HorizontalAlignment="Left"
                                                 Style="{StaticResource Button.Ghost}"

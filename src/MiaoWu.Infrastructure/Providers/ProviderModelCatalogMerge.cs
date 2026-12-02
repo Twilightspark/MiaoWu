@@ -13,10 +13,17 @@ namespace MiaoWu.Infrastructure.Providers
     public static class ProviderModelCatalogMerge
     {
         /// <summary>接口不提供参数时，新模型使用的上下文窗口。</summary>
-        public const int DefaultContextWindow = 128000;
+        public const int DefaultContextWindow = ModelOutputBudget.DefaultContextWindow;
 
-        /// <summary>接口不提供参数时，新模型使用的最大输出。</summary>
-        public const int DefaultMaxOutputTokens = 8192;
+        /// <summary>
+        /// 接口不提供参数时，新模型使用的最大输出：按窗口推导（窗口的一半、最高 32K），
+        /// 不再写死 8K——现代模型单轮输出普遍超过 8K，写死会让推理模型的思考把这
+        /// 点预算吃光、正文一个字都出不来。
+        /// </summary>
+        public static int DefaultMaxOutputFor(int contextWindow)
+        {
+            return ModelOutputBudget.ForContext(contextWindow);
+        }
 
         /// <summary>按接口条目生成一张新的模型定义；ID 去空白，缺少展示名时回落到 ID。</summary>
         public static ModelDefinition CreateModel(ModelCatalogEntry entry)
@@ -37,7 +44,7 @@ namespace MiaoWu.Infrastructure.Providers
                 Id = id,
                 Name = string.IsNullOrWhiteSpace(entry.DisplayName) ? id : entry.DisplayName.Trim(),
                 ContextWindow = DefaultContextWindow,
-                MaxOutputTokens = DefaultMaxOutputTokens
+                MaxOutputTokens = DefaultMaxOutputFor(DefaultContextWindow)
             };
         }
 

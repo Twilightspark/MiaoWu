@@ -41,6 +41,16 @@ namespace MiaoWu.App.ViewModels
         private readonly Dictionary<string, bool> _runningSessions =
             new Dictionary<string, bool>(StringComparer.Ordinal);
 
+        /// <summary>
+        /// 会话行的状态提醒：运行中 / 已完成 / 已失败。审批与提问的优先级更高，
+        /// 每次取值时现问服务，不在这里缓存（挂起数量会随时变化）。
+        /// </summary>
+        private readonly Dictionary<string, SessionActivityKind> _sessionActivity =
+            new Dictionary<string, SessionActivityKind>(StringComparer.Ordinal);
+
+        /// <summary>当前这份“可见弹窗”对应的会话；切换会话时整份重建。</summary>
+        private string _visibleNotificationSessionId;
+
         /// <summary>上一次真正生效的会话选择；后台刷新重建行时 id 不变，不应当成用户切走。</summary>
         private string _lastSessionSelectionId;
 
@@ -149,7 +159,7 @@ namespace MiaoWu.App.ViewModels
 
             // 数值与 Themes/Tokens.xaml 中的 Metric.* 保持一致。
             _layoutPolicy = new PaneLayoutPolicy(new PaneMetrics());
-            _layoutPolicy.SetPreferred(_settings.Ui.LeftPaneWidth, _settings.Ui.RightPaneWidth);
+            _layoutPolicy.SetPreferred(_settings.Ui.RightPaneWidth);
 
             // 启动默认收起右栏（文件 / 预览），把中间问答放到最大；用户仍可用
             // Ctrl+J 或会话头按钮展开。这里不恢复上次的展开状态，避免冷启动又变成三栏挤在一起。
@@ -191,6 +201,10 @@ namespace MiaoWu.App.ViewModels
             Overlay = new OverlayViewModel();
             ClosePrompt = new ClosePromptViewModel();
             Notifications = new ObservableCollection<NotificationViewModel>();
+            VisibleNotifications = new ObservableCollection<NotificationViewModel>();
+
+            // 会话行状态提醒：行只读左栏，状态由主壳根据运行时事件与挂起请求汇总。
+            Left.SessionActivityProvider = GetSessionActivity;
 
             ToggleRightPaneCommand = new RelayCommand(ToggleRightPane);
             OpenSettingsCommand = new RelayCommand(ShowSettings);
@@ -285,6 +299,8 @@ namespace MiaoWu.App.ViewModels
                 services.Runtime.SessionChanged += OnRuntimeSessionChanged;
                 services.Approvals.Changed += OnApprovalChanged;
                 services.Questions.Changed += OnQuestionChanged;
+                // 旁路观察整轮开始 / 结束：左栏状态点靠它判定“已完成 / 出错或停止”。
+                services.Activities.Activity += OnAgentActivity;
 
                 _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
                 {
@@ -372,6 +388,12 @@ namespace MiaoWu.App.ViewModels
         }
 
         public ObservableCollection<NotificationViewModel> Notifications { get; }
+
+        /// <summary>
+        /// 只属于当前选中会话的弹窗。审批与提问仍然收在 <see cref="Notifications"/> 里等用户处理，
+        /// 但后台会话的即使挂起也不该盖在当前会话的输入卡上——由左栏状态点提示去处理。
+        /// </summary>
+        public ObservableCollection<NotificationViewModel> VisibleNotifications { get; }
 
         public RelayCommand ToggleRightPaneCommand { get; }
 
@@ -480,18 +502,10 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>左栏固定宽度，不提供拖动；中栏宽度由窗口宽度与右栏宽度的差额决定。</summary>
         public double LeftPaneWidth
         {
             get { return _layout.Left; }
-            set
-            {
-                if (Math.Abs(value - _layout.Left) < 0.1)
-                {
-                    return;
-                }
-
-                SetLeftPreferred(value);
-            }
         }
 
         public double MiddlePaneWidth
@@ -527,8 +541,6 @@ namespace MiaoWu.App.ViewModels
                 SetRightPreferred(value);
             }
         }
-
-        public double LeftPaneMax { get; private set; }
 
         public double RightPaneMax { get; private set; }
 
@@ -583,14 +595,12 @@ namespace MiaoWu.App.ViewModels
             PaneLayout actual = _layoutPolicy.Compute(contentWidth, _isRightPaneCollapsed);
             _layout = actual;
             _rightExpandedWidth = expanded.Right;
-            LeftPaneMax = _layoutPolicy.GetLeftMaximum(contentWidth, actual.Right);
-            RightPaneMax = _layoutPolicy.GetRightMaximum(contentWidth, actual.Left);
+            RightPaneMax = _layoutPolicy.GetRightMaximum(contentWidth);
 
             OnPropertyChanged(nameof(LeftPaneWidth));
             OnPropertyChanged(nameof(MiddlePaneWidth));
             OnPropertyChanged(nameof(RightPaneWidth));
             OnPropertyChanged(nameof(RightExpandedWidth));
-            OnPropertyChanged(nameof(LeftPaneMax));
             OnPropertyChanged(nameof(RightPaneMax));
         }
 
@@ -871,6 +881,7 @@ namespace MiaoWu.App.ViewModels
                 _services.Runtime.SessionChanged -= OnRuntimeSessionChanged;
                 _services.Approvals.Changed -= OnApprovalChanged;
                 _services.Questions.Changed -= OnQuestionChanged;
+                _services.Activities.Activity -= OnAgentActivity;
             }
 
             if (Schedules != null)
@@ -898,6 +909,7 @@ namespace MiaoWu.App.ViewModels
             }
 
             Notifications.Clear();
+            VisibleNotifications.Clear();
         }
 
         private void SaveStateCore()
@@ -1177,18 +1189,10 @@ namespace MiaoWu.App.ViewModels
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        private void SetLeftPreferred(double value)
-        {
-            double clamped = Math.Max(0, Math.Min(value, LeftPaneMax));
-            _layoutPolicy.SetPreferred(clamped, _layoutPolicy.RightPreferred);
-            ApplyLayout(_layoutWidth);
-            RaiseStateChanged();
-        }
-
         private void SetRightPreferred(double value)
         {
             double clamped = Math.Max(0, Math.Min(value, RightPaneMax));
-            _layoutPolicy.SetPreferred(_layoutPolicy.LeftPreferred, clamped);
+            _layoutPolicy.SetPreferred(clamped);
             ApplyLayout(_layoutWidth);
             RaiseStateChanged();
         }
@@ -1232,6 +1236,13 @@ namespace MiaoWu.App.ViewModels
             string workspaceId = model == null ? null : model.Id;
             bool workspaceChanged = !string.Equals(_lastWorkspaceId, workspaceId, StringComparison.Ordinal);
             _lastWorkspaceId = workspaceId;
+
+            // 切到哪个会话，就只显示那个会话的审批 / 提问；离开的会话保留状态点提醒。
+            AcknowledgeSessionOutcome(sessionId);
+            SyncVisibleNotifications();
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
+
             if (workspaceChanged && Canvas != null)
             {
                 Canvas.OnWorkspaceChanged();
@@ -1360,10 +1371,16 @@ namespace MiaoWu.App.ViewModels
             if (args.State == AgentSessionState.Running)
             {
                 _runningSessions[args.SessionId] = true;
+                SetSessionActivity(args.SessionId, SessionActivityKind.Running);
             }
             else
             {
                 _runningSessions[args.SessionId] = false;
+                if (GetStoredSessionActivity(args.SessionId) == SessionActivityKind.Running)
+                {
+                    _sessionActivity.Remove(args.SessionId);
+                    Left.RefreshSessionActivity();
+                }
             }
 
             if (wasRunning && args.State == AgentSessionState.Idle
@@ -1396,6 +1413,167 @@ namespace MiaoWu.App.ViewModels
             }
 
             Left.RefreshSessions();
+            Left.RefreshSessionActivity();
+        }
+
+        /// <summary>
+        /// 旁路观察整轮生命周期：运行中、正常完成、失败或停止。后台会话结束后在左栏留一个状态点，
+        /// 切回该会话即视为已读；正在看的会话不显示（没有要提醒的）。
+        /// </summary>
+        private void OnAgentActivity(AgentEvent evt)
+        {
+            if (evt == null || string.IsNullOrEmpty(evt.SessionId))
+            {
+                return;
+            }
+
+            // 旁路事件包含每个 token 的 MessageDelta：先筛类型再切 UI 线程，
+            // 否则每生成一个 delta 都会往 Dispatcher 排一次空操作。
+            if (!(evt is RunStartedEvent)
+                && !(evt is RunCompletedEvent)
+                && !(evt is RunFailedEvent)
+                && !(evt is RunCancelledEvent))
+            {
+                return;
+            }
+
+            if (!Application.Current.Dispatcher.CheckAccess())
+            {
+                Application.Current.Dispatcher.BeginInvoke(new Action(() => OnAgentActivity(evt)));
+                return;
+            }
+
+            if (evt is RunStartedEvent)
+            {
+                SetSessionActivity(evt.SessionId, SessionActivityKind.Running);
+                return;
+            }
+
+            if (evt is RunCompletedEvent)
+            {
+                SetSessionOutcome(evt.SessionId, SessionActivityKind.Completed);
+                return;
+            }
+
+            if (evt is RunFailedEvent || evt is RunCancelledEvent)
+            {
+                SetSessionOutcome(evt.SessionId, SessionActivityKind.Failed);
+            }
+        }
+
+        /// <summary>行绑定用：挂起中的审批 / 提问优先于运行与结局。</summary>
+        private SessionActivityKind GetSessionActivity(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return SessionActivityKind.None;
+            }
+
+            if (HasPendingPrompt(sessionId))
+            {
+                return SessionActivityKind.NeedsAttention;
+            }
+
+            return GetStoredSessionActivity(sessionId);
+        }
+
+        private SessionActivityKind GetStoredSessionActivity(string sessionId)
+        {
+            SessionActivityKind kind;
+            return sessionId != null && _sessionActivity.TryGetValue(sessionId, out kind)
+                ? kind
+                : SessionActivityKind.None;
+        }
+
+        private void SetSessionActivity(string sessionId, SessionActivityKind kind)
+        {
+            if (string.IsNullOrEmpty(sessionId) || kind == SessionActivityKind.None)
+            {
+                return;
+            }
+
+            _sessionActivity[sessionId] = kind;
+            Left.RefreshSessionActivity();
+        }
+
+        /// <summary>一轮结束的结局：当前会话不提醒，后台会话留状态点等切换过去时消掉。</summary>
+        private void SetSessionOutcome(string sessionId, SessionActivityKind kind)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return;
+            }
+
+            _runningSessions[sessionId] = false;
+            if (string.Equals(sessionId, Left.ActiveSessionId, StringComparison.Ordinal))
+            {
+                _sessionActivity.Remove(sessionId);
+            }
+            else
+            {
+                _sessionActivity[sessionId] = kind;
+            }
+
+            Left.RefreshSessionActivity();
+        }
+
+        /// <summary>激活会话即视为已读：清掉“已完成 / 已失败”，运行中与挂起状态保持。</summary>
+        private void AcknowledgeSessionOutcome(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return;
+            }
+
+            SessionActivityKind kind = GetStoredSessionActivity(sessionId);
+            if (kind == SessionActivityKind.Completed || kind == SessionActivityKind.Failed)
+            {
+                _sessionActivity.Remove(sessionId);
+            }
+        }
+
+        private bool HasPendingPrompt(string sessionId)
+        {
+            if (_services == null || string.IsNullOrEmpty(sessionId))
+            {
+                return false;
+            }
+
+            return _services.Approvals.GetPending(sessionId).Count > 0
+                || _services.Questions.GetPending(sessionId).Count > 0;
+        }
+
+        /// <summary>只把当前会话的弹窗放进可见集合；其他会话的留在总表里等切过去。</summary>
+        private void SyncVisibleNotifications()
+        {
+            string activeSessionId = Left.ActiveSessionId;
+            if (string.Equals(activeSessionId, _visibleNotificationSessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _visibleNotificationSessionId = activeSessionId;
+            VisibleNotifications.Clear();
+            foreach (NotificationViewModel notification in Notifications)
+            {
+                if (IsNotificationForSession(notification, activeSessionId))
+                {
+                    VisibleNotifications.Add(notification);
+                }
+            }
+        }
+
+        private static bool IsNotificationForSession(NotificationViewModel notification, string sessionId)
+        {
+            return notification != null
+                && !string.IsNullOrEmpty(sessionId)
+                && string.Equals(notification.SessionId, sessionId, StringComparison.Ordinal);
+        }
+
+        /// <summary>会话标题栏的提醒点：只反映当前会话还有没有待处理弹窗。</summary>
+        private void UpdatePendingPromptFlag()
+        {
+            HasPendingApproval = HasPendingPrompt(Left.ActiveSessionId);
         }
 
         private void OnApprovalChanged(object sender, ToolApprovalEventArgs args)
@@ -1412,7 +1590,7 @@ namespace MiaoWu.App.ViewModels
             }
 
             ToolApprovalRequest request = args.Ticket.Request;
-            HasPendingApproval = _services.Approvals.GetPendingCount() > 0;
+            UpdatePendingPromptFlag();
 
             if (args.Kind == ToolApprovalChangeKind.Requested)
             {
@@ -1439,7 +1617,8 @@ namespace MiaoWu.App.ViewModels
                 }
             }
 
-            HasPendingApproval = _services.Approvals.GetPendingCount() > 0;
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
         }
 
         /// <summary>
@@ -1468,6 +1647,7 @@ namespace MiaoWu.App.ViewModels
                     AnswerQuestion,
                     SkipQuestion,
                     AnswerQuestionText));
+                UpdatePendingPromptFlag();
                 return;
             }
 
@@ -1480,6 +1660,9 @@ namespace MiaoWu.App.ViewModels
                     RemoveNotification(notification);
                 }
             }
+
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
         }
 
         private void AnswerQuestion(string requestId, IReadOnlyList<string> optionIds)
@@ -1533,6 +1716,13 @@ namespace MiaoWu.App.ViewModels
 
             // 审批与提问都必须显式处理，不能因为栈满被挤掉；多了就整栈滚动。
             Notifications.Add(notification);
+            if (IsNotificationForSession(notification, Left.ActiveSessionId))
+            {
+                VisibleNotifications.Add(notification);
+            }
+
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
         }
 
         private void RemoveNotification(NotificationViewModel notification)
@@ -1544,6 +1734,9 @@ namespace MiaoWu.App.ViewModels
 
             notification.MarkResolved();
             Notifications.Remove(notification);
+            VisibleNotifications.Remove(notification);
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
         }
 
         private void ResolveApproval(string requestId, ToolApprovalOutcome outcome)
@@ -1557,7 +1750,8 @@ namespace MiaoWu.App.ViewModels
                 requestId,
                 outcome,
                 outcome == ToolApprovalOutcome.Deny ? "用户拒绝。" : null);
-            HasPendingApproval = _services.Approvals.GetPendingCount() > 0;
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
         }
 
         private void ConversationCommand(string command)

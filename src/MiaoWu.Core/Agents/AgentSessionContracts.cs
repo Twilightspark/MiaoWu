@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
+using MiaoWu.Core.Settings;
 
 namespace MiaoWu.Core.Agents
 {
@@ -93,7 +94,23 @@ namespace MiaoWu.Core.Agents
 
         public int HistoryLimit { get; set; }
 
-        public int MaxTurnsPerRun { get; set; }
+        /// <summary>
+        /// 上下文管理配置（time-context / 40% 提醒 / 55% 自动压缩 / 最近内容预算）。
+        /// 为 <c>null</c> 时不启用尾部注入与自动压缩，请求仍按条数窗口裁剪（兼容旧宿主与测试）。
+        /// </summary>
+        public ContextSettings Context { get; set; }
+
+        /// <summary>
+        /// 每次装配请求时读取的上下文配置（优先于 <see cref="Context"/>）：
+        /// 宿主用它让设置页改完立刻作用于下一次请求，而不必等会话重建。
+        /// </summary>
+        public Func<ContextSettings> ContextProvider { get; set; }
+
+        /// <summary>
+        /// 可用技能目录（一行一个“名称：一句话”）。为空表示前方不放技能目录，
+        /// 技能正文仍走 <c>skill</c> 工具按需加载。
+        /// </summary>
+        public Func<IReadOnlyList<string>> SkillCatalogProvider { get; set; }
 
         public int MaxToolCallsPerTurn { get; set; }
 
@@ -303,6 +320,12 @@ namespace MiaoWu.Core.Agents
         /// 暂停的会话在下一次发送新消息时自动恢复。
         /// </summary>
         Task PauseAsync(bool clearPending, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 暂停会话并指定原因。<c>user</c> 是用户主动暂停，<c>interrupted</c> 是中断兜底，
+        /// <c>shutdown</c> 是退出应用时的收尾；只有自动原因会在尾轮已完成时被打开流程清掉。
+        /// </summary>
+        Task PauseAsync(bool clearPending, string reason, CancellationToken cancellationToken);
 
         /// <summary>恢复暂停的会话（不发送消息）；下一次发送同样会自动恢复。</summary>
         Task ResumeAsync(CancellationToken cancellationToken);

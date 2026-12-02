@@ -8,31 +8,6 @@ using System.Windows.Media;
 
 namespace MiaoWu.App.Converters
 {
-    /// <summary>把 DIP 宽度转换为 GridLength，用于列宽绑定。</summary>
-    public sealed class DoubleToGridLengthConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            double width = value is double ? (double)value : 0;
-            if (double.IsNaN(width) || double.IsInfinity(width) || width < 0)
-            {
-                width = 0;
-            }
-
-            return new GridLength(width);
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            if (value is GridLength)
-            {
-                return ((GridLength)value).Value;
-            }
-
-            return 0d;
-        }
-    }
-
     /// <summary>
     /// 0–100 的百分比 → 14×14 盒内的圆环弧线（从 12 点开始顺时针）。
     /// 只用来画上下文占用环，0 返回空几何，100 返回整圆。

@@ -75,7 +75,7 @@ namespace MiaoWu.Tests.Tools
                 names.Add(tools[i].Name);
             }
 
-            Assert.Equal(19, names.Count);
+            Assert.Equal(20, names.Count);
             Assert.Contains(ToolNames.Read, names);
             Assert.Contains(ToolNames.Write, names);
             Assert.Contains(ToolNames.Edit, names);
@@ -95,6 +95,39 @@ namespace MiaoWu.Tests.Tools
             Assert.Contains(ToolNames.GetGoal, names);
             Assert.Contains(ToolNames.UpdateGoal, names);
             Assert.Contains(ToolNames.AskUserQuestion, names);
+            Assert.Contains(ToolNames.RequestCompaction, names);
+        }
+
+        [Fact]
+        public void ApprovalToolsDeclareAutoSoAutoApprovedCallsCanRunTogether()
+        {
+            var provider = new BuiltInToolDefinitionProvider(_registry);
+            IReadOnlyList<ToolDefinition> definitions = provider.GetDefinitions();
+            var byName = new Dictionary<string, ToolDefinition>(StringComparer.Ordinal);
+            for (int i = 0; i < definitions.Count; i++)
+            {
+                byName[definitions[i].Name] = definitions[i];
+            }
+
+            // 需要审批的工具按运行时裁决（Auto），不再因为工具名字被钉成串行。
+            Assert.Equal(ToolExecutionMode.Auto, byName[ToolNames.Pwsh].ExecutionMode);
+            Assert.Equal(ToolExecutionMode.Auto, byName[ToolNames.Write].ExecutionMode);
+            Assert.Equal(ToolExecutionMode.Auto, byName[ToolNames.Edit].ExecutionMode);
+            Assert.Equal(ToolExecutionMode.Parallel, byName[ToolNames.Read].ExecutionMode);
+            // 压缩上下文会改会话状态，无论审批结果都独占。
+            Assert.Equal(ToolExecutionMode.Sequential, byName[ToolNames.RequestCompaction].ExecutionMode);
+
+            var call = new ToolCall
+            {
+                Id = "call-1",
+                Name = ToolNames.Pwsh,
+                ArgumentsJson = "{\"command\":\"Get-Date\"}"
+            };
+
+            // 默认权限：命令要审批 → 独占。完全权限：不弹审批 → 并行。
+            Assert.Equal(ToolConcurrency.Exclusive, _dispatcher.Resolve(call, _context));
+            _context.PermissionMode = PermissionMode.FullAccess;
+            Assert.Equal(ToolConcurrency.Parallel, _dispatcher.Resolve(call, _context));
         }
 
         [Fact]
@@ -123,7 +156,7 @@ namespace MiaoWu.Tests.Tools
             var provider = new BuiltInToolDefinitionProvider(_registry);
             IReadOnlyList<ToolDefinition> definitions = provider.GetDefinitions();
 
-            Assert.Equal(19, definitions.Count);
+            Assert.Equal(20, definitions.Count);
             for (int i = 0; i < definitions.Count; i++)
             {
                 ToolDefinition definition = definitions[i];
@@ -136,6 +169,7 @@ namespace MiaoWu.Tests.Tools
                     && definition.Name != ToolNames.GetGoal
                     && definition.Name != ToolNames.UpdateGoal
                     && definition.Name != ToolNames.AskUserQuestion
+                    && definition.Name != ToolNames.RequestCompaction
                     && !definition.Name.StartsWith("job_", StringComparison.Ordinal))
                 {
                     Assert.DoesNotContain("_", definition.Name);

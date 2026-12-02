@@ -23,7 +23,8 @@ namespace MiaoWu.App.Pet
     /// <item><c>WM_MOUSEACTIVATE</c> 回 <c>MA_NOACTIVATE</c>：按下鼠标也不激活。</item>
     /// </list>
     /// 右键菜单挂在窗口上（WPF <see cref="ContextMenu"/>，独立 Popup），按鼠标点的位置弹出，
-    /// 菜单项只有「打开窗口」与「隐藏 / 显示桌宠」两项。
+    /// 菜单项只有「打开窗口」与「关闭桌宠」两项；关闭会真正关掉 <c>ui.pet.enabled</c>，
+    /// 之后要到托盘或设置 → 宠物里重新打开。
     /// </summary>
     public partial class PetWindow : Window
     {
@@ -43,7 +44,7 @@ namespace MiaoWu.App.Pet
 
         private HwndSource _source;
         private ContextMenu _menu;
-        private MenuItem _hideItem;
+        private MenuItem _closeItem;
         private bool _pressed;
         private bool _dragging;
         private int _pressCursorX;
@@ -61,9 +62,6 @@ namespace MiaoWu.App.Pet
 
         /// <summary>点在这里算不算点到猫（参数是 0..1 的归一化坐标）。</summary>
         public Func<double, double, bool> HitTest { get; set; }
-
-        /// <summary>桌宠当前是否露在桌面上；宿主收起 / 显示后同步过来，右键菜单据此换文案。</summary>
-        public bool PetShown { get; set; } = true;
 
         /// <summary>右键菜单（离屏验收直接读它检查条目与文案）。</summary>
         public ContextMenu Menu
@@ -83,8 +81,8 @@ namespace MiaoWu.App.Pet
         /// <summary>右键菜单「打开窗口」。</summary>
         public event EventHandler OpenWindowRequested;
 
-        /// <summary>右键菜单「隐藏桌宠 / 显示桌宠」。</summary>
-        public event EventHandler HideToggleRequested;
+        /// <summary>右键菜单「关闭桌宠」：宿主把它落成 <c>ui.pet.enabled=false</c>。</summary>
+        public event EventHandler CloseRequested;
 
         /// <summary>
         /// 用窗口里的两层画刷建一个播放器。宿主与离屏验收走同一条构造路径，
@@ -132,54 +130,53 @@ namespace MiaoWu.App.Pet
         }
 
         /// <summary>
-        /// 撞击压扁：以脚底为原点把身体压短、横向撑开一点再弹回。
-        /// 强度按撞击速度归一（1200 DIP/s 以上就到最大），撞得越重压得越扁；
-        /// <paramref name="sideways"/> 为真时压横轴（撞左右边缘），否则压纵轴（落地 / 撞天花板）。
-        /// 只动画面，不动窗口位置——窗口位置由物理负责。
+        /// 撞击的果冻效果：以脚底为原点先压扁、再向反方向回弹，之后振幅逐次衰减到 1。
+        /// 撞击越重压得越扁、抖得越久；<paramref name="sideways"/> 为真时压横轴（撞左右边缘），
+        /// 否则压纵轴（落地 / 撞天花板）。只动画面，不动窗口位置——窗口位置由物理负责。
         /// </summary>
         public void PlaySquash(double impactSpeed, bool sideways = false)
         {
             double speed = double.IsNaN(impactSpeed) || impactSpeed <= 0 ? 480.0 : impactSpeed;
             double strength = Math.Min(1.0, Math.Max(0.25, speed / 1200.0));
-            double pinch = 0.18 * strength;
-            double stretch = 0.10 * strength;
+            double pinch = 0.24 * strength;
+            double stretch = pinch * 0.55;
 
-            double scaleX = sideways ? 1.0 - pinch : 1.0 + stretch;
-            double scaleY = sideways ? 1.0 + stretch : 1.0 - pinch;
+            // 形变序列：压扁 → 反向弹起 → 小回弹 → 归位；两条轴的形变方向相反，看起来像果冻。
+            double[] squash = { pinch, -stretch, pinch * 0.42, -stretch * 0.22, 0.0 };
+            double[] stretchSequence = { -stretch, pinch, -stretch * 0.42, pinch * 0.22, 0.0 };
+            double[] times = { 60, 140, 230, 320, 470 };
 
-            Squash.BeginAnimation(ScaleTransform.ScaleYProperty, SquashAnimation(scaleY, strength));
-            Squash.BeginAnimation(ScaleTransform.ScaleXProperty, SquashAnimation(scaleX, strength));
+            Squash.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                JellyAnimation(sideways ? stretchSequence : squash, times));
+            Squash.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                JellyAnimation(sideways ? squash : stretchSequence, times));
         }
 
-        /// <summary>压到目标值再弹回 1；强度小时回弹幅度也小，不至于看着像弹簧。</summary>
-        private static DoubleAnimationUsingKeyFrames SquashAnimation(double target, double strength)
+        /// <summary>
+        /// 把「相对 1 的形变量」序列摊成关键帧动画；形变量为正表示压扁、为负表示回弹拉伸。
+        /// 每段用 SineEase 收尾，避免关键帧之间出现折线感。
+        /// </summary>
+        private static DoubleAnimationUsingKeyFrames JellyAnimation(double[] offsets, double[] times)
         {
             var animation = new DoubleAnimationUsingKeyFrames();
-            animation.KeyFrames.Add(new EasingDoubleKeyFrame(
+            animation.KeyFrames.Add(new LinearDoubleKeyFrame(
                 1.0,
                 KeyTime.FromTimeSpan(TimeSpan.Zero)));
-            animation.KeyFrames.Add(new EasingDoubleKeyFrame(
-                target,
-                KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(70)),
-                new QuadraticEase { EasingMode = EasingMode.EaseOut }));
-            animation.KeyFrames.Add(new EasingDoubleKeyFrame(
-                1.0,
-                KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(360)),
-                new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.2 + 0.2 * strength }));
+
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame(
+                    1.0 - offsets[i],
+                    KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(times[i])),
+                    new SineEase { EasingMode = EasingMode.EaseOut }));
+            }
 
             return animation;
         }
 
-        /// <summary>按当前可见性刷新菜单文案；宿主隐藏 / 显示之后调用。</summary>
-        public void RefreshMenu()
-        {
-            if (_hideItem != null)
-            {
-                _hideItem.Header = PetShown ? "隐藏桌宠" : "显示桌宠";
-            }
-        }
-
-        /// <summary>收起已经打开的右键菜单（宿主隐藏窗口前先关，避免 Popup 留在桌面上）。</summary>
+        /// <summary>收起已经打开的右键菜单（宿主关闭窗口前先关，避免 Popup 留在桌面上）。</summary>
         public void CloseMenu()
         {
             if (_menu != null)
@@ -211,19 +208,19 @@ namespace MiaoWu.App.Pet
             openItem.Icon = CreateMenuIcon("Ico.WindowRestore");
             openItem.Click += OnOpenWindowClick;
 
-            _hideItem = new MenuItem();
+            _closeItem = new MenuItem();
             if (itemStyle != null)
             {
-                _hideItem.Style = itemStyle;
+                _closeItem.Style = itemStyle;
             }
 
-            _hideItem.Icon = CreateMenuIcon("Ico.WindowMinimize");
-            _hideItem.Click += OnHideToggleClick;
+            _closeItem.Header = "关闭桌宠";
+            _closeItem.Icon = CreateMenuIcon("Ico.WindowClose");
+            _closeItem.Click += OnCloseClick;
 
             menu.Items.Add(openItem);
-            menu.Items.Add(_hideItem);
+            menu.Items.Add(_closeItem);
             _menu = menu;
-            RefreshMenu();
         }
 
         /// <summary>菜单图标：沿用 <c>Icon.Menu</c> 的 14×14 与 <c>Brush.Text3</c>，找不到资源就留白。</summary>
@@ -255,10 +252,10 @@ namespace MiaoWu.App.Pet
             }
         }
 
-        private void OnHideToggleClick(object sender, RoutedEventArgs e)
+        private void OnCloseClick(object sender, RoutedEventArgs e)
         {
             CloseMenu();
-            EventHandler handler = HideToggleRequested;
+            EventHandler handler = CloseRequested;
             if (handler != null)
             {
                 handler(this, EventArgs.Empty);
@@ -272,7 +269,6 @@ namespace MiaoWu.App.Pet
                 return;
             }
 
-            RefreshMenu();
             _menu.PlacementTarget = this;
             _menu.Placement = PlacementMode.MousePoint;
             _menu.IsOpen = true;

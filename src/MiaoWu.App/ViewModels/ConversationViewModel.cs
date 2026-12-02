@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -3037,19 +3038,49 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            var llmRetry = evt as LlmRetryEvent;
+            if (llmRetry != null)
+            {
+                // 一次网络抖动不等于整轮结束：标题行写清“正在重试第几次”。
+                StatusText = "连接中断，重试 " + llmRetry.Attempt.ToString(CultureInfo.InvariantCulture)
+                    + "/" + llmRetry.MaxAttempts.ToString(CultureInfo.InvariantCulture);
+                return;
+            }
+
             var runCompleted = evt as RunCompletedEvent;
             if (runCompleted != null)
             {
-                IsRunning = false;
-                CompleteTurn(new DateTimeOffset(_clock()));
+                IsRunning = false;                CompleteTurn(new DateTimeOffset(_clock()));
                 CloseProcessGroup(true, new DateTimeOffset(_clock()));
-                StatusText = runCompleted.StopReason == StopReason.Length
+                StatusText = runCompleted.HitOutputLimit
                     ? "已达到输出上限"
                     : null;
 
                 if (runCompleted.StopReason == StopReason.ToolUse)
                 {
                     AddNotice("工具未执行", "当前会话没有可用的工具执行器。", false);
+                }
+
+                // 推理把 max_tokens 用完、正文一个字都没有：看起来像“什么都没做就结束了”，
+                // 这里把原因和下一步写清楚（可以继续，也可以在设置 → 模型里调大最大输出）。
+                if (runCompleted.OutputLimitWithoutText)
+                {
+                    int outputTokens = runCompleted.Usage == null ? 0 : runCompleted.Usage.Output;
+                    AddNotice(
+                        "输出被截断",
+                        "这一步的 " + outputTokens.ToString(CultureInfo.InvariantCulture)
+                            + " token 输出全部用在了思考上，没有产出正文。发送「继续」让模型接着写，"
+                            + "或在设置 → 模型里提高该模型的最大输出。",
+                        false);
+                }
+                else if (runCompleted.HitOutputLimit)
+                {
+                    // 对齐 DSH 的 turn-max-tokens 提示：说明已截断、已有内容保留、可发「继续」。
+                    AddNotice(
+                        "已达到输出 token 上限",
+                        "回答被截断，已有输出保留在对话中。发送「继续」可让模型接着输出；"
+                            + "想一次写更长的回答，可在设置 → 模型里提高该模型的最大输出。",
+                        false);
                 }
 
                 RaiseHasRetry();

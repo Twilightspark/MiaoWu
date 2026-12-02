@@ -110,6 +110,14 @@
             <Setter Property="Padding" Value="{StaticResource Pad.Field}" />
         </Style>
 
+        <!-- 行内数值编辑（宠物大小）：与行内下拉同高（24），不把整行撑高。
+             垂直内衬为 0，避免 TextBox 模板的双重 Padding 把 18px 行高压掉。 -->
+        <Style x:Key="SettingsInlineNumber" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="3,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
         <!-- API Key 用密码框；模板与 TextBox 保持一致，焦点环也用 Thickness.Focus。 -->
         <Style x:Key="SettingsPasswordField" TargetType="PasswordBox">
             <Setter Property="Height" Value="{StaticResource Metric.Field.Height}" />
@@ -576,6 +584,41 @@
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 行内只读数值（宠物大小）：静止态是一段右对齐的数字，悬停 / 聚焦只给一层浅底，
+             点一下切到同位置的输入框。高度与行内下拉一致，不额外撑高整行。 -->
+        <Style x:Key="SettingsInlineValue" TargetType="Button">
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="FontFamily" Value="{StaticResource Font.Family}" />
+            <Setter Property="FontSize" Value="{StaticResource Font.Body.Size}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource Radius.Button}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Right"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1123,13 +1166,34 @@
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="宠物大小" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding PetScaleOptions}"
-                                                          SelectedItem="{Binding SelectedPetScale, Mode=TwoWay}"
-                                                          AutomationProperties.Name="宠物大小" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <!-- 收起态：只读数字，点一下进入编辑（整行仍是 24 高的行盒）。 -->
+                                                    <Button x:Name="PetSizeValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding PetSizeDisplay}"
+                                                            Command="{Binding BeginPetSizeEditCommand}"
+                                                            Visibility="{Binding IsPetSizeReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="宠物大小" />
+                                                    <!-- 输入态：数字 + px 后缀；Enter 保存、Esc 取消、失焦保存。 -->
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding IsPetSizeEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="PetSizeBox"
+                                                                 Width="52"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Text="{Binding PetSizeEditText, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnPetSizeKeyDown"
+                                                                 LostKeyboardFocus="OnPetSizeLostFocus"
+                                                                 IsVisibleChanged="OnPetSizeBoxVisibleChanged"
+                                                                 AutomationProperties.Name="宠物大小（像素）" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Text="px"
+                                                                   Style="{StaticResource Text.Meta}"
+                                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
                                         </Border>
 
@@ -1158,6 +1222,25 @@
                                         Background="{DynamicResource Brush.Sel}"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="抛掷重力" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding PetGravityOptions}"
+                                                          SelectedItem="{Binding SelectedPetGravity, Mode=TwoWay}"
+                                                          AutomationProperties.Name="抛掷重力" />
+                                            </Grid>
+                                        </Border>
+
                                         <Border Padding="0,9">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>

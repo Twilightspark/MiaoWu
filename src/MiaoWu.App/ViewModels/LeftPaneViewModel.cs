@@ -152,6 +152,27 @@ namespace MiaoWu.App.ViewModels
 
         public DateTime Now { get; }
 
+        /// <summary>
+        /// 会话行的活动状态（运行 / 待处理 / 失败 / 完成）。主壳持有运行时事件与挂起请求，
+        /// 左栏只按 id 取值；为 null 时一律当 None（设计器与测试里没有服务）。
+        /// </summary>
+        public Func<string, SessionActivityKind> SessionActivityProvider { get; set; }
+
+        public SessionActivityKind GetSessionActivity(string sessionId)
+        {
+            Func<string, SessionActivityKind> provider = SessionActivityProvider;
+            return provider == null ? SessionActivityKind.None : provider(sessionId);
+        }
+
+        /// <summary>状态点变化时刷新所有已建会话行，不重新读会话索引。</summary>
+        public void RefreshSessionActivity()
+        {
+            foreach (WorkspaceItemViewModel item in _workspaces)
+            {
+                item.RefreshSessionActivity();
+            }
+        }
+
         public ObservableCollection<WorkspaceItemViewModel> Workspaces
         {
             get { return _workspaces; }

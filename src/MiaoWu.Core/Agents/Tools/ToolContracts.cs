@@ -52,6 +52,7 @@ namespace MiaoWu.Core.Agents.Tools
         public const string ScheduleEdit = "schedule_edit";
         public const string ScheduleList = "schedule_list";
         public const string ScheduleView = "schedule_view";
+        public const string RequestCompaction = "request_compaction";
     }
 
     /// <summary>
@@ -65,6 +66,43 @@ namespace MiaoWu.Core.Agents.Tools
 
         /// <summary>切换工作目录；路径越界或不存在时返回 false。</summary>
         bool TrySet(string absolutePath);
+    }
+
+    /// <summary>
+    /// 会话级压缩申请。模型调用 <c>request_compaction</c> 时不会立刻压缩，
+    /// 只在当前工具批次结束、下一个 LLM 请求之前由会话执行；宿主保留否决权。
+    /// </summary>
+    public interface ISessionCompaction
+    {
+        /// <summary>
+        /// 申请压缩。返回是否受理；不受理时 <see cref="CompactionRequestResult.Reason"/> 说明原因。
+        /// </summary>
+        CompactionRequestResult RequestCompaction(
+            string reason,
+            int? keepRecentTokens,
+            IReadOnlyList<string> mustKeep);
+    }
+
+    /// <summary>一次压缩申请的受理结果。</summary>
+    public sealed class CompactionRequestResult
+    {
+        public bool Accepted { get; set; }
+
+        /// <summary>受理时的 Epoch；未受理为 0。</summary>
+        public int Epoch { get; set; }
+
+        /// <summary>拒绝原因：<c>remaining work too small</c> / <c>not at step boundary</c> / <c>already compacting</c>。</summary>
+        public string Reason { get; set; }
+
+        public static CompactionRequestResult Accept(int epoch)
+        {
+            return new CompactionRequestResult { Accepted = true, Epoch = epoch };
+        }
+
+        public static CompactionRequestResult Reject(string reason)
+        {
+            return new CompactionRequestResult { Accepted = false, Reason = reason };
+        }
     }
 
     /// <summary>
@@ -275,6 +313,9 @@ namespace MiaoWu.Core.Agents.Tools
         /// <summary>会话级计划模式；为空时 `exit_plan_mode` 返回不可用。</summary>
         public ISessionPlanMode Plan { get; set; }
 
+        /// <summary>会话级压缩申请通道；为空时 `request_compaction` 返回不可用。</summary>
+        public ISessionCompaction Compaction { get; set; }
+
         /// <summary>本次工具调用的 ID，与 <see cref="ToolCall.Id"/> 相同。</summary>
         public string CallId { get; set; }
 
@@ -475,14 +516,49 @@ namespace MiaoWu.Core.Agents.Tools
         }
     }
 
+    /// <summary>
+    /// 一步内多个工具调用之间的调度方式。
+    /// 静态声明只表达“工具本身天然要不要独占”，真正要不要审批要到运行时才成立：
+    /// 沙箱自动放行、完全权限或 never 策略下，写文件与命令也可以并行；
+    /// 需要审批的调用必须独占（同一时刻只弹一张审批卡）。所以
+    /// <see cref="Auto"/> 交给 <see cref="IToolConcurrencyPolicy"/> 按运行时裁决，
+    /// 只有工具自己声明“永远不能并发”（例如压缩上下文）才用 <see cref="Sequential"/>。
+    /// </summary>
     public enum ToolExecutionMode
     {
-        /// <summary>按注解推导：只读可并行，写/命令串行。</summary>
+        /// <summary>按运行时审批结果推导：自动放行可并行，需要审批则独占。</summary>
         Auto = 0,
 
+        /// <summary>只读工具：同一批内始终可以并行。</summary>
         Parallel = 1,
 
+        /// <summary>无论审批结果如何都独占（形成屏障）。</summary>
         Sequential = 2
+    }
+
+    /// <summary>调度器对一次调用的并发裁决。</summary>
+    public enum ToolConcurrency
+    {
+        /// <summary>可以与其他并行安全的调用同时执行。</summary>
+        Parallel = 0,
+
+        /// <summary>必须独占执行，前后形成屏障。</summary>
+        Exclusive = 1
+    }
+
+    /// <summary>
+    /// 运行期并发裁决：会话循环在执行一步内的多个工具之前逐个询问，
+    /// 回答“这次调用能不能和相邻调用一起跑”。实现放在 Infrastructure
+    /// （<c>AgentToolDispatcher</c>），Core 的会话循环只依赖这个接口；
+    /// 宿主没有接入实现时，声明为 <see cref="ToolExecutionMode.Auto"/> 的调用按独占处理。
+    /// </summary>
+    public interface IToolConcurrencyPolicy
+    {
+        /// <summary>
+        /// 裁决一次调用：返回 <see cref="ToolConcurrency.Parallel"/> 表示它可以进并行池，
+        /// <see cref="ToolConcurrency.Exclusive"/> 表示要单独执行。实现不得抛异常改变调度安全性。
+        /// </summary>
+        ToolConcurrency Resolve(ToolCall call, ToolContext context);
     }
 
     /// <summary>MCP 语义的提示，供审批与 UI 参考；不参与执行。</summary>

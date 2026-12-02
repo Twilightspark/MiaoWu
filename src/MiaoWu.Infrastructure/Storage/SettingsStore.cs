@@ -4,6 +4,7 @@ using System.IO;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Documents;
+using MiaoWu.Core.Pets;
 using MiaoWu.Core.Settings;
 using MiaoWu.Infrastructure.Json;
 
@@ -141,11 +142,28 @@ namespace MiaoWu.Infrastructure.Storage
 
             value.Enabled = GetBool(node, "enabled", value.Enabled);
             value.Scale = GetDouble(node, "scale", value.Scale);
+            value.Gravity = PetGravityLevels.Parse(GetString(node, "gravity"));
             value.SleepMinutes = GetInt(node, "sleepMinutes", value.SleepMinutes);
             value.Topmost = GetBool(node, "topmost", value.Topmost);
             value.HasPosition = GetBool(node, "hasPosition", false);
             value.Left = GetDouble(node, "left", 0);
             value.Top = GetDouble(node, "top", 0);
+            value.PacksEnabled = GetBool(node, "packsEnabled", value.PacksEnabled);
+
+            JsonValue packs = node.Get("packs");
+            if (packs != null && packs.Kind == JsonKind.Array)
+            {
+                value.Packs.Clear();
+                foreach (JsonValue item in packs.Items)
+                {
+                    if (item != null && item.Kind == JsonKind.String
+                        && !string.IsNullOrWhiteSpace(item.AsString()))
+                    {
+                        value.Packs.Add(item.AsString());
+                    }
+                }
+            }
+
             return UiSettingsPolicy.NormalizePet(value);
         }
 
@@ -169,9 +187,12 @@ namespace MiaoWu.Infrastructure.Storage
             value.RequestTimeoutSeconds = GetInt(node, "requestTimeoutSeconds", value.RequestTimeoutSeconds);
             value.IdleTimeoutSeconds = GetInt(node, "idleTimeoutSeconds", value.IdleTimeoutSeconds);
             value.ToolsEnabled = GetBool(node, "toolsEnabled", value.ToolsEnabled);
-            value.MaxTurnsPerRun = GetInt(node, "maxTurnsPerRun", value.MaxTurnsPerRun);
             value.MaxToolCallsPerTurn = GetInt(node, "maxToolCallsPerTurn", value.MaxToolCallsPerTurn);
-            value.MaxParallelReadTools = GetInt(node, "maxParallelReadTools", value.MaxParallelReadTools);
+            // 旧配置键 maxParallelReadTools 只在没有新键时兜底：并行池现在也覆盖写文件与命令。
+            value.MaxParallelTools = GetInt(
+                node,
+                "maxParallelTools",
+                GetInt(node, "maxParallelReadTools", value.MaxParallelTools));
             value.ApprovalPolicy = ReadApprovalPolicy(node);
             value.SkillsEnabled = GetBool(node, "skillsEnabled", value.SkillsEnabled);
             value.ContextFilesEnabled = GetBool(node, "contextFilesEnabled", value.ContextFilesEnabled);
@@ -244,6 +265,43 @@ namespace MiaoWu.Infrastructure.Storage
                         }
                     }
                 }
+            }
+
+            JsonValue context = node.Get("context");
+            if (context != null && context.Kind == JsonKind.Object)
+            {
+                value.Context.TimeContextEnabled = GetBool(
+                    context,
+                    "timeContextEnabled",
+                    value.Context.TimeContextEnabled);
+                value.Context.TimeContextIntervalMinutes = GetInt(
+                    context,
+                    "timeContextIntervalMinutes",
+                    value.Context.TimeContextIntervalMinutes);
+                value.Context.ReminderEnabled = GetBool(
+                    context,
+                    "reminderEnabled",
+                    value.Context.ReminderEnabled);
+                value.Context.ReminderPercent = GetInt(
+                    context,
+                    "reminderPercent",
+                    value.Context.ReminderPercent);
+                value.Context.AutoCompactEnabled = GetBool(
+                    context,
+                    "autoCompactEnabled",
+                    value.Context.AutoCompactEnabled);
+                value.Context.AutoCompactPercent = GetInt(
+                    context,
+                    "autoCompactPercent",
+                    value.Context.AutoCompactPercent);
+                value.Context.RecentBudgetTokens = GetInt(
+                    context,
+                    "recentBudgetTokens",
+                    value.Context.RecentBudgetTokens);
+                value.Context.SummaryTokenLimit = GetInt(
+                    context,
+                    "summaryTokenLimit",
+                    value.Context.SummaryTokenLimit);
             }
 
             JsonValue skillPaths = node.Get("skillPaths");
@@ -361,11 +419,23 @@ namespace MiaoWu.Infrastructure.Storage
             var petNode = JsonValue.NewObject();
             petNode["enabled"] = JsonValue.From(pet.Enabled);
             petNode["scale"] = JsonValue.From(pet.Scale);
+            petNode["gravity"] = JsonValue.From(PetGravityLevels.ToJson(pet.Gravity));
             petNode["sleepMinutes"] = JsonValue.From(pet.SleepMinutes);
             petNode["topmost"] = JsonValue.From(pet.Topmost);
             petNode["hasPosition"] = JsonValue.From(pet.HasPosition);
             petNode["left"] = JsonValue.From(pet.Left);
             petNode["top"] = JsonValue.From(pet.Top);
+            petNode["packsEnabled"] = JsonValue.From(pet.PacksEnabled);
+            var petPacks = JsonValue.NewArray();
+            if (pet.Packs != null)
+            {
+                foreach (string id in pet.Packs)
+                {
+                    petPacks.Add(JsonValue.From(id));
+                }
+            }
+
+            petNode["packs"] = petPacks;
             ui["pet"] = petNode;
 
             JsonValue agent = root.Get("agent");
@@ -391,9 +461,8 @@ namespace MiaoWu.Infrastructure.Storage
             agent["requestTimeoutSeconds"] = JsonValue.From(agentValue.RequestTimeoutSeconds);
             agent["idleTimeoutSeconds"] = JsonValue.From(agentValue.IdleTimeoutSeconds);
             agent["toolsEnabled"] = JsonValue.From(agentValue.ToolsEnabled);
-            agent["maxTurnsPerRun"] = JsonValue.From(agentValue.MaxTurnsPerRun);
             agent["maxToolCallsPerTurn"] = JsonValue.From(agentValue.MaxToolCallsPerTurn);
-            agent["maxParallelReadTools"] = JsonValue.From(agentValue.MaxParallelReadTools);
+            agent["maxParallelTools"] = JsonValue.From(agentValue.MaxParallelTools);
             agent["approvalPolicy"] = JsonValue.From(
                 agentValue.ApprovalPolicy == ToolApprovalPolicy.Never ? "never" : "ask");
             agent["skillsEnabled"] = JsonValue.From(agentValue.SkillsEnabled);
@@ -436,6 +505,18 @@ namespace MiaoWu.Infrastructure.Storage
 
             versions["excludes"] = excludes;
             agent["versions"] = versions;
+
+            ContextSettings contextValue = ContextSettings.Normalize(agentValue.Context);
+            JsonValue context = JsonValue.NewObject();
+            context["timeContextEnabled"] = JsonValue.From(contextValue.TimeContextEnabled);
+            context["timeContextIntervalMinutes"] = JsonValue.From(contextValue.TimeContextIntervalMinutes);
+            context["reminderEnabled"] = JsonValue.From(contextValue.ReminderEnabled);
+            context["reminderPercent"] = JsonValue.From(contextValue.ReminderPercent);
+            context["autoCompactEnabled"] = JsonValue.From(contextValue.AutoCompactEnabled);
+            context["autoCompactPercent"] = JsonValue.From(contextValue.AutoCompactPercent);
+            context["recentBudgetTokens"] = JsonValue.From(contextValue.RecentBudgetTokens);
+            context["summaryTokenLimit"] = JsonValue.From(contextValue.SummaryTokenLimit);
+            agent["context"] = context;
 
             var skillPaths = JsonValue.NewArray();
             if (agentValue.SkillPaths != null)

@@ -260,6 +260,19 @@ namespace MiaoWu.Infrastructure.Tools
                             "ask_user_question：选项是快捷项，不是唯一答案——用户始终可以自己写一句，不要因为凑不出选项就不问。"
                         });
 
+                case ToolNames.RequestCompaction:
+                    return Build(
+                        tool,
+                        "申请压缩上下文",
+                        "{\"type\":\"object\",\"properties\":{\"reason\":{\"type\":\"string\",\"enum\":[\"phase_done\",\"too_long\",\"task_switch\",\"quality\"],\"description\":\"申请原因，默认 phase_done\"},\"keep_recent_tokens\":{\"type\":\"integer\",\"minimum\":1000,\"maximum\":200000,\"description\":\"希望保留的最近内容 token，默认 20000\"},\"must_keep\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":20,\"description\":\"必须保留的约束 / 路径 / 结论\"}},\"required\":[]}",
+                        "申请把较早的对话压缩成摘要；受理后在本步结束后执行，不会切断工具调用与结果。",
+                        new[]
+                        {
+                            "request_compaction：阶段完成、任务切换或上下文过长时用一次；没被受理就继续，55% 会在步骤边界自动压缩。",
+                            "request_compaction：must_keep 只放真正不能丢的约束、路径或结论，不要塞整段历史。"
+                        },
+                        sequential: true);
+
                 default:
                     return Build(
                         tool,
@@ -275,7 +288,8 @@ namespace MiaoWu.Infrastructure.Tools
             string snippet,
             string parametersJson,
             string description,
-            IReadOnlyList<string> guidelines)
+            IReadOnlyList<string> guidelines,
+            bool sequential = false)
         {
             return new ToolDefinition
             {
@@ -285,7 +299,12 @@ namespace MiaoWu.Infrastructure.Tools
                 PromptSnippet = snippet,
                 PromptGuidelines = guidelines,
                 Risk = tool.Risk,
-                ExecutionMode = tool.RequiresApproval ? ToolExecutionMode.Sequential : ToolExecutionMode.Parallel,
+                // 需要审批的工具不再一律独占：Auto 表示交给调度器按运行时审批结果裁定
+                // （沙箱自动放行 / 完全权限 / never 时与只读工具一起并行，真弹审批时才独占）。
+                // 只有工具自己声明永远不能并发（request_compaction）才固定 Sequential。
+                ExecutionMode = sequential
+                    ? ToolExecutionMode.Sequential
+                    : (tool.RequiresApproval ? ToolExecutionMode.Auto : ToolExecutionMode.Parallel),
                 TimeoutMs = DefaultTimeoutFor(tool.Name),
                 Annotations = new ToolAnnotations
                 {

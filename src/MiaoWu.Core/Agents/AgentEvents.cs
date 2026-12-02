@@ -16,6 +16,26 @@ namespace MiaoWu.Core.Agents
         public DateTimeOffset Timestamp { get; set; }
     }
 
+    /// <summary>
+    /// 模型请求在首 token 之前失败、马上要自动重试。界面据此在标题行写「连接中断，重试 2/5」，
+    /// 不让一次网络抖动看起来像整轮结束。
+    /// </summary>
+    public sealed class LlmRetryEvent : AgentEvent
+    {
+        public string RunId { get; set; }
+
+        public string MessageId { get; set; }
+
+        /// <summary>即将开始的第几次尝试（从 2 起）。</summary>
+        public int Attempt { get; set; }
+
+        public int MaxAttempts { get; set; }
+
+        public int DelayMilliseconds { get; set; }
+
+        public AgentError Error { get; set; }
+    }
+
     public sealed class StateChangedEvent : AgentEvent
     {
         public AgentSessionState State { get; set; }
@@ -75,6 +95,21 @@ namespace MiaoWu.Core.Agents
         public StopReason StopReason { get; set; }
 
         public TokenUsage Usage { get; set; }
+
+        /// <summary>本轮已经开始的步骤数。</summary>
+        public int StepCount { get; set; }
+
+        /// <summary>
+        /// 本轮有步骤停在输出上限（<c>max_tokens</c>）。与 DSH 一致：这是轮次级事实且粘性，
+        /// 后面的步骤正常收尾也不会清掉，界面据此提示“已有输出被截断，可继续”。
+        /// </summary>
+        public bool HitOutputLimit { get; set; }
+
+        /// <summary>
+        /// 本轮停在输出上限，而且最后一步只有思考没有正文（推理把 max_tokens 用完了）。
+        /// 界面对这种“看起来什么都没发生就结束”的情况要给出可继续的说明。
+        /// </summary>
+        public bool OutputLimitWithoutText { get; set; }
     }
 
     public sealed class RunCancelledEvent : AgentEvent
@@ -137,6 +172,16 @@ namespace MiaoWu.Core.Agents
         public string Summary { get; set; }
 
         public int CoveredMessages { get; set; }
+
+        /// <summary>压缩后的 Epoch（两次压缩之间为一个 Epoch）。</summary>
+        public int Epoch { get; set; }
+
+        /// <summary>触发原因：<c>manual</c> / <c>requested</c> / <c>auto</c>。</summary>
+        public string Reason { get; set; }
+
+        public int BeforeTokens { get; set; }
+
+        public int AfterTokens { get; set; }
     }
 
     /// <summary>

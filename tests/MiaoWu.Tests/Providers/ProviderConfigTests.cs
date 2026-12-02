@@ -117,6 +117,42 @@ namespace MiaoWu.Tests.Providers
         }
 
         [Fact]
+        public void LoadMigratesLegacyEightKOutputCapToTheWindowDerivedDefault()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "miaowu-providers-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                File.WriteAllText(
+                    path,
+                    "{\"schemaVersion\":1,\"providers\":[{\"id\":\"p\",\"models\":["
+                        + "{\"id\":\"big\",\"contextWindow\":128000,\"maxOutputTokens\":8192},"
+                        + "{\"id\":\"small\",\"contextWindow\":16000,\"maxOutputTokens\":8192},"
+                        + "{\"id\":\"custom\",\"contextWindow\":128000,\"maxOutputTokens\":2048}]}]}",
+                    System.Text.Encoding.UTF8);
+
+                ProviderCatalog catalog = new ProviderConfigStore(path).Load();
+
+                Assert.Equal(ProviderCatalog.CurrentSchemaVersion, catalog.SchemaVersion);
+                // 旧默认值 + 大窗口：换成按窗口推导的值。
+                Assert.Equal(32768, catalog.Providers[0].Models[0].MaxOutputTokens);
+                // 小窗口：8K 输出本来就是上限，不动。
+                Assert.Equal(8192, catalog.Providers[0].Models[1].MaxOutputTokens);
+                // 用户自己填过的值：不动。
+                Assert.Equal(2048, catalog.Providers[0].Models[2].MaxOutputTokens);
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        [Fact]
         public void ResolvesEnvFallbackAndDefaultModel()
         {
             string catalogPath = Path.Combine(Path.GetTempPath(), "miaowu-providers-" + Guid.NewGuid().ToString("N") + ".json");

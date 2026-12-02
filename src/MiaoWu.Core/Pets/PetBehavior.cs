@@ -21,7 +21,13 @@ namespace MiaoWu.Core.Pets
         Finished = 7,
 
         /// <summary>这一轮失败，正在播一次性出错片段。</summary>
-        Failed = 8
+        Failed = 8,
+
+        /// <summary>
+        /// 被甩出去、正在空中飞。飞行期间播待机（初始状态）而不是拖拽片段，
+        /// 落地（<see cref="EndThrow"/>）后再回到工作档或空闲。
+        /// </summary>
+        Thrown = 9
     }
 
     /// <summary>
@@ -147,13 +153,14 @@ namespace MiaoWu.Core.Pets
             ApplyWork();
         }
 
-        /// <summary>在播的是「盖住工作态」的临时状态（醒 / 反应 / 拖拽 / 睡觉）。</summary>
+        /// <summary>在播的是「盖住工作态」的临时状态（醒 / 反应 / 拖拽 / 飞行 / 睡觉）。</summary>
         private bool IsTransient()
         {
             return _state == PetState.Sleeping
                 || _state == PetState.Waking
                 || _state == PetState.Reacting
-                || _state == PetState.Dragging;
+                || _state == PetState.Dragging
+                || _state == PetState.Thrown;
         }
 
         /// <summary>
@@ -276,6 +283,33 @@ namespace MiaoWu.Core.Pets
                 return;
             }
 
+            ApplyWork();
+        }
+
+        /// <summary>
+        /// 松手后按速度判定为「抛出」：从拖拽态切到飞行态，飞行期间只播待机片段，
+        /// 不再保持抓取姿势。着陆后由 <see cref="EndThrow"/> 回到工作档或空闲。
+        /// </summary>
+        public void BeginThrow(DateTime nowUtc)
+        {
+            _lastActivityUtc = nowUtc;
+            if (_state != PetState.Dragging)
+            {
+                return;
+            }
+
+            SetState(PetState.Thrown);
+        }
+
+        /// <summary>抛掷停稳（或飞行被抓住 / 点一下 / 隐藏打断）：退出飞行态，恢复工作档。</summary>
+        public void EndThrow(DateTime nowUtc)
+        {
+            if (_state != PetState.Thrown)
+            {
+                return;
+            }
+
+            _lastActivityUtc = nowUtc;
             ApplyWork();
         }
 

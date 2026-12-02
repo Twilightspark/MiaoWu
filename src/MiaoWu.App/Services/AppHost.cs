@@ -128,6 +128,7 @@ namespace MiaoWu.App.Services
                     ? MainViewModel.Conversation.SessionId
                     : null);
             _pet.OpenRequested += OnPetOpenRequested;
+            _pet.CloseRequested += OnPetCloseRequested;
             if (MainViewModel.Conversation != null)
             {
                 MainViewModel.Conversation.PropertyChanged += OnPetSessionChanged;
@@ -327,7 +328,9 @@ namespace MiaoWu.App.Services
                         continue;
                     }
 
-                    session.PauseAsync(true, System.Threading.CancellationToken.None)
+                    // 退出收尾不是用户主动暂停：reason 记成 shutdown，尾轮其实已完成时
+                    // 下次打开会自动清掉，不会留下“回答结束了还显示暂停”。
+                    session.PauseAsync(true, "shutdown", System.Threading.CancellationToken.None)
                         .GetAwaiter()
                         .GetResult();
                 }
@@ -458,11 +461,31 @@ namespace MiaoWu.App.Services
             ShowMainWindow();
         }
 
+        /// <summary>桌宠右键菜单「关闭桌宠」：写回 <c>ui.pet.enabled=false</c> 并立刻收起。</summary>
+        private void OnPetCloseRequested(object sender, EventArgs e)
+        {
+            SetPetEnabled(false);
+        }
+
         /// <summary>托盘切桌宠开/关：写回 config.json 后立即生效，不需要打开设置页。</summary>
         private void OnPetToggleRequested(object sender, EventArgs e)
         {
+            SetPetEnabled(!_services.Settings.Ui.Pet.Enabled);
+        }
+
+        /// <summary>
+        /// 托盘勾选、设置页开关与右键菜单「关闭桌宠」共用的一条落盘路径：
+        /// 写 <c>ui.pet.enabled</c>、同步托盘勾选、通知 <see cref="Pet.PetHost"/> 应用。
+        /// </summary>
+        private void SetPetEnabled(bool enabled)
+        {
             Core.Settings.PetSettings pet = _services.Settings.Ui.Pet;
-            pet.Enabled = !pet.Enabled;
+            if (pet.Enabled == enabled)
+            {
+                return;
+            }
+
+            pet.Enabled = enabled;
             try
             {
                 _services.SaveSettings();
@@ -474,14 +497,14 @@ namespace MiaoWu.App.Services
 
             if (_tray != null)
             {
-                _tray.UpdatePetChecked(pet.Enabled);
+                _tray.UpdatePetChecked(enabled);
             }
 
             _services.NotifyPetSettingsChanged();
-            _services.Logger.Info("pet.toggle", pet.Enabled ? "桌宠已开启。" : "桌宠已关闭。");
+            _services.Logger.Info("pet.toggle", enabled ? "桌宠已开启。" : "桌宠已关闭。");
 
             // 素材缺失时开关会「打开但不出现」，这里补一次说明，避免以为功能坏了。
-            if (pet.Enabled && _pet != null && !_pet.HasAssets && _tray != null)
+            if (enabled && _pet != null && !_pet.HasAssets && _tray != null)
             {
                 _tray.ShowBalloon(
                     "桌宠没有素材",

@@ -7,10 +7,12 @@ using System.Threading.Tasks;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents.Goals;
 using MiaoWu.Core.Agents.Tools;
+using MiaoWu.Core.Context;
 using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Prompt;
+using MiaoWu.Core.Settings;
 using MiaoWu.Core.Text;
 
 namespace MiaoWu.Core.Agents
@@ -22,6 +24,15 @@ namespace MiaoWu.Core.Agents
     public sealed class AgentSession : IAgentSession, IDisposable
     {
         private const int MaxPendingInputs = 4;
+
+        /// <summary>
+        /// 一次模型请求最多尝试几次（含首次）。首 token 之前的断流、超时、429 与 5xx 都会重试；
+        /// 对齐 DSH 的五次重连，避免一次网络抖动直接把整轮判死。
+        /// </summary>
+        private const int MaxModelAttempts = 5;
+
+        /// <summary>重试等待上限；<c>Retry-After</c> 更短时以它为准。</summary>
+        private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
 
         private readonly object _gate = new object();
         private readonly object _publishGate = new object();
@@ -52,6 +63,13 @@ namespace MiaoWu.Core.Agents
         private string _modelId;
         private string _activeRunId;
         private string _activeAssistantMessageId;
+
+        /// <summary>
+        /// 当前这一步正在流式写入的助手消息。运行中抛异常时外层拿不到它（调用点还没赋值），
+        /// 失败 / 中断必须落在这条消息上，不能再造一个空消息——那会留下两条同 id 的历史，
+        /// 而且流出来的正文与思考全丢。
+        /// </summary>
+        private AgentMessage _activeAttemptMessage;
         private int _activeTextLength;
         private int _pendingCount;
         private TokenUsage _lastUsage;
@@ -96,6 +114,17 @@ namespace MiaoWu.Core.Agents
         private DateTimeOffset _stepStartedAt;
         private DateTimeOffset? _stepFirstDeltaAt;
 
+        /// <summary>尾部临时注入的管线（time-context / context-monitor）；宿主没给配置时为空。</summary>
+        private readonly ContextInjectionPipeline _injections;
+        private readonly ContextInjectionMemory _injectionMemory = new ContextInjectionMemory();
+        private readonly ISessionCompaction _compactionHost;
+
+        /// <summary>模型在本步申请压缩：只在步骤边界消费，不能停在 tool call 与 result 中间。</summary>
+        private CompactionRequest _compactionRequest;
+        private int _epoch = 1;
+        private int _turnsSinceCompaction;
+        private int _lastInjectionTokens;
+
         private IConversationStore Store
         {
             get { return _options.Store ?? _services.Store; }
@@ -118,7 +147,6 @@ namespace MiaoWu.Core.Agents
             }
 
             _options.HistoryLimit = _options.HistoryLimit <= 0 ? 200 : _options.HistoryLimit;
-            _options.MaxTurnsPerRun = _options.MaxTurnsPerRun <= 0 ? 24 : _options.MaxTurnsPerRun;
             _options.MaxToolCallsPerTurn = _options.MaxToolCallsPerTurn <= 0 ? 8 : _options.MaxToolCallsPerTurn;
             if (_options.MaxParallelToolCalls <= 0)
             {
@@ -139,6 +167,13 @@ namespace MiaoWu.Core.Agents
             _permissionMode = PermissionPolicy.Normalize(_options.PermissionMode);
 
             _lastActivity = Now;
+            _compactionHost = new SessionCompactionHost(this);
+
+            // 上下文管理是宿主显式开启的能力：没有配置时保持旧行为（按条数窗口裁剪），
+            // 测试与嵌入式宿主不受新增注入影响。
+            _injections = _options.Context != null || _options.ContextProvider != null
+                ? ContextInjectionPipeline.CreateDefault(ReadContextSettings, () => TimeZoneInfo.Local)
+                : null;
 
             if (transcript != null)
             {
@@ -169,6 +204,7 @@ namespace MiaoWu.Core.Agents
                 if (transcript.Compaction != null)
                 {
                     _compaction = transcript.Compaction.Clone();
+                    _epoch = Math.Max(1, _compaction.Epoch);
                 }
 
                 if (transcript.Stats != null)
@@ -192,6 +228,10 @@ namespace MiaoWu.Core.Agents
             {
                 _stats = SessionStats.FromMessages(_messages);
             }
+
+            // 没有压缩记录时允许第一次达到强制线就在步骤边界压缩；
+            // 已有压缩记录时冷启动按“刚压过”处理，3 轮内不再自动压。
+            _turnsSinceCompaction = _compaction == null ? 3 : 0;
 
             if (transcript == null || transcript.Usage == null)
             {
@@ -759,19 +799,30 @@ namespace MiaoWu.Core.Agents
         /// 暂停会话：先记下暂停标记并落盘，再取消当前轮次；这样即使进程在取消途中崩溃，
         /// 重启后也能从 <c>session.paused</c> 恢复成“已暂停”。
         /// </summary>
-        public async Task PauseAsync(bool clearPending, CancellationToken cancellationToken)
+        public Task PauseAsync(bool clearPending, CancellationToken cancellationToken)
         {
+            return PauseAsync(clearPending, "user", cancellationToken);
+        }
+
+        /// <summary>
+        /// 按指定原因暂停。<c>reason</c> 会写进 <c>session.paused</c>：只有 <c>user</c> 表示
+        /// 用户主动暂停，其它值（interrupted / shutdown）都是自动兜底，尾轮完成后可自动清理。
+        /// </summary>
+        public async Task PauseAsync(bool clearPending, string reason, CancellationToken cancellationToken)
+        {
+            string effectiveReason = string.IsNullOrWhiteSpace(reason) ? "user" : reason;
             bool changed;
             lock (_gate)
             {
-                changed = !_isPaused || !string.Equals(_pauseReason, "user", StringComparison.Ordinal);
+                changed = !_isPaused
+                    || !string.Equals(_pauseReason, effectiveReason, StringComparison.Ordinal);
                 _isPaused = true;
-                _pauseReason = "user";
+                _pauseReason = effectiveReason;
             }
 
             if (changed)
             {
-                Publish(new SessionPausedChangedEvent { Paused = true, Reason = "user" });
+                Publish(new SessionPausedChangedEvent { Paused = true, Reason = effectiveReason });
             }
 
             try
@@ -779,7 +830,7 @@ namespace MiaoWu.Core.Agents
                 await Store.SetPausedAsync(
                     _options.SessionId,
                     true,
-                    "user",
+                    effectiveReason,
                     CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception)
@@ -1082,45 +1133,122 @@ namespace MiaoWu.Core.Agents
                 history = new List<AgentMessage>(_messages);
             }
 
-            bool acquired = false;
             try
             {
-                int from = CompactedStartIndex(history);
+                int from = CompactedStartIndex(history, _compaction);
                 if (history.Count == 0 || history.Count - from < 2)
                 {
                     return AgentCompactionResult.Failure("最近的消息已经不多，不需要压缩。");
                 }
 
-                ModelDescriptor model = ResolveModel(null, out ProviderCredential credential);
-                if (model == null || _services.Models == null)
-                {
-                    return AgentCompactionResult.Failure("没有可用的模型，无法生成摘要。");
-                }
-
-                IModelApi api = _services.Models.GetApi(model.Api);
-                if (api == null)
-                {
-                    return AgentCompactionResult.Failure("当前模型没有可用的协议实现。");
-                }
-
-                int maxOutputTokens = model.MaxOutputTokens > 0
-                    ? Math.Min(SessionCompactor.MaxOutputTokens, model.MaxOutputTokens)
-                    : SessionCompactor.MaxOutputTokens;
-                LlmRequest request = SessionCompactor.BuildRequest(
+                // 手动 /compact 仍然压到末尾：用户已经明确要求压缩，保留半截历史只会更费 token。
+                return await CompactRangeAsync(
                     history,
                     from,
-                    _options.SessionId,
-                    maxOutputTokens);
-                if (request == null)
+                    history.Count,
+                    "manual",
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return AgentCompactionResult.Failure("压缩已取消。");
+            }
+            catch (ObjectDisposedException)
+            {
+                return AgentCompactionResult.Failure("会话已关闭。");
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.compact", "压缩失败：" + exception.Message);
+                return AgentCompactionResult.Failure("压缩失败：" + exception.Message);
+            }
+            finally
+            {
+                lock (_gate)
                 {
-                    return AgentCompactionResult.Failure("还没有可压缩的对话。");
+                    _compacting = false;
                 }
+            }
+        }
 
+        /// <summary>
+        /// 把 <c>[from, cut)</c> 的消息压成一份七段摘要；<c>[cut, end)</c> 作为最近内容保留。
+        /// 摘要请求复用主系统提示，只把“按七段压缩”作为最后一条 user 消息追加。
+        /// </summary>
+        private async Task<AgentCompactionResult> CompactRangeAsync(
+            IReadOnlyList<AgentMessage> history,
+            int from,
+            int cut,
+            string reason,
+            IReadOnlyList<string> mustKeep,
+            CancellationToken cancellationToken)
+        {
+            if (history == null || from < 0 || cut <= from || cut > history.Count)
+            {
+                return AgentCompactionResult.Failure("还没有可压缩的对话。");
+            }
+
+            AgentCompaction current;
+            lock (_gate)
+            {
+                current = _compaction;
+            }
+
+            ModelDescriptor model = ResolveModel(null, out ProviderCredential credential);
+            if (model == null || _services.Models == null)
+            {
+                return AgentCompactionResult.Failure("没有可用的模型，无法生成摘要。");
+            }
+
+            IModelApi api = _services.Models.GetApi(model.Api);
+            if (api == null)
+            {
+                return AgentCompactionResult.Failure("当前模型没有可用的协议实现。");
+            }
+
+            ContextSettings settings = ReadContextSettings();
+            int summaryLimit = settings == null
+                ? SessionCompactor.MaxOutputTokens
+                : Math.Min(SessionCompactor.MaxOutputTokens, settings.SummaryTokenLimit);
+            int maxOutputTokens = model.MaxOutputTokens > 0
+                ? Math.Min(summaryLimit, model.MaxOutputTokens)
+                : summaryLimit;
+
+            // 只送增量：上一次压缩覆盖的部分不再重复送；旧摘要作为“已知事实”一起给模型。
+            var slice = new List<AgentMessage>(cut - from);
+            for (int i = from; i < cut; i++)
+            {
+                slice.Add(history[i]);
+            }
+
+            string previousSummary = from > 0 && current != null
+                ? current.Summary
+                : null;
+            string systemPrompt = BuildSystemPrompt(GetToolDefinitions(), null, false);
+            LlmRequest request = SessionCompactor.BuildRequest(
+                slice,
+                0,
+                _options.SessionId,
+                maxOutputTokens,
+                systemPrompt,
+                previousSummary,
+                mustKeep);
+            if (request == null)
+            {
+                return AgentCompactionResult.Failure("还没有可压缩的对话。");
+            }
+
+            int beforeTokens = BuildContext(history, current, model).UsedTokens;
+
+            bool acquired = false;
+            try
+            {
                 using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(
                     cancellationToken,
                     _shutdown.Token))
                 {
-                    // 摘要失败不应该把会话卡住：90 秒后按失败返回，草稿与历史都不动。
+                    // 摘要失败不应该把会话卡住：90 秒后按失败返回，旧上下文继续可用。
                     timeout.CancelAfter(TimeSpan.FromSeconds(90));
                     CancellationToken token = timeout.Token;
 
@@ -1142,9 +1270,9 @@ namespace MiaoWu.Core.Agents
                             var failed = streamEvent as LlmFailed;
                             if (failed != null)
                             {
-                                string reason = failed.Error == null ? "未知错误" : failed.Error.Message;
-                                _services.Logger.Warn("session.compact", "压缩请求失败：" + reason);
-                                return AgentCompactionResult.Failure("模型请求失败：" + reason);
+                                string failure = failed.Error == null ? "未知错误" : failed.Error.Message;
+                                _services.Logger.Warn("session.compact", "压缩请求失败：" + failure);
+                                return AgentCompactionResult.Failure("模型请求失败：" + failure);
                             }
 
                             var completed = streamEvent as LlmCompleted;
@@ -1162,15 +1290,21 @@ namespace MiaoWu.Core.Agents
                         return AgentCompactionResult.Failure("模型没有返回可用的摘要。");
                     }
 
+                    int nextEpoch = (current == null ? 0 : current.Epoch) + 1;
                     var compaction = new AgentCompaction
                     {
                         Summary = summary,
-                        CoveredMessages = history.Count,
-                        LastCoveredMessageId = history[history.Count - 1] == null
-                            ? null
-                            : history[history.Count - 1].Id,
+                        CoveredMessages = cut,
+                        LastCoveredMessageId = history[cut - 1] == null ? null : history[cut - 1].Id,
+                        Epoch = nextEpoch,
+                        BeforeTokens = beforeTokens,
+                        Reason = reason,
                         CompactedAt = Now
                     };
+
+                    // 压后读数用新摘要 + 保留的最近内容估算；注入 token 属于上一次请求，先清零。
+                    _lastInjectionTokens = 0;
+                    compaction.AfterTokens = BuildContext(history, compaction, model).UsedTokens;
 
                     await Store.CompactAsync(_options.SessionId, compaction, CancellationToken.None)
                         .ConfigureAwait(false);
@@ -1178,7 +1312,11 @@ namespace MiaoWu.Core.Agents
                     lock (_gate)
                     {
                         _compaction = compaction;
+                        _epoch = nextEpoch;
+                        _turnsSinceCompaction = 0;
                     }
+
+                    _injectionMemory.ResetEpochReminders();
 
                     if (compactUsage != null)
                     {
@@ -1193,26 +1331,23 @@ namespace MiaoWu.Core.Agents
                     Publish(new SessionCompactedEvent
                     {
                         Summary = summary,
-                        CoveredMessages = history.Count
+                        CoveredMessages = cut - from,
+                        Epoch = nextEpoch,
+                        Reason = reason,
+                        BeforeTokens = beforeTokens,
+                        AfterTokens = compaction.AfterTokens
                     });
 
                     PublishMeter(model, _lastUsage);
 
-                    return AgentCompactionResult.Success(summary, history.Count - from);
+                    return AgentCompactionResult.Success(
+                        summary,
+                        cut - from,
+                        nextEpoch,
+                        beforeTokens,
+                        compaction.AfterTokens,
+                        reason);
                 }
-            }
-            catch (OperationCanceledException)
-            {
-                return AgentCompactionResult.Failure("压缩已取消。");
-            }
-            catch (ObjectDisposedException)
-            {
-                return AgentCompactionResult.Failure("会话已关闭。");
-            }
-            catch (Exception exception)
-            {
-                _services.Logger.Warn("session.compact", "压缩失败：" + exception.Message);
-                return AgentCompactionResult.Failure("压缩失败：" + exception.Message);
             }
             finally
             {
@@ -1220,12 +1355,133 @@ namespace MiaoWu.Core.Agents
                 {
                     ReleaseGate();
                 }
+            }
+        }
 
+        /// <summary>
+        /// 步骤边界：先消费模型的 request_compaction，再判断 55% 强制深压。
+        /// 只在当前工具批次已经写完、下一个 LLM 请求之前调用，因此不会切断工具对。
+        /// </summary>
+        private async Task TryCompactAtStepBoundaryAsync(
+            ModelDescriptor model,
+            CancellationToken cancellationToken)
+        {
+            CompactionRequest requested;
+            List<AgentMessage> history;
+            ContextSettings settings;
+            AgentCompaction compaction;
+            lock (_gate)
+            {
+                requested = _compactionRequest;
+                _compactionRequest = null;
+                history = new List<AgentMessage>(_messages);
+                settings = ReadContextSettings();
+                compaction = _compaction;
+            }
+
+            if (history.Count == 0)
+            {
+                return;
+            }
+
+            int from = CompactedStartIndex(history, compaction);
+            if (history.Count - from < 2)
+            {
+                return;
+            }
+
+            bool autoDue = false;
+            double ratio = 0;
+            if (settings != null && settings.AutoCompactEnabled && settings.AutoCompactPercent > 0)
+            {
+                // 小窗口（测试模型 / 8K 模型）按 55% 压缩没有意义：8K 摘要本身就放不下。
+                int window = model == null ? 0 : Math.Max(0, model.ContextWindow);
+                if (window >= 32000 && _turnsSinceCompaction >= 3)
+                {
+                    int used = BuildContext(history, compaction, model).UsedTokens;
+                    ratio = window <= 0 ? 0 : (double)used / window;
+                    autoDue = ratio * 100.0 >= settings.AutoCompactPercent;
+                }
+            }
+
+            if (requested == null && !autoDue)
+            {
+                return;
+            }
+
+            int budget = requested != null && requested.KeepRecentTokens.HasValue
+                ? requested.KeepRecentTokens.Value
+                : (settings == null ? 20000 : settings.RecentBudgetTokens);
+            int cut = ContextBudget.SelectRecentStartIndex(history, from, budget);
+            if (cut <= from)
+            {
+                return;
+            }
+
+            string reason = requested != null ? "requested" : "auto";
+            lock (_gate)
+            {
+                if (_disposed || _compacting)
+                {
+                    return;
+                }
+
+                _compacting = true;
+            }
+
+            try
+            {
+                AgentCompactionResult result = await CompactRangeAsync(
+                    history,
+                    from,
+                    cut,
+                    reason,
+                    requested == null ? null : requested.MustKeep,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (result.Succeeded)
+                {
+                    if (requested != null && requested.MustKeep != null && requested.MustKeep.Count > 0)
+                    {
+                        _services.Logger.Info(
+                            "session.compact",
+                            "压缩申请带 " + requested.MustKeep.Count + " 条必须保留项（reason="
+                                + requested.Reason + "）。");
+                    }
+
+                    return;
+                }
+
+                _services.Logger.Warn(
+                    "session.compact",
+                    "步骤边界压缩未完成（" + reason + "）：" + (result.Error ?? "未知原因"));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn(
+                    "session.compact",
+                    "步骤边界压缩失败（" + reason + "）：" + exception.Message);
+            }
+            finally
+            {
                 lock (_gate)
                 {
                     _compacting = false;
                 }
             }
+        }
+
+        /// <summary>一次模型压缩申请。KeepRecentTokens 为空时用配置里的最近内容预算。</summary>
+        private sealed class CompactionRequest
+        {
+            public string Reason;
+            public int? KeepRecentTokens;
+            public IReadOnlyList<string> MustKeep;
+            public int Epoch;
         }
 
         public IDisposable Subscribe(IAgentEventSink sink)
@@ -1374,6 +1630,10 @@ namespace MiaoWu.Core.Agents
                 _lastError = null;
                 _pendingCount = Math.Max(0, _pendingCount - 1);
                 _lastActivity = Now;
+                if (_turnsSinceCompaction < 1000)
+                {
+                    _turnsSinceCompaction++;
+                }
             }
 
             PublishQueueChanged();
@@ -1456,7 +1716,9 @@ namespace MiaoWu.Core.Agents
 
                 int stepIndex = 0;
                 bool continueRun = true;
-                int maxSteps = Math.Max(1, _options.MaxTurnsPerRun);
+
+                // 本轮的输出上限命中标记（粘性，见下面的步骤循环）。
+                bool hitOutputLimit = false;
 
                 lock (_gate)
                 {
@@ -1467,8 +1729,14 @@ namespace MiaoWu.Core.Agents
                 // 不会把正在多步执行的这一轮切成两个模型。
                 ModelDescriptor model = ResolveModel(pending.Input, out ProviderCredential credential);
 
-                while (continueRun && stepIndex < maxSteps)
+                // 不设步骤上限：与 DSH 一致，一轮有多少步由任务本身决定，
+                // 刹车交给用户（停止 / 暂停）、每步工具调用上限与上下文压缩。
+                while (continueRun)
                 {
+                    // 步骤边界（含每轮第一步）：先处理模型申请 / 55% 强制深压，再装配请求。
+                    // 只有这里是安全的：工具批次已经结束，tool call 与 result 不会被切开。
+                    await TryCompactAtStepBoundaryAsync(model, runCts.Token).ConfigureAwait(false);
+
                     // 步骤边界领取插话：DSH 的 next-step 队列在这里清空。
                     await ConsumeStepInputsAsync().ConfigureAwait(false);
 
@@ -1511,6 +1779,14 @@ namespace MiaoWu.Core.Agents
 
                     assistant = llmResult.Message;
                     hasPartial = assistant.GetText().Length > 0;
+
+                    // 输出上限是轮次级的事实，且是粘性的：某一步被截断后，
+                    // 后面的步骤即使正常收尾，这一轮也应该告诉用户“有内容被截断了”
+                    // （对齐 DSH 的 turnEnds 只在首次命中时落定、之后不再降级）。
+                    if (assistant.StopReason == StopReason.Length)
+                    {
+                        hitOutputLimit = true;
+                    }
 
                     bool willContinue = false;
                     IReadOnlyList<ToolCall> calls = ExtractToolCalls(assistant);
@@ -1567,11 +1843,6 @@ namespace MiaoWu.Core.Agents
                     continueRun = willContinue;
                 }
 
-                if (continueRun)
-                {
-                    _services.Logger.Warn("session.steps.exhausted", "轮次达到步骤上限 " + maxSteps + "，强制收敛。");
-                }
-
                 // 首轮的标题请求在本轮执行中已经发出；这里同步收敛，
                 // 让 RunCompleted 时标题已经落定（通常它早就跑完了，只等慢网络下的超时上限）。
                 await AwaitModelTitleAsync(titleTask).ConfigureAwait(false);
@@ -1582,18 +1853,31 @@ namespace MiaoWu.Core.Agents
                 {
                     RunId = runId,
                     StopReason = assistant == null ? StopReason.Stop : (assistant.StopReason ?? StopReason.Stop),
-                    Usage = assistant == null ? null : assistant.Usage
+                    Usage = assistant == null ? null : assistant.Usage,
+                    StepCount = stepIndex,
+                    // 停过输出上限：轮次级事实，界面要给出“已截断，可继续”的说明。
+                    HitOutputLimit = hitOutputLimit,
+                    // 停在输出上限且只有思考：模型把 max_tokens 全花在推理上，正文一个字都没有。
+                    // 界面需要把这件事说清楚，否则看起来就是“什么都没做就结束了”。
+                    OutputLimitWithoutText = assistant != null
+                        && assistant.StopReason == StopReason.Length
+                        && assistant.GetText().Length == 0
                 });
 
                 runCompleted = true;
             }
             catch (OperationCanceledException)
             {
-                await HandleCancelledAsync(assistantId, assistant, runId).ConfigureAwait(false);
+                await HandleCancelledAsync(assistantId, ResolveAttemptMessage(assistant), runId).ConfigureAwait(false);
             }
             catch (AgentRunException exception)
             {
-                await HandleFailedAsync(assistantId, assistant, runId, exception.Error, hasPartial).ConfigureAwait(false);
+                await HandleFailedAsync(
+                    assistantId,
+                    ResolveAttemptMessage(assistant),
+                    runId,
+                    exception.Error,
+                    hasPartial).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
@@ -1602,7 +1886,13 @@ namespace MiaoWu.Core.Agents
                     : _services.ErrorClassifier.Classify(exception);
 
                 _services.Logger.Error("session.run.failed", "会话运行失败：" + Id, exception);
-                await HandleFailedAsync(assistantId, assistant, runId, error, hasPartial).ConfigureAwait(false);
+                AgentMessage target = ResolveAttemptMessage(assistant);
+                await HandleFailedAsync(
+                    assistantId,
+                    target,
+                    runId,
+                    error,
+                    target != null && target.GetText().Length > 0).ConfigureAwait(false);
             }
             finally
             {
@@ -1611,6 +1901,7 @@ namespace MiaoWu.Core.Agents
                     _state = _disposed ? AgentSessionState.Disposed : AgentSessionState.Idle;
                     _activeRunId = null;
                     _activeAssistantMessageId = null;
+                    _activeAttemptMessage = null;
                     _activeTextLength = 0;
                     _runCts = null;
                     _lastActivity = Now;
@@ -1655,6 +1946,27 @@ namespace MiaoWu.Core.Agents
             }
         }
 
+        /// <summary>
+        /// 重试等待：逐次翻倍（500 / 1000 / 2000 / 4000 ms），上限 8 秒；
+        /// 服务端给了 <c>Retry-After</c> 就用它，但不超过 30 秒，避免一轮被挂太久。
+        /// </summary>
+        private static TimeSpan ResolveRetryDelay(AgentError error, int attempt)
+        {
+            if (error != null && error.RetryAfter.HasValue && error.RetryAfter.Value > TimeSpan.Zero)
+            {
+                TimeSpan suggested = error.RetryAfter.Value;
+                return suggested > MaxRetryDelay ? MaxRetryDelay : suggested;
+            }
+
+            double milliseconds = 500 * Math.Pow(2, Math.Max(0, attempt - 1));
+            if (milliseconds > 8000)
+            {
+                milliseconds = 8000;
+            }
+
+            return TimeSpan.FromMilliseconds(milliseconds);
+        }
+
         private async Task<RunTurnResult> RunOneTurnAsync(
             string assistantId,
             PendingInput pending,
@@ -1689,6 +2001,7 @@ namespace MiaoWu.Core.Agents
                 _messages.Add(assistant);
                 _activeAssistantMessageId = assistant.Id;
                 _activeTextLength = 0;
+                _activeAttemptMessage = assistant;
             }
 
             Publish(new MessageStartedEvent { Message = assistant.Clone() });
@@ -1705,14 +2018,19 @@ namespace MiaoWu.Core.Agents
 
             AgentError lastError = null;
             int attempts = 0;
-            int maxAttempts = 3;
+            int maxAttempts = MaxModelAttempts;
 
             while (attempts < maxAttempts)
             {
                 attempts++;
                 await AcquireGateAsync(cancellationToken).ConfigureAwait(false);
 
-                bool hasText = false;
+                bool hasDelta = false;
+
+                // 正文 / 工具调用已经流出：重试会把同一段内容写两遍，或者把一个已经
+                // 产生副作用的调用再放一次。只有思考流出时仍然可以整步重来——
+                // 思考不是用户可见内容，重试前把这次尝试的块清掉即可。
+                bool hasVisibleDelta = false;
                 try
                 {
                     using (ILlmStream stream = api.Open(model, request, credential, cancellationToken))
@@ -1730,7 +2048,8 @@ namespace MiaoWu.Core.Agents
                             {
                                 if (!string.IsNullOrEmpty(text.Delta))
                                 {
-                                    hasText = true;
+                                    hasDelta = true;
+                                    hasVisibleDelta = true;
                                     RecordFirstDelta();
                                     AppendTextDelta(assistant, text.ContentIndex, text.Delta);
                                     Publish(new MessageDeltaEvent
@@ -1750,6 +2069,7 @@ namespace MiaoWu.Core.Agents
                             {
                                 if (!string.IsNullOrEmpty(thinking.Delta))
                                 {
+                                    hasDelta = true;
                                     RecordFirstDelta();
                                     AppendThinkingDelta(assistant, thinking.ContentIndex, thinking.Delta);
                                     Publish(new ThinkingDeltaEvent
@@ -1777,6 +2097,10 @@ namespace MiaoWu.Core.Agents
                                 if (failed.Partial != null)
                                 {
                                     ApplyResponse(assistant, failed.Partial);
+                                    if (HasVisibleContent(assistant))
+                                    {
+                                        hasVisibleDelta = true;
+                                    }
                                 }
 
                                 lastError = failed.Error ?? AgentError.Create(
@@ -1800,18 +2124,38 @@ namespace MiaoWu.Core.Agents
                     break;
                 }
 
-                if (hasText || !lastError.Retryable || attempts >= maxAttempts)
+                // 正文或工具调用已经流出就不能重试：重放会把同一段内容写两遍，
+                // 或者把一个已经产生副作用的调用再放一次。只有思考流出时仍然可以
+                // 整步重来（思考不是用户可见内容），首 token 之前断流、429 与 5xx
+                // 也能整轮重来，对齐 DSH 的五次重连。
+                if (hasVisibleDelta || !lastError.Retryable || attempts >= maxAttempts)
                 {
                     throw new AgentRunException(lastError);
                 }
 
-                TimeSpan delay = lastError.RetryAfter.HasValue
-                    ? lastError.RetryAfter.Value
-                    : TimeSpan.FromMilliseconds(400 * attempts);
+                // 重试前清掉这次失败尝试留在消息里的思考：不清会变成“两次推理拼在一起”，
+                // 界面也还挂着一段已经作废的思考。MessageStarted 让界面按空内容重建这一行。
+                if (hasDelta && ResetAttempt(assistant))
+                {
+                    Publish(new MessageStartedEvent { Message = assistant.Clone() });
+                }
+
+                TimeSpan delay = ResolveRetryDelay(lastError, attempts);
 
                 _services.Logger.Warn(
                     "session.retry",
-                    "第 " + attempts + " 次尝试失败，将重试：" + lastError.Kind);
+                    "第 " + attempts + " 次尝试失败（" + lastError.Kind + "/" + (lastError.Code ?? "-")
+                        + "），" + (int)delay.TotalMilliseconds + " ms 后重试 " + (attempts + 1) + "/" + maxAttempts);
+
+                Publish(new LlmRetryEvent
+                {
+                    RunId = _activeRunId,
+                    MessageId = assistant.Id,
+                    Attempt = attempts + 1,
+                    MaxAttempts = maxAttempts,
+                    DelayMilliseconds = (int)delay.TotalMilliseconds,
+                    Error = lastError
+                });
 
                 await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
             }
@@ -1825,6 +2169,21 @@ namespace MiaoWu.Core.Agents
             assistant.CompletedAt = Now;
             assistant.StopReason = assistant.StopReason ?? StopReason.Stop;
 
+            // 输出停在 max_tokens 上：这一步的 tool call 参数可能只写了一半，
+            // 既不能执行，也不能留进历史（下一条请求里会出现“有调用、没结果”的
+            // 非法历史）。DSH 的 assembler 在 max-tokens 时同样把这些块丢掉。
+            if (assistant.StopReason == StopReason.Length)
+            {
+                int dropped = DropPendingToolCalls(assistant);
+                if (dropped > 0)
+                {
+                    _services.Logger.Warn(
+                        "session.step.truncated",
+                        "输出被截断，丢弃 " + dropped + " 个未完成的工具调用。");
+                }
+            }
+
+
             lock (_gate)
             {
                 _lastUsage = assistant.Usage;
@@ -1834,6 +2193,8 @@ namespace MiaoWu.Core.Agents
                 }
 
                 _activeTextLength = GetTextLength(assistant);
+                // 这一步已经正常收尾：失败的兜底不再指向它。
+                _activeAttemptMessage = null;
             }
 
             await Store.CompleteMessageAsync(_options.SessionId, assistant, CancellationToken.None)
@@ -1867,34 +2228,24 @@ namespace MiaoWu.Core.Agents
             IReadOnlyList<ToolDefinition> definitions)
         {
             List<AgentMessage> history;
+            AgentCompaction compaction;
             lock (_gate)
             {
                 history = _messages.ToList();
+                compaction = _compaction;
             }
 
-            int limit = Math.Max(1, _options.HistoryLimit);
-            int compacted = CompactedStartIndex(history);
-            int start = Math.Max(compacted, history.Count - limit - 1);
+            ContextSettings settings = ReadContextSettings();
+            int from = CompactedStartIndex(history, compaction);
 
-            string systemPrompt = SystemPromptBuilder.Build(
-                _options.SystemPrompt,
-                _options.WorkspaceRoot,
-                ToolsEnabled ? definitions : null,
-                new SystemPromptState
-                {
-                    PlanMode = PlanMode,
-                    PermissionMode = PermissionMode,
-                    ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
-                });
+            // 未压缩的部分整段送给模型：按预算静默丢掉旧消息会让“占用没到 55%，
+            // 但旧消息已经消失”。20K 预算只用于压缩时选切点（见 ContextBudget）。
+            // 没有启用上下文管理的旧宿主仍按 HistoryLimit 截断。
+            int start = settings == null
+                ? Math.Max(from, history.Count - Math.Max(1, _options.HistoryLimit) - 1)
+                : from;
 
-            // 压缩后的摘要进入系统提示，替代被省略的历史；它不属于任何一条消息，
-            // 因此不会在界面上重复出现，也不会被工具结果预算裁剪。
-            AgentCompaction compaction = _compaction;
-            if (compaction != null && !string.IsNullOrWhiteSpace(compaction.Summary))
-            {
-                systemPrompt += "\n\n## 会话摘要（较早的对话已压缩，以下摘要替代它们）\n"
-                    + compaction.Summary.Trim();
-            }
+            string systemPrompt = BuildSystemPrompt(definitions, compaction, true);
 
             var request = new LlmRequest
             {
@@ -1902,7 +2253,11 @@ namespace MiaoWu.Core.Agents
                 Temperature = input != null && _options.Temperature.HasValue
                     ? _options.Temperature
                     : _options.Temperature,
-                MaxOutputTokens = _options.MaxOutputTokens ?? model.MaxOutputTokens,
+                // 输出预算：模型自报 / 全局覆盖优先，但绝不向端点要一个超过窗口的
+                // max_tokens（那会被 400 拒绝，整轮直接失败）。
+                MaxOutputTokens = ModelOutputBudget.Clamp(
+                    _options.MaxOutputTokens ?? model.MaxOutputTokens,
+                    model.ContextWindow),
                 SystemPrompt = systemPrompt
             };
 
@@ -1943,7 +2298,117 @@ namespace MiaoWu.Core.Agents
                 }
             }
 
+            AppendContextInjections(request, history, compaction, model);
             return request;
+        }
+
+        /// <summary>
+        /// 尾部临时注入：只在本次请求里存在，不写历史、不进消息流。
+        /// 先按“不含注入”的占用给 time-context / context-monitor 判定，再把注入 token
+        /// 记到 <see cref="_lastInjectionTokens"/>，让读数与真实请求一致。
+        /// </summary>
+        private void AppendContextInjections(
+            LlmRequest request,
+            IReadOnlyList<AgentMessage> history,
+            AgentCompaction compaction,
+            ModelDescriptor model)
+        {
+            _lastInjectionTokens = 0;
+            if (_injections == null || request == null || history == null || history.Count == 0)
+            {
+                return;
+            }
+
+            int used = BuildContext(history, compaction, model).UsedTokens;
+            DateTimeOffset? lastVisible = null;
+            AgentMessage last = history[history.Count - 1];
+            if (last != null)
+            {
+                lastVisible = last.CompletedAt ?? last.CreatedAt;
+            }
+
+            var injectionRequest = new ContextInjectionRequest
+            {
+                SessionId = _options.SessionId,
+                Now = Now,
+                LastModelVisibleAt = lastVisible,
+                UsedTokens = used,
+                WindowTokens = model == null ? 0 : Math.Max(0, model.ContextWindow),
+                StepIndex = _stepIndex,
+                Epoch = _epoch,
+                TimeZone = TimeZoneInfo.Local
+            };
+
+            IReadOnlyList<ContextInjection> injections =
+                _injections.Collect(injectionRequest, _injectionMemory);
+            string text = ContextInjectionPipeline.RenderMessage(injections);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return;
+            }
+
+            var message = new LlmMessage { Role = "user" };
+            message.Content.Add(new LlmContent { Type = "text", Text = text });
+            request.Messages.Add(message);
+            _lastInjectionTokens = TokenEstimator.Estimate(text);
+        }
+
+        /// <summary>
+        /// 装配系统提示：稳定前缀（系统 / 工具 / 硬约束 / 技能目录）+ <c>&lt;state&gt;</c> + 摘要。
+        /// 摘要只会在压缩时整体替换，所以 Epoch 内前缀稳定；时间 / 占用 / 步骤都不放这里。
+        /// </summary>
+        private string BuildSystemPrompt(
+            IReadOnlyList<ToolDefinition> definitions,
+            AgentCompaction compaction,
+            bool includeSummary)
+        {
+            string constraints = null;
+            string summary = null;
+            if (compaction != null && !string.IsNullOrWhiteSpace(compaction.Summary))
+            {
+                constraints = SessionCompactor.ExtractSection(compaction.Summary, "硬约束");
+                if (includeSummary)
+                {
+                    summary = compaction.Summary;
+                }
+            }
+
+            return SystemPromptBuilder.Build(
+                _options.SystemPrompt,
+                _options.WorkspaceRoot,
+                ToolsEnabled ? definitions : null,
+                new SystemPromptState
+                {
+                    PlanMode = PlanMode,
+                    PermissionMode = PermissionMode,
+                    ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
+                },
+                new SystemPromptBlocks
+                {
+                    HardConstraints = constraints,
+                    SkillCatalog = ReadSkillCatalog(),
+                    Summary = summary
+                });
+        }
+
+        /// <summary>技能目录是一行一个的稳定前缀；provider 抛异常时只退回没有目录。</summary>
+        private IReadOnlyList<string> ReadSkillCatalog()
+        {
+            Func<IReadOnlyList<string>> provider = _options.SkillCatalogProvider;
+            if (provider == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return provider();
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.skill.catalog", "读取技能目录失败：" + exception.Message);
+                return null;
+            }
         }
 
         private static LlmMessage ToLlmMessage(AgentMessage message)
@@ -2075,6 +2540,82 @@ namespace MiaoWu.Core.Agents
             }
         }
 
+        /// <summary>正文或工具调用是否已经流出（重试会重复内容或重复一次副作用）。</summary>
+        private static bool HasVisibleContent(AgentMessage message)
+        {
+            if (message == null || message.Blocks == null)
+            {
+                return false;
+            }
+
+            foreach (AgentContentBlock block in message.Blocks)
+            {
+                if (block == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(block.Type, "toolCall", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (string.Equals(block.Type, "text", StringComparison.Ordinal)
+                    && !string.IsNullOrEmpty(block.Text))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 重试前把这一步的助手消息恢复到“刚开始”的样子：清掉已经流出的思考 / 部分内容、
+        /// 用量与结束原因。返回是否真的清掉了东西（清掉才需要让界面重建这一行）。
+        /// </summary>
+        private bool ResetAttempt(AgentMessage assistant)
+        {
+            if (assistant == null || assistant.Blocks == null)
+            {
+                return false;
+            }
+
+            if (assistant.Blocks.Count == 0 && assistant.Usage == null)
+            {
+                return false;
+            }
+
+            assistant.Blocks.Clear();
+            assistant.Usage = null;
+            assistant.StopReason = null;
+            assistant.ErrorMessage = null;
+
+            lock (_gate)
+            {
+                _activeTextLength = 0;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 丢掉没有结果的工具调用块，返回丢掉的个数。两种情况：
+        /// 输出被 max_tokens 截断（参数可能只写了一半），以及这一步失败 / 中断（调用没执行）。
+        /// 留在历史里会变成“有调用、没结果”的非法对话，下一轮请求直接被端点拒绝。
+        /// </summary>
+        private static int DropPendingToolCalls(AgentMessage assistant)
+        {
+            if (assistant == null || assistant.Blocks == null)
+            {
+                return 0;
+            }
+
+            int removed = assistant.Blocks.RemoveAll(block => block != null
+                && string.Equals(block.Type, "toolCall", StringComparison.Ordinal));
+            return removed < 0 ? 0 : removed;
+        }
+
         private IReadOnlyList<ToolCall> ExtractToolCalls(AgentMessage assistant)
         {
             var calls = new List<ToolCall>();
@@ -2114,6 +2655,9 @@ namespace MiaoWu.Core.Agents
         /// <summary>
         /// 执行一步内的工具调用。对齐 DSH 的调度语义：
         /// 独占调用形成屏障，连续的可并行调用进入有界池；结果始终按模型给出的顺序提交。
+        /// “能不能并行”按运行时裁决（<see cref="IToolConcurrencyPolicy"/>），不只看工具名字：
+        /// 沙箱自动放行 / 完全权限 / never 策略下，写文件与命令也进并行池，
+        /// 真正需要审批的调用才独占（同一时刻只弹一张审批卡）。
         /// </summary>
         private async Task<IReadOnlyList<ToolResult>> ExecuteToolCallsAsync(
             IReadOnlyList<ToolCall> calls,
@@ -2126,6 +2670,16 @@ namespace MiaoWu.Core.Agents
             var results = new ToolResult[calls.Count];
             Dictionary<string, ToolDefinition> byName = IndexDefinitions(definitions);
             int parallelLimit = Math.Max(1, _options.MaxParallelToolCalls);
+            IToolConcurrencyPolicy concurrency = _services.Tools as IToolConcurrencyPolicy;
+
+            // 每个调用一个独立上下文：并发裁决要用它判断这次会不会真的弹审批。
+            var contexts = new ToolContext[count];
+            var parallelSafe = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                contexts[i] = CreateToolContext(calls[i]);
+                parallelSafe[i] = IsParallelSafe(byName, calls[i], contexts[i], concurrency);
+            }
 
             try
             {
@@ -2134,11 +2688,11 @@ namespace MiaoWu.Core.Agents
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    bool parallel = IsParallelSafe(byName, calls[index]);
+                    bool parallel = parallelSafe[index];
                     int end = index + 1;
                     if (parallel)
                     {
-                        while (end < count && IsParallelSafe(byName, calls[end]))
+                        while (end < count && parallelSafe[end])
                         {
                             end++;
                         }
@@ -2148,6 +2702,7 @@ namespace MiaoWu.Core.Agents
                     {
                         await RunParallelBatchAsync(
                             calls,
+                            contexts,
                             results,
                             byName,
                             index,
@@ -2160,6 +2715,7 @@ namespace MiaoWu.Core.Agents
                         ToolExecution execution = await ExecuteOneAsync(
                             calls[index],
                             LookupDefinition(byName, calls[index]),
+                            contexts[index],
                             cancellationToken).ConfigureAwait(false);
                         results[index] = execution.Result;
                         await AppendToolMessageAsync(calls[index], execution.Result).ConfigureAwait(false);
@@ -2211,6 +2767,7 @@ namespace MiaoWu.Core.Agents
 
         private async Task RunParallelBatchAsync(
             IReadOnlyList<ToolCall> calls,
+            ToolContext[] contexts,
             ToolResult[] results,
             Dictionary<string, ToolDefinition> byName,
             int from,
@@ -2225,7 +2782,11 @@ namespace MiaoWu.Core.Agents
                 for (int i = start; i < batchEnd; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    tasks.Add(ExecuteOneAsync(calls[i], LookupDefinition(byName, calls[i]), cancellationToken));
+                    tasks.Add(ExecuteOneAsync(
+                        calls[i],
+                        LookupDefinition(byName, calls[i]),
+                        contexts[i],
+                        cancellationToken));
                 }
 
                 ToolExecution[] executions = await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -2245,9 +2806,9 @@ namespace MiaoWu.Core.Agents
         private async Task<ToolExecution> ExecuteOneAsync(
             ToolCall call,
             ToolDefinition definition,
+            ToolContext context,
             CancellationToken cancellationToken)
         {
-            ToolContext context = CreateToolContext(call);
             var execution = new ToolExecution
             {
                 Call = call,
@@ -2461,13 +3022,42 @@ namespace MiaoWu.Core.Agents
             return map;
         }
 
-        private static bool IsParallelSafe(Dictionary<string, ToolDefinition> byName, ToolCall call)
+        /// <summary>
+        /// 这次调用能不能进并行池：只读工具（<see cref="ToolExecutionMode.Parallel"/>）直接并行；
+        /// 工具自己声明永远独占（<see cref="ToolExecutionMode.Sequential"/>）的保持独占；
+        /// 其余按运行时裁决——自动放行可并行，需要审批则独占。裁决抛异常按独占处理，
+        /// 异常不能把要审批的调用塞进并行池。
+        /// </summary>
+        private static bool IsParallelSafe(
+            Dictionary<string, ToolDefinition> byName,
+            ToolCall call,
+            ToolContext context,
+            IToolConcurrencyPolicy concurrency)
         {
-            ToolDefinition definition;
-            return call != null
-                && !string.IsNullOrWhiteSpace(call.Name)
-                && byName.TryGetValue(call.Name, out definition)
-                && definition.ExecutionMode == ToolExecutionMode.Parallel;
+            ToolDefinition definition = LookupDefinition(byName, call);
+            if (definition == null)
+            {
+                return false;
+            }
+
+            if (definition.ExecutionMode == ToolExecutionMode.Parallel)
+            {
+                return true;
+            }
+
+            if (definition.ExecutionMode == ToolExecutionMode.Sequential || concurrency == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                return concurrency.Resolve(call, context) == ToolConcurrency.Parallel;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private static ToolDefinition LookupDefinition(
@@ -2592,6 +3182,7 @@ namespace MiaoWu.Core.Agents
                 CommandSandbox = ResolveCommandSandbox(),
                 WorkingDirectory = GetWorkingDirectoryHost(),
                 Plan = GetPlanModeHost(),
+                Compaction = _compactionHost,
                 Goals = _options.Goals,
                 CallId = call == null ? null : call.Id,
                 Now = Now
@@ -2642,6 +3233,109 @@ namespace MiaoWu.Core.Agents
                 _services.Logger.Warn("session.approval.policy", "读取审批策略失败：" + exception.Message);
                 return _options.ApprovalPolicy;
             }
+        }
+
+        /// <summary>上下文管理配置：优先取实时 provider，异常时退回会话快照，再归一化。</summary>
+        private ContextSettings ReadContextSettings()
+        {
+            ContextSettings value = null;
+            try
+            {
+                if (_options.ContextProvider != null)
+                {
+                    value = _options.ContextProvider();
+                }
+                else
+                {
+                    value = _options.Context;
+                }
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("session.context.settings", "读取上下文配置失败：" + exception.Message);
+                value = _options.Context;
+            }
+
+            return value == null
+                ? null
+                : ContextSettings.Normalize(value.Clone());
+        }
+
+        /// <summary>
+        /// 模型压缩申请的宿主实现。只登记申请，不在这里执行压缩；
+        /// 会话在工具批次结束、下一个模型请求之前统一处理。
+        /// </summary>
+        private sealed class SessionCompactionHost : ISessionCompaction
+        {
+            private readonly AgentSession _session;
+
+            public SessionCompactionHost(AgentSession session)
+            {
+                _session = session;
+            }
+
+            public CompactionRequestResult RequestCompaction(
+                string reason,
+                int? keepRecentTokens,
+                IReadOnlyList<string> mustKeep)
+            {
+                return _session.RequestCompaction(reason, keepRecentTokens, mustKeep);
+            }
+        }
+
+        private CompactionRequestResult RequestCompaction(
+            string reason,
+            int? keepRecentTokens,
+            IReadOnlyList<string> mustKeep)
+        {
+            List<AgentMessage> history;
+            ContextSettings settings;
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return CompactionRequestResult.Reject("session disposed");
+                }
+
+                if (_compacting)
+                {
+                    return CompactionRequestResult.Reject("already compacting");
+                }
+
+                if (_state != AgentSessionState.Running)
+                {
+                    return CompactionRequestResult.Reject("not at step boundary");
+                }
+
+                history = new List<AgentMessage>(_messages);
+                settings = ReadContextSettings();
+            }
+
+            int from = CompactedStartIndex(history, _compaction);
+            if (history.Count - from < 2)
+            {
+                return CompactionRequestResult.Reject("remaining work too small");
+            }
+
+            lock (_gate)
+            {
+                _compactionRequest = new CompactionRequest
+                {
+                    Reason = string.IsNullOrWhiteSpace(reason) ? "phase_done" : reason,
+                    KeepRecentTokens = keepRecentTokens,
+                    MustKeep = mustKeep,
+                    Epoch = _epoch
+                };
+
+                return CompactionRequestResult.Accept(_epoch);
+            }
+        }
+
+        /// <summary>当前窗口；会话还没有解析过模型时从共享选择里取，取不到按 0 处理。</summary>
+        private int ResolveMeterWindow()
+        {
+            ModelDescriptor model = ResolveMeterModel(_providerId, _modelId);
+            return model == null ? 0 : Math.Max(0, model.ContextWindow);
         }
 
         /// <summary>目标自动续跑开关：优先取实时 provider，异常时退回会话快照。</summary>
@@ -3105,7 +3799,7 @@ namespace MiaoWu.Core.Agents
 
         /// <summary>
         /// 上下文占用：用与真实请求相同的系统提示、工具声明与消息切片做启发式估算。
-        /// 三段只用于分比例，CJK 与 JSON schema 会被低估，界面要标成估算。
+        /// v1 的切片按 token 预算选择完整轮次；尾部临时注入的 token 也计入最近一次请求的读数。
         /// </summary>
         private SessionContextUsage BuildContext(
             IReadOnlyList<AgentMessage> history,
@@ -3124,23 +3818,28 @@ namespace MiaoWu.Core.Agents
                 PermissionMode = PermissionMode,
                 ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
             };
+            var blocks = new SystemPromptBlocks
+            {
+                HardConstraints = compaction == null
+                    ? null
+                    : SessionCompactor.ExtractSection(compaction.Summary, "硬约束"),
+                SkillCatalog = ReadSkillCatalog(),
+                Summary = compaction == null ? null : compaction.Summary
+            };
             string basePrompt = SystemPromptBuilder.Build(
                 _options.SystemPrompt,
                 _options.WorkspaceRoot,
                 null,
-                promptState);
+                promptState,
+                blocks);
             string fullPrompt = SystemPromptBuilder.Build(
                 _options.SystemPrompt,
                 _options.WorkspaceRoot,
                 definitions,
-                promptState);
+                promptState,
+                blocks);
 
             int systemTokens = TokenEstimator.Estimate(basePrompt);
-            if (compaction != null && !string.IsNullOrWhiteSpace(compaction.Summary))
-            {
-                systemTokens += TokenEstimator.Estimate(compaction.Summary) + 20;
-            }
-
             int toolsTokens = Math.Max(0, TokenEstimator.Estimate(fullPrompt) - TokenEstimator.Estimate(basePrompt));
             if (definitions != null)
             {
@@ -3155,21 +3854,24 @@ namespace MiaoWu.Core.Agents
                 }
             }
 
-            int limit = Math.Max(1, _options.HistoryLimit);
-            int start = Math.Max(CompactedStartIndex(history), history.Count - limit - 1);
-            var texts = new List<string>();
+            ContextSettings settings = ReadContextSettings();
+            int from = CompactedStartIndex(history, compaction);
+
+            // 读数必须与真实请求一致：启用上下文管理时未压缩部分整段计入；
+            // 旧宿主仍按 HistoryLimit 截断。
+            int start = settings == null
+                ? Math.Max(from, history.Count - Math.Max(1, _options.HistoryLimit) - 1)
+                : from;
+
+            int messageTokens = 0;
             for (int i = start; i < history.Count; i++)
             {
-                string text = history[i] == null ? null : history[i].GetText();
-                if (!string.IsNullOrEmpty(text))
-                {
-                    texts.Add(text);
-                }
+                messageTokens += ContextBudget.EstimateMessageTokens(history[i]);
             }
 
             context.SystemTokens = systemTokens;
             context.ToolsTokens = toolsTokens;
-            context.MessageTokens = TokenEstimator.EstimateMessages(texts);
+            context.MessageTokens = messageTokens + _lastInjectionTokens;
             context.UsedTokens = systemTokens + toolsTokens + context.MessageTokens;
             return context;
         }
@@ -3250,13 +3952,19 @@ namespace MiaoWu.Core.Agents
             }
         }
 
-        /// <summary>
-        /// 压缩切点：上一次压缩覆盖到的最后一条消息之后的第一个下标。
-        /// 优先按消息 id 定位，旧记录只有条数时退回条数，越界夹紧。
-        /// </summary>
         private int CompactedStartIndex(IReadOnlyList<AgentMessage> history)
         {
-            AgentCompaction compaction = _compaction;
+            return CompactedStartIndex(history, _compaction);
+        }
+
+        /// <summary>
+        /// 压缩切点：指定压缩记录覆盖到的最后一条消息之后的第一个下标。
+        /// 优先按消息 id 定位，旧记录只有条数时退回条数，越界夹紧。
+        /// </summary>
+        private static int CompactedStartIndex(
+            IReadOnlyList<AgentMessage> history,
+            AgentCompaction compaction)
+        {
             if (compaction == null || history == null || history.Count == 0)
             {
                 return 0;
@@ -3523,6 +4231,18 @@ namespace MiaoWu.Core.Agents
             Publish(new RunCancelledEvent { RunId = runId, AssistantMessageId = assistantId });
         }
 
+        /// <summary>
+        /// 失败 / 中断要落定的那条消息：优先当前步骤正在写的（<see cref="_activeAttemptMessage"/>），
+        /// 其次才是外层上一次成功的那条。少了这一步，流出来的正文会丢，历史里还会多出一条同 id 的空消息。
+        /// </summary>
+        private AgentMessage ResolveAttemptMessage(AgentMessage fallback)
+        {
+            lock (_gate)
+            {
+                return _activeAttemptMessage ?? fallback;
+            }
+        }
+
         private async Task HandleFailedAsync(
             string assistantId,
             AgentMessage assistant,
@@ -3552,6 +4272,16 @@ namespace MiaoWu.Core.Agents
             target.Status = AgentMessageStatus.Failed;
             target.ErrorMessage = safe.Message;
             target.StopReason = StopReason.Error;
+
+            // 失败时已经流出的工具调用没有执行过，也没有结果：留在历史里会让下一轮
+            // 请求变成“有调用、没结果”，端点会直接 400。
+            int dropped = DropPendingToolCalls(target);
+            if (dropped > 0)
+            {
+                _services.Logger.Warn(
+                    "session.step.dropped",
+                    "这一步失败，丢弃 " + dropped + " 个没有结果的工具调用。");
+            }
 
             try
             {
@@ -3592,6 +4322,9 @@ namespace MiaoWu.Core.Agents
             target.Status = AgentMessageStatus.Interrupted;
             target.StopReason = StopReason.Aborted;
             target.ErrorMessage = error.Message;
+
+            // 与失败同理：没执行的工具调用不能留进历史。
+            DropPendingToolCalls(target);
 
             try
             {

@@ -64,6 +64,144 @@ namespace MiaoWu.Core.Pets
         }
 
         /// <summary>
+        /// 可见身体尺寸（DIP）：<paramref name="halfWidth"/> 是从脚底锚点到身体最外缘的横向距离，
+        /// <paramref name="height"/> 是从脚底锚点到头顶的纵向距离。
+        ///
+        /// 画布上下 / 左右都留了给躺姿、悬空与头顶特效的透明边，直接拿画布尺寸或
+        /// <see cref="PetManifest.AnchorY"/> 当身高，猫会在离天花板还有一大截时就被弹回来。
+        /// 这里用待机片段逐帧占用格的并集量出真实轮廓；没有占用格时才退回旧估法。
+        /// </summary>
+        public static void GetBodySize(
+            PetManifest manifest,
+            double scale,
+            out double halfWidth,
+            out double height)
+        {
+            if (manifest == null)
+            {
+                throw new ArgumentNullException(nameof(manifest));
+            }
+
+            double effective = NormalizeScale(scale);
+            halfWidth = Math.Max(24.0, manifest.CanvasWidth * effective * 0.25);
+            height = Math.Max(24.0, manifest.AnchorY * effective);
+
+            PetClip clip = manifest.FindBySlot(PetSlots.Idle) ?? FirstClipWithMasks(manifest);
+            if (clip == null)
+            {
+                return;
+            }
+
+            int left;
+            int top;
+            int right;
+            int bottom;
+            int columns;
+            int rows;
+            if (!TryGetMaskBounds(clip, out left, out top, out right, out bottom, out columns, out rows))
+            {
+                return;
+            }
+
+            double cellWidth = clip.Width / (double)columns;
+            double cellHeight = clip.Height / (double)rows;
+            double anchorX = clip.AnchorX > 0 ? clip.AnchorX : manifest.AnchorX;
+            double anchorY = clip.AnchorY > 0 ? clip.AnchorY : manifest.AnchorY;
+
+            double bodyLeft = left * cellWidth;
+            double bodyRight = (right + 1) * cellWidth;
+            double bodyTop = top * cellHeight;
+
+            double measuredHeight = (anchorY - bodyTop) * effective;
+            double measuredHalfWidth = Math.Max(anchorX - bodyLeft, bodyRight - anchorX) * effective;
+
+            if (measuredHeight >= 8.0)
+            {
+                height = Math.Min(measuredHeight, manifest.CanvasHeight * effective);
+            }
+
+            if (measuredHalfWidth >= 8.0)
+            {
+                halfWidth = Math.Min(measuredHalfWidth, manifest.CanvasWidth * effective / 2.0);
+            }
+        }
+
+        private static PetClip FirstClipWithMasks(PetManifest manifest)
+        {
+            if (manifest.Clips == null)
+            {
+                return null;
+            }
+
+            foreach (PetClip clip in manifest.Clips)
+            {
+                if (clip != null && clip.Frames > 0 && clip.Masks != null && clip.Masks.Count > 0)
+                {
+                    return clip;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>把片段所有帧的占用格并成一张外接矩形；帧数据不完整时跳过。</summary>
+        private static bool TryGetMaskBounds(
+            PetClip clip,
+            out int left,
+            out int top,
+            out int right,
+            out int bottom,
+            out int columns,
+            out int rows)
+        {
+            left = int.MaxValue;
+            top = int.MaxValue;
+            right = int.MinValue;
+            bottom = int.MinValue;
+            columns = 0;
+            rows = 0;
+
+            if (clip == null || clip.Masks == null)
+            {
+                return false;
+            }
+
+            foreach (PetFrameMask mask in clip.Masks)
+            {
+                if (mask == null || mask.Empty)
+                {
+                    continue;
+                }
+
+                if (columns == 0)
+                {
+                    columns = mask.Columns;
+                    rows = mask.Rows;
+                }
+                else if (mask.Columns != columns || mask.Rows != rows)
+                {
+                    continue;
+                }
+
+                int frameLeft;
+                int frameTop;
+                int frameRight;
+                int frameBottom;
+                if (!mask.TryGetBounds(out frameLeft, out frameTop, out frameRight, out frameBottom))
+                {
+                    continue;
+                }
+
+                left = Math.Min(left, frameLeft);
+                top = Math.Min(top, frameTop);
+                right = Math.Max(right, frameRight);
+                bottom = Math.Max(bottom, frameBottom);
+            }
+
+            return columns > 0 && right >= left && bottom >= top;
+        }
+
+        /// <summary>
         /// 把窗口夹回工作区：至少留 <paramref name="visible"/> 像素的可抓取范围。
         /// 显示器拔掉、分辨率变化之后桌宠不会跑到屏幕外面再也点不到。
         /// </summary>

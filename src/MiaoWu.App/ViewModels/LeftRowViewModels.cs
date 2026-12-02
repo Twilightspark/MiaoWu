@@ -8,6 +8,19 @@ using MiaoWu.Core.Workspaces;
 
 namespace MiaoWu.App.ViewModels
 {
+    /// <summary>
+    /// 会话行左侧的状态提醒。优先级从高到低：待处理 &gt; 运行中 &gt; 失败或停止 &gt; 已完成。
+    /// 当前激活的会话不显示任何状态点（弹窗 / 过程本身就在眼前）。
+    /// </summary>
+    public enum SessionActivityKind
+    {
+        None = 0,
+        Running = 1,
+        NeedsAttention = 2,
+        Failed = 3,
+        Completed = 4
+    }
+
     /// <summary>行内重命名的公共形状，供视图在失焦时统一提交。</summary>
     public interface IInlineRenameRow
     {
@@ -100,6 +113,69 @@ namespace MiaoWu.App.ViewModels
             get { return Session != null && Session.HasPendingApproval; }
         }
 
+        /// <summary>当前激活的会话不显示状态点；其余会话按主壳汇总的活动状态显示。</summary>
+        private SessionActivityKind VisibleActivity
+        {
+            get
+            {
+                if (IsHeader || Session == null || _owner.IsSessionActive(Session.Id))
+                {
+                    return SessionActivityKind.None;
+                }
+
+                return _owner.GetSessionActivity(Session.Id);
+            }
+        }
+
+        public bool ShowRunning
+        {
+            get { return VisibleActivity == SessionActivityKind.Running; }
+        }
+
+        public bool ShowAttention
+        {
+            get { return VisibleActivity == SessionActivityKind.NeedsAttention; }
+        }
+
+        public bool ShowFailed
+        {
+            get { return VisibleActivity == SessionActivityKind.Failed; }
+        }
+
+        public bool ShowCompleted
+        {
+            get { return VisibleActivity == SessionActivityKind.Completed; }
+        }
+
+        public bool ShowActivity
+        {
+            get
+            {
+                return ShowRunning || ShowAttention || ShowFailed || ShowCompleted;
+            }
+        }
+
+        /// <summary>状态点的读屏名 / tooltip；None 时为空。</summary>
+        public string ActivityText
+        {
+            get
+            {
+                switch (VisibleActivity)
+                {
+                    case SessionActivityKind.Running:
+                        return "正在执行";
+                    case SessionActivityKind.NeedsAttention:
+                        return "需要你处理";
+                    case SessionActivityKind.Failed:
+                        return "执行出错或已停止";
+                    case SessionActivityKind.Completed:
+                        return "已完成";
+                    default:
+                        return string.Empty;
+                }
+            }
+        }
+
         public string Title
         {
             get { return Session == null ? string.Empty : Session.Title; }
@@ -183,6 +259,18 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(TimeText));
             OnPropertyChanged(nameof(PinActionText));
             OnPropertyChanged(nameof(ArchiveActionText));
+            RefreshActivity();
+        }
+
+        /// <summary>状态点的轻量刷新：运行时事件、挂起请求与选中项变化时调用，不重建行。</summary>
+        public void RefreshActivity()
+        {
+            OnPropertyChanged(nameof(ShowRunning));
+            OnPropertyChanged(nameof(ShowAttention));
+            OnPropertyChanged(nameof(ShowFailed));
+            OnPropertyChanged(nameof(ShowCompleted));
+            OnPropertyChanged(nameof(ShowActivity));
+            OnPropertyChanged(nameof(ActivityText));
         }
 
         public void BeginRename()

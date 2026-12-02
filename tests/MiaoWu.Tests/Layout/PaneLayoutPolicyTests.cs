@@ -12,49 +12,39 @@ namespace MiaoWu.Tests.Layout
         {
             PaneLayout layout = _policy.Compute(1440, false);
 
-            Assert.Equal(262, layout.Left, 3);
-            Assert.Equal(590, layout.Middle, 3);
+            Assert.Equal(280, layout.Left, 3);
+            Assert.Equal(572, layout.Middle, 3);
             Assert.Equal(580, layout.Right, 3);
             Assert.False(layout.Degraded);
         }
 
         [Fact]
-        public void MinimumWindowCompressesLeftThenRight()
+        public void MinimumWindowCompressesRightOnly()
         {
-            PaneLayout layout = _policy.Compute(1180, false);
+            PaneLayout layout = _policy.Compute(1152, false);
 
-            Assert.Equal(208, layout.Left, 3);
+            Assert.Equal(280, layout.Left, 3);
             Assert.Equal(480, layout.Middle, 3);
-            Assert.Equal(484, layout.Right, 3);
+            Assert.Equal(384, layout.Right, 3);
             Assert.False(layout.Degraded);
         }
 
         [Fact]
-        public void LeftReachesMinimumBeforeRight()
+        public void NarrowWindowKeepsLeftFixedAndShrinksMiddle()
         {
             PaneLayout layout = _policy.Compute(1386, false);
 
-            Assert.Equal(208, layout.Left, 3);
-            Assert.Equal(590, layout.Middle, 3);
+            Assert.Equal(280, layout.Left, 3);
+            Assert.Equal(518, layout.Middle, 3);
             Assert.Equal(580, layout.Right, 3);
         }
 
         [Fact]
-        public void RightReachesMinimumBeforeMiddle()
+        public void MiddleHitsMinimumAt1152()
         {
-            PaneLayout layout = _policy.Compute(1080, false);
+            PaneLayout layout = _policy.Compute(1152, false);
 
-            Assert.Equal(208, layout.Left, 3);
-            Assert.Equal(480, layout.Middle, 3);
-            Assert.Equal(384, layout.Right, 3);
-        }
-
-        [Fact]
-        public void MiddleHitsMinimumAt1080()
-        {
-            PaneLayout layout = _policy.Compute(1080, false);
-
-            Assert.Equal(208, layout.Left, 3);
+            Assert.Equal(280, layout.Left, 3);
             Assert.Equal(480, layout.Middle, 3);
             Assert.Equal(384, layout.Right, 3);
             Assert.False(layout.Degraded);
@@ -63,47 +53,47 @@ namespace MiaoWu.Tests.Layout
         [Fact]
         public void MinimumWindowSizeComesFromPaneContent()
         {
-            Assert.Equal(1080, _policy.MinimumWindowWidth, 3);
+            Assert.Equal(1152, _policy.MinimumWindowWidth, 3);
             Assert.Equal(760, _policy.MinimumWindowHeight, 3);
         }
 
         [Fact]
-        public void CollapsedLayoutReusesLeftAndGivesWidthToMiddle()
+        public void CollapsedLayoutGivesWidthToMiddle()
         {
             PaneLayout layout = _policy.Compute(1440, true);
 
-            Assert.Equal(262, layout.Left, 3);
-            Assert.Equal(1170, layout.Middle, 3);
+            Assert.Equal(280, layout.Left, 3);
+            Assert.Equal(1152, layout.Middle, 3);
             Assert.Equal(0, layout.Right, 3);
         }
 
         [Fact]
-        public void CollapsedLayoutShrinksLeftAtMinimumWindow()
+        public void CollapsedLayoutAtMinimumWindowKeepsLeftFixed()
         {
-            PaneLayout layout = _policy.Compute(1180, true);
+            PaneLayout layout = _policy.Compute(1152, true);
 
-            Assert.Equal(208, layout.Left, 3);
-            Assert.Equal(964, layout.Middle, 3);
+            Assert.Equal(280, layout.Left, 3);
+            Assert.Equal(864, layout.Middle, 3);
             Assert.Equal(0, layout.Right, 3);
         }
 
         [Fact]
-        public void UserPreferredWidthsWinWhenSpaceAllows()
+        public void RightPreferredWinsWhenSpaceAllows()
         {
-            _policy.SetPreferred(300, 500);
+            _policy.SetPreferred(480);
 
             PaneLayout layout = _policy.Compute(1440, false);
 
-            Assert.Equal(300, layout.Left, 3);
-            Assert.Equal(632, layout.Middle, 3);
-            Assert.Equal(500, layout.Right, 3);
+            Assert.Equal(280, layout.Left, 3);
+            Assert.Equal(672, layout.Middle, 3);
+            Assert.Equal(480, layout.Right, 3);
         }
 
         [Fact]
         public void SplitterMaximumKeepsMiddleAtLeastMinimum()
         {
-            Assert.Equal(308, _policy.GetLeftMaximum(1180, 384), 3);
-            Assert.Equal(484, _policy.GetRightMaximum(1180, 208), 3);
+            Assert.Equal(524, _policy.GetRightMaximum(1292), 3);
+            Assert.Equal(640, _policy.GetRightMaximum(1600), 3);
         }
     }
 }

@@ -14,7 +14,7 @@ namespace MiaoWu.Tests.Layout
             Assert.Equal(900, placement.Height, 3);
             Assert.Equal(560, placement.Left, 3);
             Assert.Equal(246, placement.Top, 3);
-            Assert.Equal(1080, placement.MinimumWidth, 3);
+            Assert.Equal(1152, placement.MinimumWidth, 3);
             Assert.Equal(760, placement.MinimumHeight, 3);
         }
 
@@ -25,7 +25,8 @@ namespace MiaoWu.Tests.Layout
 
             Assert.Equal(1229.4, placement.Width, 3);
             Assert.Equal(728, placement.Height, 3);
-            Assert.Equal(1080, placement.MinimumWidth, 3);
+            Assert.Equal(68.3, placement.Left, 3);
+            Assert.Equal(1152, placement.MinimumWidth, 3);
             Assert.Equal(728, placement.MinimumHeight, 3);
         }
 
@@ -34,9 +35,9 @@ namespace MiaoWu.Tests.Layout
         {
             WindowPlacement placement = WindowPlacementPolicy.Compute(0, 0, 1092, 582);
 
-            Assert.Equal(1080, placement.Width, 3);
+            Assert.Equal(1092, placement.Width, 3);
             Assert.Equal(582, placement.Height, 3);
-            Assert.Equal(1080, placement.MinimumWidth, 3);
+            Assert.Equal(1092, placement.MinimumWidth, 3);
             Assert.Equal(582, placement.MinimumHeight, 3);
         }
 
@@ -47,7 +48,7 @@ namespace MiaoWu.Tests.Layout
 
             Assert.Equal(1440, placement.Width, 3);
             Assert.Equal(900, placement.Height, 3);
-            Assert.Equal(1080, placement.MinimumWidth, 3);
+            Assert.Equal(1152, placement.MinimumWidth, 3);
             Assert.Equal(760, placement.MinimumHeight, 3);
         }
 
@@ -99,9 +100,9 @@ namespace MiaoWu.Tests.Layout
 
             WindowPlacement placement = WindowPlacementPolicy.Compute(0, 0, 1920, 1080, metrics);
 
-            Assert.Equal(1080, placement.Width, 3);
+            Assert.Equal(1152, placement.Width, 3);
             Assert.Equal(760, placement.Height, 3);
-            Assert.Equal(420, placement.Left, 3);
+            Assert.Equal(384, placement.Left, 3);
             Assert.Equal(160, placement.Top, 3);
         }
 

@@ -58,7 +58,7 @@ namespace MiaoWu.App.Views
                 return;
             }
 
-            _source = viewModel.Notifications;
+            _source = viewModel.VisibleNotifications;
             _source.CollectionChanged += OnNotificationsChanged;
         }
 

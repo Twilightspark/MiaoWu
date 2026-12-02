@@ -13,7 +13,8 @@ namespace MiaoWu.Core.Layout
 
         public double DefaultHeight { get; set; } = 900;
 
-        public double MinimumWidth { get; set; } = 1080;
+        /// <summary>最小宽度跟随三栏内容最小宽度（左固定 280 + 中 480 + 右 384 + 两条 4px 分隔条）。</summary>
+        public double MinimumWidth { get; set; } = 1152;
 
         public double MinimumHeight { get; set; } = 760;
 

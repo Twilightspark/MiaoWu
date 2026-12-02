@@ -23,7 +23,25 @@ namespace MiaoWu.Core.Prompt
     }
 
     /// <summary>
-    /// 系统提示装配：preamble（用户配置）+ tools + rules + cwd + state。
+    /// 会话级稳定块：硬约束逐字、技能目录一行一个、压缩摘要。
+    ///
+    /// 它们只在压缩或技能目录变化时改变，因此可以放在系统提示这个稳定前缀里；
+    /// 时间、占用、步骤这类每步都变的内容不进这里（走尾部临时注入）。
+    /// </summary>
+    public sealed class SystemPromptBlocks
+    {
+        /// <summary>用户原话里的硬约束 / 验收标准；逐字保留，压缩后从摘要的“硬约束”段回填。</summary>
+        public string HardConstraints { get; set; }
+
+        /// <summary>可用技能目录，一行一个；正文按需由 <c>skill</c> 工具加载。</summary>
+        public IReadOnlyList<string> SkillCatalog { get; set; }
+
+        /// <summary>8K 过程摘要；每次压缩整体替换。</summary>
+        public string Summary { get; set; }
+    }
+
+    /// <summary>
+    /// 系统提示装配：preamble（用户配置）+ tools + rules + cwd + 技能目录 + 硬约束 + state + 摘要。
     /// P3 每次请求重新装配；分节与增量 patch 留给后续版本。
     /// </summary>
     public static class SystemPromptBuilder
@@ -41,6 +59,16 @@ namespace MiaoWu.Core.Prompt
             string workspaceRoot,
             IReadOnlyList<ToolDefinition> tools,
             SystemPromptState state)
+        {
+            return Build(preamble, workspaceRoot, tools, state, null);
+        }
+
+        public static string Build(
+            string preamble,
+            string workspaceRoot,
+            IReadOnlyList<ToolDefinition> tools,
+            SystemPromptState state,
+            SystemPromptBlocks blocks)
         {
             var builder = new StringBuilder();
             if (!string.IsNullOrWhiteSpace(preamble))
@@ -109,8 +137,64 @@ namespace MiaoWu.Core.Prompt
                 builder.AppendLine("所有相对路径都相对于上面的工作区根目录；不要访问工作区之外的路径。");
             }
 
+            AppendSkillCatalog(builder, blocks == null ? null : blocks.SkillCatalog);
+            AppendHardConstraints(builder, blocks == null ? null : blocks.HardConstraints);
             AppendState(builder, state);
+            AppendSummary(builder, blocks == null ? null : blocks.Summary);
             return builder.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// 前方只放“可用技能目录”，一行一个；正文由 skill 工具按需加载。
+        /// 这样换技能不会改变稳定前缀，缓存不会整段失效。
+        /// </summary>
+        private static void AppendSkillCatalog(StringBuilder builder, IReadOnlyList<string> skills)
+        {
+            if (skills == null || skills.Count == 0)
+            {
+                return;
+            }
+
+            builder.AppendLine();
+            builder.AppendLine("<skills>");
+            foreach (string skill in skills)
+            {
+                if (!string.IsNullOrWhiteSpace(skill))
+                {
+                    builder.AppendLine("- " + skill.Trim());
+                }
+            }
+
+            builder.AppendLine("</skills>");
+            builder.AppendLine("需要某个技能的完整正文时调用 skill 工具按名字加载；不要把目录当正文使用。");
+        }
+
+        /// <summary>硬约束逐字保留：摘要可能被模型转述，这里再放一份，作为双保险。</summary>
+        private static void AppendHardConstraints(StringBuilder builder, string constraints)
+        {
+            if (string.IsNullOrWhiteSpace(constraints))
+            {
+                return;
+            }
+
+            builder.AppendLine();
+            builder.AppendLine("<hard-constraints>");
+            builder.AppendLine("以下是用户明确提出的硬约束与验收标准，必须逐字遵守，优先级高于摘要：");
+            builder.AppendLine(constraints.Trim());
+            builder.AppendLine("</hard-constraints>");
+        }
+
+        /// <summary>压缩摘要作为独立块放在稳定前缀末尾、最近消息之前。</summary>
+        private static void AppendSummary(StringBuilder builder, string summary)
+        {
+            if (string.IsNullOrWhiteSpace(summary))
+            {
+                return;
+            }
+
+            builder.AppendLine();
+            builder.AppendLine("## 会话摘要（较早的对话已压缩，以下摘要替代它们）");
+            builder.AppendLine(summary.Trim());
         }
 
         /// <summary>

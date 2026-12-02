@@ -36,7 +36,8 @@ namespace MiaoWu.Core.Agents.Tools
             ToolNames.JobOutput,
             ToolNames.GetGoal,
             ToolNames.Present,
-            ToolNames.AskUserQuestion
+            ToolNames.AskUserQuestion,
+            ToolNames.RequestCompaction
         };
 
         /// <summary>计划模式下过滤工具声明；关闭时原样返回。</summary>

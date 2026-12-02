@@ -50,6 +50,7 @@ namespace MiaoWu.Infrastructure.Tools
             registry.Register(new GetGoalTool());
             registry.Register(new UpdateGoalTool());
             registry.Register(new ExitPlanModeTool());
+            registry.Register(new RequestCompactionTool());
 
             // 定时任务需要宿主提供投递通道；没有服务时不注册，避免模型调用后必然拿到 schedule_unavailable。
             if (schedules != null)

@@ -399,7 +399,7 @@ namespace MiaoWu.App.ViewModels
             get { return !string.IsNullOrWhiteSpace(Summary); }
         }
 
-        /// <summary>摘要按行去掉 Markdown 标题井号，展开时读起来是六段小节而不是原始标记。</summary>
+        /// <summary>摘要按行去掉 Markdown 标题井号，展开时读起来是七段小节而不是原始标记。</summary>
         public string DisplaySummary
         {
             get

@@ -45,7 +45,9 @@ namespace MiaoWu.Tests.Providers
             Assert.Equal("new-model", appended.Id);
             Assert.Equal("New Model", appended.Name);
             Assert.Equal(ProviderModelCatalogMerge.DefaultContextWindow, appended.ContextWindow);
-            Assert.Equal(ProviderModelCatalogMerge.DefaultMaxOutputTokens, appended.MaxOutputTokens);
+            Assert.Equal(
+                ProviderModelCatalogMerge.DefaultMaxOutputFor(ProviderModelCatalogMerge.DefaultContextWindow),
+                appended.MaxOutputTokens);
         }
 
         [Fact]
@@ -108,7 +110,9 @@ namespace MiaoWu.Tests.Providers
             Assert.Equal("m3", model.Id);
             Assert.Equal("m3", model.Name);
             Assert.Equal(ProviderModelCatalogMerge.DefaultContextWindow, model.ContextWindow);
-            Assert.Equal(ProviderModelCatalogMerge.DefaultMaxOutputTokens, model.MaxOutputTokens);
+            Assert.Equal(
+                ProviderModelCatalogMerge.DefaultMaxOutputFor(ProviderModelCatalogMerge.DefaultContextWindow),
+                model.MaxOutputTokens);
         }
     }
 }

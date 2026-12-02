@@ -7,11 +7,11 @@ namespace MiaoWu.Core.Layout
     /// </summary>
     public sealed class PaneMetrics
     {
-        public double LeftMin { get; set; } = 208;
-
-        public double LeftMax { get; set; } = 320;
-
-        public double LeftDefault { get; set; } = 262;
+        /// <summary>
+        /// 左栏固定 280：会话标题、状态点与工作区名仍要能在一行里放下，但不再提供
+        /// 分隔条拖动；窗口缩放时也不压缩左栏，省出的宽度全部给中栏。
+        /// </summary>
+        public double LeftWidth { get; set; } = 280;
 
         public double RightMin { get; set; } = 384;
 
@@ -27,8 +27,8 @@ namespace MiaoWu.Core.Layout
         public double MinimumHeight { get; set; } = 760;
 
         /// <summary>
-        /// 设计基准窗口宽度：1440 时左栏 262；中栏与右栏默认等宽，
-        /// 扣除卡片留白后实际各 580（策略值 590 / 580，多出的 10 是面板留白与 1px 描边）。
+        /// 设计基准窗口宽度：1440 时左栏 280、右栏 580、中栏 572；
+        /// 扣除卡片留白后中/右实际各约 580。
         /// </summary>
         public double ReferenceWidth { get; set; } = 1440;
     }
@@ -59,10 +59,10 @@ namespace MiaoWu.Core.Layout
     /// <summary>
     /// 三栏宽度策略：
     /// 1. 以 1440 为设计基准；
-    /// 2. 窗口变窄时先压缩左栏（到 208）；中栏不足 480 时再压缩右栏（到 384），中栏保底 480；
-    /// 3. 右栏展开时若中栏仍然够宽，不因为窗口小于基准而额外压缩右栏；
-    /// 4. 折叠右栏时右栏为 0，左栏仍按同一顺序收敛；
-    /// 5. 用户拖动分隔条后，以新的 preferred 宽度为准，窗口缩放仍按上面的顺序让位。
+    /// 2. 左栏固定 280，不参与拖动，也不随窗口缩放变化；
+    /// 3. 窗口变窄时只压缩右栏（到 384），中栏保底 480；
+    /// 4. 折叠右栏时右栏为 0，省出的宽度全部给中栏；
+    /// 5. 右栏仍可由用户拖动，以新的 preferred 宽度为准。
     /// </summary>
     public sealed class PaneLayoutPolicy
     {
@@ -71,23 +71,26 @@ namespace MiaoWu.Core.Layout
         public PaneLayoutPolicy(PaneMetrics metrics)
         {
             _metrics = metrics ?? throw new ArgumentNullException(nameof(metrics));
-            LeftPreferred = metrics.LeftDefault;
             RightPreferred = metrics.RightDefault;
         }
 
-        public double LeftPreferred { get; private set; }
+        /// <summary>左栏宽度恒为固定值；保留该属性用于设置落盘与快照。</summary>
+        public double LeftPreferred
+        {
+            get { return _metrics.LeftWidth; }
+        }
 
         public double RightPreferred { get; private set; }
 
         /// <summary>
-        /// 三栏展开时内容区的最小宽度：左栏、中栏、右栏的最小宽度加两条分隔条。
+        /// 三栏展开时内容区的最小宽度：固定左栏、中栏、右栏的最小宽度加两条分隔条。
         /// 窗口最小宽度由这个值决定，不再单独写死。
         /// </summary>
         public double MinimumWindowWidth
         {
             get
             {
-                return _metrics.LeftMin
+                return _metrics.LeftWidth
                     + _metrics.MiddleMin
                     + _metrics.RightMin
                     + (_metrics.Splitter * 2);
@@ -107,25 +110,14 @@ namespace MiaoWu.Core.Layout
                 windowWidth = _metrics.ReferenceWidth;
             }
 
-            double left = Clamp(LeftPreferred, _metrics.LeftMin, _metrics.LeftMax);
+            double left = _metrics.LeftWidth;
             double right = rightCollapsed
                 ? 0
                 : Clamp(RightPreferred, _metrics.RightMin, _metrics.RightMax);
 
-            double deficit = _metrics.ReferenceWidth - windowWidth;
-            if (deficit > 0)
-            {
-                double leftRoom = Math.Max(0, left - _metrics.LeftMin);
-                double takeLeft = Math.Min(deficit, leftRoom);
-                left -= takeLeft;
-                deficit -= takeLeft;
-            }
-
             double middle = windowWidth - left - right - (_metrics.Splitter * 2);
 
-            // 中栏保底 480：只有中栏真的不够宽时才继续压右栏。
-            // 这样 1440 基准下用户保存的右栏宽度在 1180 / 1344 这类窗口里不会被无谓压缩，
-            // 中/右默认等宽在 1344 与 1440 都能成立。
+            // 中栏保底 480：只有中栏真的不够宽时才继续压右栏；左栏固定，不再参与让位。
             if (!rightCollapsed && middle < _metrics.MiddleMin)
             {
                 double needed = _metrics.MiddleMin - middle;
@@ -146,23 +138,19 @@ namespace MiaoWu.Core.Layout
                 middle < _metrics.MiddleMin);
         }
 
-        public void SetPreferred(double left, double right)
+        /// <summary>右栏宽度偏好；左栏固定，不接受宽度参数。</summary>
+        public void SetPreferred(double right)
         {
-            LeftPreferred = Clamp(left, _metrics.LeftMin, _metrics.LeftMax);
             RightPreferred = Clamp(right, _metrics.RightMin, _metrics.RightMax);
         }
 
-        /// <summary>当前窗口宽度下左栏允许的最大值（保证中栏不低于 480）。</summary>
-        public double GetLeftMaximum(double windowWidth, double rightWidth)
-        {
-            double available = windowWidth - rightWidth - (_metrics.Splitter * 2) - _metrics.MiddleMin;
-            return Math.Max(_metrics.LeftMin, Math.Min(_metrics.LeftMax, available));
-        }
-
         /// <summary>当前窗口宽度下右栏允许的最大值（保证中栏不低于 480）。</summary>
-        public double GetRightMaximum(double windowWidth, double leftWidth)
+        public double GetRightMaximum(double windowWidth)
         {
-            double available = windowWidth - leftWidth - (_metrics.Splitter * 2) - _metrics.MiddleMin;
+            double available = windowWidth
+                - _metrics.LeftWidth
+                - (_metrics.Splitter * 2)
+                - _metrics.MiddleMin;
             return Math.Max(_metrics.RightMin, Math.Min(_metrics.RightMax, available));
         }
 

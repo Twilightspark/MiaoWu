@@ -97,12 +97,12 @@ namespace MiaoWu.Core.Settings
             RequestTimeoutSeconds = 120;
             IdleTimeoutSeconds = 60;
             ToolsEnabled = true;
-            MaxTurnsPerRun = 24;
             MaxToolCallsPerTurn = 8;
-            MaxParallelReadTools = 4;
+            MaxParallelTools = 8;
             ApprovalPolicy = ToolApprovalPolicy.Ask;
             ToolOutput = new ToolOutputSettings();
             Versions = new WorkspaceVersionSettings();
+            Context = new ContextSettings();
             SkillsEnabled = true;
             ContextFilesEnabled = true;
             AutoTitle = true;
@@ -147,11 +147,13 @@ namespace MiaoWu.Core.Settings
 
         public bool ToolsEnabled { get; set; }
 
-        public int MaxTurnsPerRun { get; set; }
-
         public int MaxToolCallsPerTurn { get; set; }
 
-        public int MaxParallelReadTools { get; set; }
+        /// <summary>
+        /// 一步内最多同时执行的工具数（1–16，默认 8）。只读工具、沙箱自动放行的命令与写文件
+        /// 共用这一个池；仍需要审批的调用不进池，按独占形成屏障。
+        /// </summary>
+        public int MaxParallelTools { get; set; }
 
         /// <summary>
         /// 会话级审批策略：Ask 每个需要审批的动作都询问；Never 从不询问（自动放行）。
@@ -163,6 +165,9 @@ namespace MiaoWu.Core.Settings
 
         /// <summary>工作区版本历史（自动保存 / 每轮提问检查点 / 容量上限）。</summary>
         public WorkspaceVersionSettings Versions { get; set; }
+
+        /// <summary>上下文管理：尾部临时注入、最近内容预算与自动压缩阈值（docs/19）。</summary>
+        public ContextSettings Context { get; set; }
 
         public bool SkillsEnabled { get; set; }
 
@@ -223,9 +228,8 @@ namespace MiaoWu.Core.Settings
                 RequestTimeoutSeconds = RequestTimeoutSeconds,
                 IdleTimeoutSeconds = IdleTimeoutSeconds,
                 ToolsEnabled = ToolsEnabled,
-                MaxTurnsPerRun = MaxTurnsPerRun,
                 MaxToolCallsPerTurn = MaxToolCallsPerTurn,
-                MaxParallelReadTools = MaxParallelReadTools,
+                MaxParallelTools = MaxParallelTools,
                 ApprovalPolicy = ApprovalPolicy,
                 ToolOutput = ToolOutput == null
                     ? new ToolOutputSettings()
@@ -236,6 +240,7 @@ namespace MiaoWu.Core.Settings
                         SpillToFile = ToolOutput.SpillToFile
                     },
                 Versions = Versions == null ? new WorkspaceVersionSettings() : Versions.Clone(),
+                Context = Context == null ? new ContextSettings() : Context.Clone(),
                 SkillsEnabled = SkillsEnabled,
                 SkillPaths = SkillPaths == null ? null : new List<string>(SkillPaths),
                 ContextFilesEnabled = ContextFilesEnabled,
@@ -275,9 +280,8 @@ namespace MiaoWu.Core.Settings
 
             value.RequestTimeoutSeconds = Clamp(value.RequestTimeoutSeconds, 15, 600, 120);
             value.IdleTimeoutSeconds = Clamp(value.IdleTimeoutSeconds, 10, 600, 60);
-            value.MaxTurnsPerRun = Clamp(value.MaxTurnsPerRun, 1, 60, 24);
             value.MaxToolCallsPerTurn = Clamp(value.MaxToolCallsPerTurn, 1, 16, 8);
-            value.MaxParallelReadTools = Clamp(value.MaxParallelReadTools, 1, 8, 4);
+            value.MaxParallelTools = Clamp(value.MaxParallelTools, 1, 16, 8);
             if (!Enum.IsDefined(typeof(ToolApprovalPolicy), value.ApprovalPolicy))
             {
                 value.ApprovalPolicy = ToolApprovalPolicy.Ask;
@@ -292,6 +296,7 @@ namespace MiaoWu.Core.Settings
             value.ToolOutput.MaxBytes = Clamp(value.ToolOutput.MaxBytes, 4096, 1048576, 51200);
 
             value.Versions = WorkspaceVersionSettings.Normalize(value.Versions);
+            value.Context = ContextSettings.Normalize(value.Context);
 
             if (value.SkillPaths == null)
             {

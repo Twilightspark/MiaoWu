@@ -152,6 +152,64 @@ namespace MiaoWu.Core.Pets
             return _cells[row * Columns + column];
         }
 
+        /// <summary>
+        /// 这一帧实体格的外接矩形（含边界，单位是格）。整帧透明时返回 false。
+        /// 抛掷物理用待机片段的外接矩形估算「脚底到头顶」和身体半宽，
+        /// 免得把画布上方 / 两侧的透明留白也当成身体。
+        /// </summary>
+        public bool TryGetBounds(out int left, out int top, out int right, out int bottom)
+        {
+            left = 0;
+            top = 0;
+            right = 0;
+            bottom = 0;
+            if (Empty)
+            {
+                return false;
+            }
+
+            int minColumn = Columns;
+            int minRow = Rows;
+            int maxColumn = -1;
+            int maxRow = -1;
+            for (int row = 0; row < Rows; row++)
+            {
+                for (int column = 0; column < Columns; column++)
+                {
+                    if (!_cells[row * Columns + column])
+                    {
+                        continue;
+                    }
+
+                    if (column < minColumn)
+                    {
+                        minColumn = column;
+                    }
+
+                    if (column > maxColumn)
+                    {
+                        maxColumn = column;
+                    }
+
+                    if (row < minRow)
+                    {
+                        minRow = row;
+                    }
+
+                    if (row > maxRow)
+                    {
+                        maxRow = row;
+                    }
+                }
+            }
+
+            left = minColumn;
+            top = minRow;
+            right = maxColumn;
+            bottom = maxRow;
+            return true;
+        }
+
         /// <summary>没有占用格数据时的兜底：整块画布都算命中。</summary>
         public static PetFrameMask Everything(int columns, int rows)
         {

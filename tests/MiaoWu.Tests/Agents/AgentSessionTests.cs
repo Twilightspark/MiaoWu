@@ -285,6 +285,247 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
+        public async Task OutputLimitWithOnlyThinkingIsReportedToTheUi()
+        {
+            _api.Enqueue(new LlmCompleted
+            {
+                Response = new LlmResponse
+                {
+                    Content = new List<LlmContent>
+                    {
+                        new LlmContent { Type = "thinking", Thinking = "推理把输出预算用完了。" }
+                    },
+                    StopReason = StopReason.Length,
+                    Usage = new TokenUsage { Output = 8192 }
+                }
+            });
+
+            IAgentSession session = await CreateSessionAsync("s_output_limit");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("写点东西"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            RunCompletedEvent completed = sink.Events.OfType<RunCompletedEvent>().Single();
+            Assert.Equal(StopReason.Length, completed.StopReason);
+            Assert.True(completed.OutputLimitWithoutText);
+            Assert.True(completed.HitOutputLimit);
+            Assert.Equal(8192, completed.Usage.Output);
+        }
+
+        [Fact]
+        public async Task OutputLimitWithTextIsNotReportedAsEmpty()
+        {
+            _api.Enqueue(new LlmCompleted
+            {
+                Response = new LlmResponse
+                {
+                    Content = new List<LlmContent>
+                    {
+                        new LlmContent { Type = "text", Text = "写了一半的正文。" }
+                    },
+                    StopReason = StopReason.Length
+                }
+            });
+
+            IAgentSession session = await CreateSessionAsync("s_output_limit_text");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("写点东西"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            RunCompletedEvent completed = sink.Events.OfType<RunCompletedEvent>().Single();
+            Assert.Equal(StopReason.Length, completed.StopReason);
+            Assert.False(completed.OutputLimitWithoutText);
+            // 有正文的截断同样是“轮次级命中”，界面也要提示可以继续。
+            Assert.True(completed.HitOutputLimit);
+        }
+
+        [Fact]
+        public async Task RetryableFailureIsRetriedBeforeGivingUp()
+        {
+            // 首 token 之前断流四次，第五次成功：与 DSH 的五次重连一致，整轮不判死。
+            for (int i = 0; i < 4; i++)
+            {
+                _api.EnqueueFailure(new AgentError
+                {
+                    Kind = AgentErrorKind.Network,
+                    Message = "与模型的连接中断。",
+                    Retryable = true,
+                    RetryAfter = TimeSpan.FromMilliseconds(10)
+                });
+            }
+
+            _api.EnqueueText("重试之后成功了。");
+
+            IAgentSession session = await CreateSessionAsync("s_retry_ok");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("断线重试"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Equal(5, _api.Requests.Count);
+            Assert.Equal(4, sink.Events.OfType<LlmRetryEvent>().Count());
+            LlmRetryEvent last = sink.Events.OfType<LlmRetryEvent>().Last();
+            Assert.Equal(5, last.Attempt);
+            Assert.Equal(5, last.MaxAttempts);
+            Assert.Equal("重试之后成功了。", session.Snapshot().Messages.Last().GetText());
+            Assert.Null(session.Snapshot().LastError);
+        }
+
+        [Fact]
+        public async Task RetryStopsAfterFiveAttempts()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                _api.EnqueueFailure(new AgentError
+                {
+                    Kind = AgentErrorKind.Network,
+                    Message = "与模型的连接中断。",
+                    Retryable = true,
+                    RetryAfter = TimeSpan.FromMilliseconds(10)
+                });
+            }
+
+            IAgentSession session = await CreateSessionAsync("s_retry_fail");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("一直断线"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Equal(5, _api.Requests.Count);
+            Assert.Equal(4, sink.Events.OfType<LlmRetryEvent>().Count());
+            Assert.Single(sink.Events.OfType<RunFailedEvent>());
+            Assert.Equal(AgentErrorKind.Network, session.Snapshot().LastError.Kind);
+        }
+
+        [Fact]
+        public async Task ThinkingOnlyFailureIsRetriedAndTheFailedAttemptIsDiscarded()
+        {
+            // 真实现场：opencode-go 在思考流到一半时把连接掐了（“无法从传输连接中读取数据”）。
+            // 只有思考流出、没有正文与工具调用时，这一步可以整步重来。
+            _api.Enqueue(new LlmFailed
+            {
+                Error = new AgentError
+                {
+                    Kind = AgentErrorKind.Network,
+                    Message = "与模型的连接中断。",
+                    Retryable = true,
+                    RetryAfter = TimeSpan.FromMilliseconds(10)
+                },
+                Partial = new LlmResponse
+                {
+                    Content = new List<LlmContent>
+                    {
+                        new LlmContent { Type = "thinking", Thinking = "第一次尝试的思考。" }
+                    },
+                    StopReason = StopReason.Stop
+                }
+            });
+            _api.EnqueueText("重试之后成功了。");
+
+            IAgentSession session = await CreateSessionAsync("s_retry_thinking");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("思考到一半断线"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Equal(2, _api.Requests.Count);
+            Assert.Single(sink.Events.OfType<LlmRetryEvent>());
+
+            AgentMessage assistant = session.Snapshot().Messages.Last();
+            Assert.Equal("重试之后成功了。", assistant.GetText());
+            // 失败那次的思考不能留下来（历史里两次推理拼在一起、界面上还挂着作废内容）。
+            Assert.DoesNotContain(assistant.Blocks, block => block != null && block.Type == "thinking");
+            Assert.Null(session.Snapshot().LastError);
+        }
+
+        [Fact]
+        public async Task FailureAfterVisibleTextIsNotRetried()
+        {
+            _api.Enqueue(
+                new LlmTextDelta { ContentIndex = 0, Delta = "写了一半" },
+                new LlmFailed
+                {
+                    Error = new AgentError
+                    {
+                        Kind = AgentErrorKind.Network,
+                        Message = "与模型的连接中断。",
+                        Retryable = true,
+                        RetryAfter = TimeSpan.FromMilliseconds(10)
+                    }
+                });
+
+            IAgentSession session = await CreateSessionAsync("s_no_retry_text");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("写到一半"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Single(_api.Requests);
+            Assert.Empty(sink.Events.OfType<LlmRetryEvent>());
+            Assert.Single(sink.Events.OfType<RunFailedEvent>());
+
+            AgentMessage assistant = session.Snapshot().Messages.Last();
+            Assert.Equal(AgentMessageStatus.Failed, assistant.Status);
+            Assert.Equal("写了一半", assistant.GetText());
+        }
+
+        [Fact]
+        public async Task FailedStepDropsToolCallsWithoutResults()
+        {
+            // 失败消息里若留着 toolCall 块，下一轮请求就是“有调用、没结果”，端点直接 400。
+            _api.Enqueue(new LlmFailed
+            {
+                Error = new AgentError
+                {
+                    Kind = AgentErrorKind.Network,
+                    Message = "与模型的连接中断。",
+                    Retryable = false
+                },
+                Partial = new LlmResponse
+                {
+                    Content = new List<LlmContent>
+                    {
+                        new LlmContent { Type = "thinking", Thinking = "想好了要读文件。" },
+                        new LlmContent
+                        {
+                            Type = "toolCall",
+                            ToolCallId = "call_1",
+                            ToolName = "read",
+                            ArgumentsJson = "{\"path\":\"a.txt\"}"
+                        }
+                    },
+                    StopReason = StopReason.ToolUse
+                }
+            });
+
+            IAgentSession session = await CreateSessionAsync("s_failed_drop_calls");
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("读一下"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            AgentMessage assistant = session.Snapshot().Messages.Last();
+            Assert.Equal(AgentMessageStatus.Failed, assistant.Status);
+            Assert.DoesNotContain(assistant.Blocks, block => block != null && block.Type == "toolCall");
+        }
+
+        [Fact]
         public async Task ToolTurnProducesToolResultThenSecondAssistant()
         {
             var executor = new FakeToolExecutor();
@@ -521,6 +762,103 @@ namespace MiaoWu.Tests.Agents
 
             Assert.False(session.Snapshot().IsPaused);
             Assert.False((await _store.LoadAsync("s_crash", CancellationToken.None)).IsPaused);
+        }
+
+        [Theory]
+        [InlineData("interrupted")]
+        [InlineData("shutdown")]
+        public async Task StaleAutomaticPauseOnFinishedSessionClearsWhenReopened(string reason)
+        {
+            await _store.CreateAsync(
+                    new MiaoWu.Core.Conversations.ConversationDescriptor
+                    {
+                        SessionId = "s_stale",
+                        WorkspaceId = "w1",
+                        Title = "已经完成的会话",
+                        ProviderId = "p",
+                        ModelId = "m"
+                    },
+                    CancellationToken.None);
+            await _store.AppendMessageAsync(
+                "s_stale",
+                AgentMessage.CreateUser("m_stale_user", "把这件事做完"),
+                CancellationToken.None);
+            AgentMessage assistant = AgentMessage.CreateAssistantPlaceholder("m_stale_assistant", "p", "m");
+            assistant.Blocks.Add(new AgentContentBlock { Type = "text", Text = "已经做完了。" });
+            await _store.AppendMessageAsync("s_stale", assistant, CancellationToken.None);
+            await _store.CompleteMessageAsync("s_stale", assistant, CancellationToken.None);
+
+            // 旧版本留下的自动暂停（崩溃 interrupted / 退出收尾 shutdown）：尾轮其实已经完成。
+            await _store.SetPausedAsync("s_stale", true, reason, CancellationToken.None);
+
+            IAgentSession session = await CreateSessionAsync("s_stale");
+
+            Assert.False(session.Snapshot().IsPaused);
+            Assert.False((await _store.LoadAsync("s_stale", CancellationToken.None)).IsPaused);
+            MiaoWu.Core.Conversations.ConversationIndex index =
+                await _store.LoadIndexAsync(CancellationToken.None);
+            Assert.False(index.Sessions.Single(e => e.SessionId == "s_stale").IsPaused);
+        }
+
+        [Fact]
+        public async Task AutomaticPauseSurvivesReopenWhenAnswerWasInterrupted()
+        {
+            await _store.CreateAsync(
+                    new MiaoWu.Core.Conversations.ConversationDescriptor
+                    {
+                        SessionId = "s_exit",
+                        WorkspaceId = "w1",
+                        Title = "退出时没答完的会话",
+                        ProviderId = "p",
+                        ModelId = "m"
+                    },
+                    CancellationToken.None);
+            await _store.AppendMessageAsync(
+                "s_exit",
+                AgentMessage.CreateUser("m_exit_user", "开始一个长任务"),
+                CancellationToken.None);
+            await _store.AppendMessageAsync(
+                "s_exit",
+                AgentMessage.CreateAssistantPlaceholder("m_exit_assistant", "p", "m"),
+                CancellationToken.None);
+            await _store.SetPausedAsync("s_exit", true, "shutdown", CancellationToken.None);
+
+            IAgentSession session = await CreateSessionAsync("s_exit");
+
+            // 半截回答被退出收尾成 paused：这不是陈旧状态，重开仍要给「继续」。
+            Assert.True(session.Snapshot().IsPaused);
+            Assert.Equal("shutdown", session.Snapshot().PauseReason);
+        }
+
+        [Fact]
+        public async Task ManualPauseSurvivesReopenWhenTurnIsComplete()
+        {
+            await _store.CreateAsync(
+                    new MiaoWu.Core.Conversations.ConversationDescriptor
+                    {
+                        SessionId = "s_manual",
+                        WorkspaceId = "w1",
+                        Title = "手动暂停的会话",
+                        ProviderId = "p",
+                        ModelId = "m"
+                    },
+                    CancellationToken.None);
+            await _store.AppendMessageAsync(
+                "s_manual",
+                AgentMessage.CreateUser("m_manual_user", "先停一下"),
+                CancellationToken.None);
+            AgentMessage assistant = AgentMessage.CreateAssistantPlaceholder("m_manual_assistant", "p", "m");
+            assistant.Blocks.Add(new AgentContentBlock { Type = "text", Text = "停在这里。" });
+            await _store.AppendMessageAsync("s_manual", assistant, CancellationToken.None);
+            await _store.CompleteMessageAsync("s_manual", assistant, CancellationToken.None);
+
+            await _store.SetPausedAsync("s_manual", true, "user", CancellationToken.None);
+
+            IAgentSession session = await CreateSessionAsync("s_manual");
+
+            // 用户手动暂停不能被“尾轮已完成”的自动清理吞掉。
+            Assert.True(session.Snapshot().IsPaused);
+            Assert.Equal("user", session.Snapshot().PauseReason);
         }
 
         [Fact]

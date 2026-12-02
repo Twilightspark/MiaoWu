@@ -30,6 +30,7 @@ namespace MiaoWu.Infrastructure.Providers
         private readonly IAgentErrorClassifier _classifier;
         private readonly AsyncQueue<LlmStreamEvent> _queue = new AsyncQueue<LlmStreamEvent>();
         private readonly CancellationTokenSource _cts;
+        private readonly CancellationToken _callerToken;
         private readonly Task _producer;
         private readonly string _providerId;
         private readonly string _modelId;
@@ -53,6 +54,7 @@ namespace MiaoWu.Infrastructure.Providers
             _providerId = providerId;
             _modelId = modelId;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _callerToken = cancellationToken;
             _producer = Task.Run((Func<Task>)ProducerAsync);
         }
 
@@ -191,6 +193,20 @@ namespace MiaoWu.Infrastructure.Providers
                 {
                     _queue.Enqueue(terminal);
                 }
+            }
+            catch (OperationCanceledException) when (!_callerToken.IsCancellationRequested)
+            {
+                // 外部没有取消，所以这是 HttpClient.Timeout 抛的 TaskCanceledException：
+                // 按超时重试，而不是当成用户取消（以前这里会静默结束，界面像被"中断"）。
+                _queue.Enqueue(new LlmFailed
+                {
+                    Error = new AgentError
+                    {
+                        Kind = AgentErrorKind.Timeout,
+                        Message = "请求超时，正在自动重试。",
+                        Retryable = true
+                    }
+                });
             }
             catch (OperationCanceledException)
             {

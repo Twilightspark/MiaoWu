@@ -207,9 +207,6 @@
   <data name="TopBarAutomation" xml:space="preserve">
     <value>窗口顶栏</value>
   </data>
-  <data name="LeftSplitterAutomation" xml:space="preserve">
-    <value>调整左栏宽度</value>
-  </data>
   <data name="RightSplitterAutomation" xml:space="preserve">
     <value>调整右栏宽度</value>
   </data>

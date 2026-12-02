@@ -4,20 +4,133 @@ using System.Collections.Generic;
 namespace MiaoWu.Core.Pets
 {
     /// <summary>
+    /// 抛掷重力的三档。设置页只暴露「小 / 中 / 大」，具体加速度由这里统一换算，
+    /// 免得界面与物理各写一套数字。
+    /// </summary>
+    public enum PetGravity
+    {
+        /// <summary>轻：下落最慢，适合把宠物当气球甩。</summary>
+        Light = 0,
+
+        /// <summary>中（默认）：比旧版轻一档，抛出去后能看清抛物线。</summary>
+        Medium = 1,
+
+        /// <summary>重：旧版手感，落得干脆。</summary>
+        Heavy = 2
+    }
+
+    /// <summary>重力档位与 config.json 字符串值、DIP/s² 之间的换算。</summary>
+    public static class PetGravityLevels
+    {
+        public const string Light = "light";
+        public const string Medium = "medium";
+        public const string Heavy = "heavy";
+
+        /// <summary>轻档的加速度（DIP/s²）。</summary>
+        public const double LightGravity = 1200.0;
+
+        /// <summary>中档的加速度（DIP/s²）；<see cref="PetPhysicsOptions"/> 的默认值。</summary>
+        public const double MediumGravity = 1800.0;
+
+        /// <summary>重档的加速度（DIP/s²），即 v0.10.1 之前的固定手感。</summary>
+        public const double HeavyGravity = 2400.0;
+
+        /// <summary>轻档的弹性：重力越小越「弹」，甩出去后会在四边来回多次。</summary>
+        public const double LightRestitution = 0.90;
+
+        /// <summary>中档的弹性。</summary>
+        public const double MediumRestitution = 0.82;
+
+        /// <summary>重档的弹性：落得干脆，弹几下就停。</summary>
+        public const double HeavyRestitution = 0.72;
+
+        /// <summary>档位对应的重力加速度。</summary>
+        public static double GravityOf(PetGravity level)
+        {
+            switch (level)
+            {
+                case PetGravity.Light:
+                    return LightGravity;
+                case PetGravity.Heavy:
+                    return HeavyGravity;
+                default:
+                    return MediumGravity;
+            }
+        }
+
+        /// <summary>
+        /// 档位对应的弹性。重力本身只改变飞行时间与弹起高度，不改变撞击次数；
+        /// 要让「小 / 中 / 大」在弹跳次数上也拉开差距，每个档位配一个弹性。
+        /// </summary>
+        public static double RestitutionOf(PetGravity level)
+        {
+            switch (level)
+            {
+                case PetGravity.Light:
+                    return LightRestitution;
+                case PetGravity.Heavy:
+                    return HeavyRestitution;
+                default:
+                    return MediumRestitution;
+            }
+        }
+
+        public static string ToJson(PetGravity level)
+        {
+            switch (level)
+            {
+                case PetGravity.Light:
+                    return Light;
+                case PetGravity.Heavy:
+                    return Heavy;
+                default:
+                    return Medium;
+            }
+        }
+
+        /// <summary>未知 / 损坏值回落到中档，旧配置（没有 gravity 键）也落在中档。</summary>
+        public static PetGravity Parse(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return PetGravity.Medium;
+            }
+
+            string value = text.Trim();
+            if (string.Equals(value, Light, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "small", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "low", StringComparison.OrdinalIgnoreCase))
+            {
+                return PetGravity.Light;
+            }
+
+            if (string.Equals(value, Heavy, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "large", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "high", StringComparison.OrdinalIgnoreCase))
+            {
+                return PetGravity.Heavy;
+            }
+
+            return PetGravity.Medium;
+        }
+    }
+
+    /// <summary>
     /// 抛掷手感参数。长度单位是 DIP，时间单位是秒，所以速度是 DIP/s、重力是 DIP/s²。
-    /// 数值取 [13 §4.5](../docs/13-desktop-pet.md) 的规格：重力 2400、弹性 0.5、地面摩擦 6/s，
-    /// 松手速度上限 1800。这些值不暴露到设置页，改手感直接改这里与单测。
+    /// 默认是中档重力 1800、弹性 0.82、地面摩擦 6/s、空气阻尼 0.5/s、松手速度上限 3000；
+    /// 重力档位由设置页控制，其余数值改手感直接改这里与单测。
     /// </summary>
     public sealed class PetPhysicsOptions
     {
         public PetPhysicsOptions()
         {
-            Gravity = 2400.0;
-            Restitution = 0.5;
+            Gravity = PetGravityLevels.MediumGravity;
+            Restitution = PetGravityLevels.MediumRestitution;
             Friction = 6.0;
-            MaxThrowSpeed = 1800.0;
+            AirDrag = 0.5;
+            MaxThrowSpeed = 3000.0;
             ThrowThreshold = 260.0;
-            MinBounceSpeed = 220.0;
+            MinBounceSpeed = 70.0;
             RestSpeed = 60.0;
             MaxStepSeconds = 1.0 / 60.0;
             MaxCatchUpSeconds = 0.25;
@@ -29,6 +142,15 @@ namespace MiaoWu.Core.Pets
             get { return new PetPhysicsOptions(); }
         }
 
+        /// <summary>按重力档位建一份手感参数：加速度与弹性都随档位变，其余参数与 <see cref="Default"/> 相同。</summary>
+        public static PetPhysicsOptions ForGravity(PetGravity level)
+        {
+            var options = new PetPhysicsOptions();
+            options.Gravity = PetGravityLevels.GravityOf(level);
+            options.Restitution = PetGravityLevels.RestitutionOf(level);
+            return options;
+        }
+
         /// <summary>重力加速度（DIP/s²）。</summary>
         public double Gravity { get; set; }
 
@@ -37,6 +159,9 @@ namespace MiaoWu.Core.Pets
 
         /// <summary>地面摩擦（每秒的指数衰减系数）；只在落地后作用于水平速度。</summary>
         public double Friction { get; set; }
+
+        /// <summary>空气阻尼（每秒的指数衰减系数），飞行中同时作用于水平与垂直速度；没有它，轻档会弹十几秒。</summary>
+        public double AirDrag { get; set; }
 
         /// <summary>松手速度上限，防止一次快速甩动把宠物扔出屏幕外。</summary>
         public double MaxThrowSpeed { get; set; }
@@ -274,7 +399,7 @@ namespace MiaoWu.Core.Pets
             _options = options ?? new PetPhysicsOptions();
             if (_options.MaxThrowSpeed <= 0)
             {
-                _options.MaxThrowSpeed = 1800.0;
+                _options.MaxThrowSpeed = 3000.0;
             }
 
             if (workRight < workLeft)
@@ -406,6 +531,16 @@ namespace MiaoWu.Core.Pets
             double restitution = Clamp(_options.Restitution, 0.0, 0.95);
 
             _velocityY += _options.Gravity * dt;
+
+            // 空气阻尼：没有它，轻档的 0.90 弹性会让猫在屏幕上弹十几秒。
+            double drag = Math.Max(0.0, _options.AirDrag);
+            if (drag > 0)
+            {
+                double decay = Math.Exp(-drag * dt);
+                _velocityX *= decay;
+                _velocityY *= decay;
+            }
+
             _anchorLeft += _velocityX * dt;
             _anchorTop += _velocityY * dt;
 
@@ -416,7 +551,7 @@ namespace MiaoWu.Core.Pets
                 _anchorTop = _workBottom;
                 double impact = Math.Abs(_velocityY);
                 double bounce = impact * restitution;
-                if (bounce > _options.MinBounceSpeed)
+                if (_velocityY > 0 && bounce > _options.MinBounceSpeed)
                 {
                     _velocityY = -bounce;
                     step.Bounced = true;
@@ -429,9 +564,10 @@ namespace MiaoWu.Core.Pets
                     onFloor = true;
                 }
             }
-            else if (_hasCeiling && _anchorTop - _height <= _workTop)
+            else if (_hasCeiling && _velocityY < 0 && _anchorTop - _height <= _workTop)
             {
-                // 天花板：头顶顶到工作区上沿，速度不会穿出去。
+                // 天花板：头顶顶到工作区上沿，速度不会穿出去。只在速度朝上时判定，
+                // 免得从贴着顶部的位置松手时被「向下弹」。
                 _anchorTop = _workTop + _height;
                 double impact = Math.Abs(_velocityY);
                 double bounce = impact * restitution;
@@ -454,8 +590,8 @@ namespace MiaoWu.Core.Pets
                 _anchorLeft = MinLeft;
                 double impact = Math.Abs(_velocityX);
                 double bounce = impact * restitution;
-                _velocityX = bounce > _options.MinBounceSpeed ? bounce : 0.0;
-                if (bounce > _options.MinBounceSpeed
+                _velocityX = _velocityX < 0 && bounce > _options.MinBounceSpeed ? bounce : 0.0;
+                if (_velocityX > 0
                     && (!step.Bounced || step.ImpactSpeed < impact))
                 {
                     step.Bounced = true;
@@ -468,8 +604,8 @@ namespace MiaoWu.Core.Pets
                 _anchorLeft = MaxLeft;
                 double impact = Math.Abs(_velocityX);
                 double bounce = impact * restitution;
-                _velocityX = bounce > _options.MinBounceSpeed ? -bounce : 0.0;
-                if (bounce > _options.MinBounceSpeed
+                _velocityX = _velocityX > 0 && bounce > _options.MinBounceSpeed ? -bounce : 0.0;
+                if (_velocityX < 0
                     && (!step.Bounced || step.ImpactSpeed < impact))
                 {
                     step.Bounced = true;

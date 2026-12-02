@@ -137,6 +137,36 @@ namespace MiaoWu.Core.Agents
                     }
                 }
             }
+            else if (transcript != null
+                && transcript.IsPaused
+                && IsAutomaticPauseReason(transcript.PauseReason)
+                && !transcript.HasUnfinishedTurn
+                && EndsWithCompletedAnswer(transcript))
+            {
+                // 旧版本按“历史里出现过 streaming 消息”判未完成，回答结束很久后仍会在每次
+                // 打开时补一条 interrupted 暂停；退出应用收尾也会留下 shutdown。现在尾轮已完成，
+                // 这类自动暂停就是陈旧状态，直接清掉落回正常；“reason=user”的手动暂停不在此列，
+                // 必须由用户自己恢复。
+                transcript.IsPaused = false;
+                transcript.PauseReason = null;
+                try
+                {
+                    await store.SetPausedAsync(
+                        options.SessionId,
+                        false,
+                        "resume",
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    if (_services.Logger != null)
+                    {
+                        _services.Logger.Warn(
+                            "session.pause",
+                            "陈旧暂停状态的清理失败：" + exception.Message);
+                    }
+                }
+            }
 
             var session = new AgentSession(options, transcript, _services, _upstreamGate);
             session.SummaryChanged += OnSessionSummaryChanged;
@@ -325,6 +355,34 @@ namespace MiaoWu.Core.Agents
             {
                 handler(this, args);
             }
+        }
+
+        /// <summary>
+        /// 自动暂停原因（崩溃 / 错误退出 / 退出收尾）。用户主动暂停写 <c>user</c>，
+        /// 永远不会被打开流程自动恢复。
+        /// </summary>
+        private static bool IsAutomaticPauseReason(string reason)
+        {
+            return string.Equals(reason, "interrupted", StringComparison.Ordinal)
+                || string.Equals(reason, "shutdown", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// 尾轮是否已经给出完整回答。只有这种会话上的自动暂停才是陈旧状态；退出 / 崩溃
+        /// 把最后一条助手消息收成 failed / interrupted 时仍要保留暂停，让输入框给出「继续」。
+        /// </summary>
+        private static bool EndsWithCompletedAnswer(ConversationTranscript transcript)
+        {
+            if (transcript.Messages == null || transcript.Messages.Count == 0)
+            {
+                return false;
+            }
+
+            AgentMessage last = transcript.Messages[transcript.Messages.Count - 1];
+            return last != null
+                && last.Role == AgentMessageRole.Assistant
+                && last.Status == AgentMessageStatus.Completed
+                && last.StopReason != StopReason.ToolUse;
         }
     }
 }

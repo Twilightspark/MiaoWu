@@ -78,7 +78,47 @@ namespace MiaoWu.Infrastructure.Providers
                 }
             }
 
+            // v1 → v2：旧版本把“接口没披露”的输出上限写成 8192，推理模型会把这点预算
+            // 全花在思考上。只改仍然是那个旧默认值、且窗口足够大的模型，其余值不动。
+            if (catalog.SchemaVersion < ProviderCatalog.CurrentSchemaVersion)
+            {
+                ApplyOutputBudgetMigration(catalog);
+                catalog.SchemaVersion = ProviderCatalog.CurrentSchemaVersion;
+            }
+
             return catalog;
+        }
+
+        /// <summary>
+        /// 把旧默认的 8K 输出上限换成按窗口推导的值。窗口小于 32K 的模型保持原样：
+        /// 那种窗口下 8K 输出本身已经是上限。
+        /// </summary>
+        private static void ApplyOutputBudgetMigration(ProviderCatalog catalog)
+        {
+            if (catalog == null || catalog.Providers == null)
+            {
+                return;
+            }
+
+            foreach (ProviderDefinition provider in catalog.Providers)
+            {
+                if (provider == null || provider.Models == null)
+                {
+                    continue;
+                }
+
+                foreach (ModelDefinition model in provider.Models)
+                {
+                    if (model == null
+                        || model.MaxOutputTokens != ProviderCatalog.LegacyMaxOutputTokens
+                        || model.ContextWindow < 32000)
+                    {
+                        continue;
+                    }
+
+                    model.MaxOutputTokens = ModelOutputBudget.ForContext(model.ContextWindow);
+                }
+            }
         }
 
         public void Save(ProviderCatalog catalog)

@@ -783,9 +783,31 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(SessionMoreText));
         }
 
-        public void RefreshViewState()
+        /// <summary>会话行的活动状态由主壳汇总，工作区只做转发。</summary>
+        internal SessionActivityKind GetSessionActivity(string sessionId)
         {
-            OnPropertyChanged(nameof(IsSessionsView));
+            return _left.GetSessionActivity(sessionId);
+        }
+
+        /// <summary>当前工作区里被选中的会话（只有活动工作区的选中项才算激活）。</summary>
+        internal bool IsSessionActive(string sessionId)
+        {
+            return ReferenceEquals(this, _left.ActiveWorkspace)
+                && !string.IsNullOrEmpty(sessionId)
+                && string.Equals(_left.ActiveSessionId, sessionId, StringComparison.Ordinal);
+        }
+
+        /// <summary>状态点变化时只刷新行属性，不重建列表。</summary>
+        public void RefreshSessionActivity()
+        {
+            foreach (SessionRowViewModel row in SessionRows)
+            {
+                row.RefreshActivity();
+            }
+        }
+
+        public void RefreshViewState()
+        {            OnPropertyChanged(nameof(IsSessionsView));
             OnPropertyChanged(nameof(IsFilesView));
             OnPropertyChanged(nameof(ShowSessionList));
             OnPropertyChanged(nameof(ShowFileTree));

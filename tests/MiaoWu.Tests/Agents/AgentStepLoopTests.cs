@@ -170,6 +170,144 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
+        public async Task AutoApprovedApprovalToolsRunTogether()
+        {
+            // write 声明为 Auto：默认权限下要审批，沙箱 / 完全权限自动放行时进并行池。
+            var executor = new ConcurrentExecutor { Concurrency = ToolConcurrency.Parallel };
+            IAgentSession session = await CreateSessionAsync(executor, new ReadWriteDefinitions());
+
+            _api.EnqueueToolCalls(
+                new ScriptedModelApi.ToolCallScript
+                {
+                    Id = "call_a",
+                    Name = "write",
+                    ArgumentsJson = "{\"path\":\"a.txt\",\"content\":\"a\"}"
+                },
+                new ScriptedModelApi.ToolCallScript
+                {
+                    Id = "call_b",
+                    Name = "write",
+                    ArgumentsJson = "{\"path\":\"b.txt\",\"content\":\"b\"}"
+                });
+            _api.EnqueueText("两个文件都写好了。");
+
+            AgentRun run = await session.SendAsync(TextInput("并行写"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Equal(2, executor.MaxConcurrency);
+        }
+
+        [Fact]
+        public async Task CallsThatStillNeedApprovalStaySequential()
+        {
+            var executor = new ConcurrentExecutor { Concurrency = ToolConcurrency.Exclusive };
+            IAgentSession session = await CreateSessionAsync(executor, new ReadWriteDefinitions());
+
+            _api.EnqueueToolCalls(
+                new ScriptedModelApi.ToolCallScript
+                {
+                    Id = "call_a",
+                    Name = "write",
+                    ArgumentsJson = "{\"path\":\"a.txt\",\"content\":\"a\"}"
+                },
+                new ScriptedModelApi.ToolCallScript
+                {
+                    Id = "call_b",
+                    Name = "write",
+                    ArgumentsJson = "{\"path\":\"b.txt\",\"content\":\"b\"}"
+                });
+            _api.EnqueueText("逐个确认后写完。");
+
+            AgentRun run = await session.SendAsync(TextInput("逐个审批"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Equal(1, executor.MaxConcurrency);
+        }
+
+        [Fact]
+        public async Task RunHasNoStepBudget()
+        {
+            var executor = new ImmediateExecutor();
+            IAgentSession session = await CreateSessionAsync(executor, ReadDefinitions());
+
+            // 30 个工具步骤（远超旧版本写死的 24）：一轮不该再有任何步数预算把它截断。
+            for (int i = 0; i < 30; i++)
+            {
+                _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
+                {
+                    Id = "call_" + i,
+                    Name = "read",
+                    ArgumentsJson = "{\"path\":\"a" + i + ".txt\"}"
+                });
+            }
+
+            _api.EnqueueText("三十步之后才收尾。");
+
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("长任务"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            RunCompletedEvent completed = sink.Events.OfType<RunCompletedEvent>().Single();
+            Assert.Equal(31, completed.StepCount);
+            Assert.Equal(31, sink.Events.OfType<StepStartedEvent>().Count());
+            Assert.Equal("三十步之后才收尾。", session.Snapshot().Messages.Last().GetText());
+        }
+        [Fact]
+        public async Task TruncatedStepDropsUnfinishedToolCalls()
+        {
+            var executor = new CountingExecutor();
+            IAgentSession session = await CreateSessionAsync(executor, ReadDefinitions());
+
+            // 参数只写了一半就被 max_tokens 截断：既不能执行（参数不是合法 JSON），
+            // 也不能留进历史（下一条请求会变成“有调用、没结果”）。
+            _api.Enqueue(new LlmCompleted
+            {
+                Response = new LlmResponse
+                {
+                    Content = new List<LlmContent>
+                    {
+                        new LlmContent { Type = "text", Text = "我先读一下" },
+                        new LlmContent
+                        {
+                            Type = "toolCall",
+                            ToolCallId = "call_1",
+                            ToolName = "read",
+                            ArgumentsJson = "{\"path\":\"a"
+                        }
+                    },
+                    StopReason = StopReason.Length,
+                    Usage = new TokenUsage { Input = 10, Output = 4096, Total = 4106 }
+                }
+            });
+
+            var sink = new CollectingSink();
+            session.Subscribe(sink);
+
+            AgentRun run = await session.SendAsync(TextInput("读一下"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            Assert.Equal(0, executor.Executed);
+            Assert.Single(sink.Events.OfType<StepStartedEvent>());
+            Assert.Single(_api.Requests);
+
+            RunCompletedEvent completed = sink.Events.OfType<RunCompletedEvent>().Single();
+            Assert.Equal(StopReason.Length, completed.StopReason);
+            Assert.True(completed.HitOutputLimit);
+            // 有正文，所以不是“只有思考”的那种截断。
+            Assert.False(completed.OutputLimitWithoutText);
+
+            AgentMessage assistant = session.Snapshot().Messages.Last();
+            Assert.Equal(StopReason.Length, assistant.StopReason);
+            Assert.DoesNotContain(assistant.Blocks, block => block != null && block.Type == "toolCall");
+        }
+
+        [Fact]
         public async Task SteerIsInjectedAtNextStepBoundary()
         {
             var executor = new GatedExecutor();
@@ -1185,11 +1323,45 @@ namespace MiaoWu.Tests.Agents
             }
         }
 
-        private sealed class ConcurrentExecutor : IToolExecutor
+        /// <summary>只数执行了几次：用来证明被截断的工具调用没有真的跑。</summary>
+        private sealed class CountingExecutor : IToolExecutor
+        {
+            private int _executed;
+
+            public int Executed
+            {
+                get { return Volatile.Read(ref _executed); }
+            }
+
+            public Task<ToolExecution> ExecuteAsync(
+                ToolCall call,
+                ToolContext context,
+                CancellationToken cancellationToken)
+            {
+                Interlocked.Increment(ref _executed);
+                return Task.FromResult(new ToolExecution
+                {
+                    Call = call,
+                    Risk = ToolRisk.Low,
+                    Decision = ToolExecutionDecision.Auto,
+                    Result = ToolResult.Success(call, "读到了", call.Name, true, false)
+                });
+            }
+        }
+
+        private sealed class ConcurrentExecutor : IToolExecutor, IToolConcurrencyPolicy
         {
             private int _inFlight;
 
             public int MaxConcurrency { get; private set; }
+
+            /// <summary>运行时并发裁决的返回值；默认独占，测试按需覆盖。</summary>
+            public ToolConcurrency Concurrency { get; set; } = ToolConcurrency.Exclusive;
+
+            public ToolConcurrency Resolve(ToolCall call, ToolContext context)
+            {
+                return Concurrency;
+            }
 
             public async Task<ToolExecution> ExecuteAsync(
                 ToolCall call,

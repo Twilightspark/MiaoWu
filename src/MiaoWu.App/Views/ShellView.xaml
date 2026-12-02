@@ -28,7 +28,6 @@
     </UserControl.InputBindings>
 
     <UserControl.Resources>
-        <conv:DoubleToGridLengthConverter x:Key="DoubleToGridLength" />
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </UserControl.Resources>
@@ -115,15 +114,13 @@
         </Grid>
 
         <!-- 三栏主体：左栏通高并与顶栏同色；中栏问答与右栏文件/预览共用一张白色圆角面板，
-             两者之间只保留一条 PaneSplitter 分割线。 -->
+             两者之间只保留一条 PaneSplitter 分割线。左栏固定 280，与内容面板之间只留 4px 底色。 -->
         <Grid x:Name="Body"
               Grid.Row="1"
               Background="{DynamicResource Brush.Side}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="LeftColumn"
-                                  Width="{Binding LeftPaneWidth, Converter={StaticResource DoubleToGridLength}}"
-                                  MinWidth="{StaticResource Metric.Left.Min}"
-                                  MaxWidth="{StaticResource Metric.Left.Max}" />
+                                  Width="{StaticResource GridLength.Left}" />
                 <ColumnDefinition Width="{StaticResource GridLength.Splitter}" />
                 <ColumnDefinition Width="*" MinWidth="{StaticResource Metric.Middle.Min}" />
             </Grid.ColumnDefinitions>
@@ -132,16 +129,7 @@
                                 Grid.Column="0"
                                 DataContext="{Binding Left}" />
 
-            <controls:PaneSplitter x:Name="LeftSplitter"
-                                   Grid.Column="1"
-                                   Panel.ZIndex="10"
-                                   Style="{StaticResource PaneSplitter}"
-                                   Value="{Binding LeftPaneWidth, Mode=TwoWay}"
-                                   Minimum="{StaticResource Metric.Left.Min}"
-                                   Maximum="{Binding LeftPaneMax}"
-                                   IsRight="False"
-                                   AutomationProperties.AutomationId="LeftSplitter"
-                                   AutomationProperties.Name="{x:Static res:Strings.LeftSplitterAutomation}" />
+            <!-- 左栏与中栏之间不再放 PaneSplitter：宽度固定，鼠标移过去也不变成拖拽光标。 -->
 
             <!-- 一块白色圆角表面同时承载问答与文件/预览；右栏折叠时问答自动占满。
                  定时任务页面打开时整块表面换成任务页，左栏仍是同一块壳。 -->

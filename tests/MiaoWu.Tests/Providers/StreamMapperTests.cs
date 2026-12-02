@@ -42,6 +42,25 @@ namespace MiaoWu.Tests.Providers
             Assert.Equal("gpt-test", completed.Response.ModelId);
         }
 
+        [Theory]
+        // OpenAI 官方写 length，部分兼容网关（与 Anthropic 风格）写 max_tokens：
+        // 两者都必须是“输出被截断”，不能被当成正常收尾。
+        [InlineData("length")]
+        [InlineData("max_tokens")]
+        public void OpenAiMapsOutputLimitFinishReason(string finishReason)
+        {
+            var mapper = new OpenAiStreamMapper();
+            Map(
+                mapper,
+                "{\"choices\":[{\"delta\":{\"content\":\"写了一半\"},\"finish_reason\":\""
+                    + finishReason
+                    + "\"}]}");
+
+            var completed = mapper.Finish() as LlmCompleted;
+            Assert.NotNull(completed);
+            Assert.Equal(StopReason.Length, completed.Response.StopReason);
+        }
+
         [Fact]
         public void OpenAiMapsReasoningAndToolCalls()
         {
