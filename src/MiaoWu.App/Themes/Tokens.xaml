@@ -287,6 +287,15 @@
     <sys:Double x:Key="Metric.Market.Switch.Knob">16</sys:Double>
     <sys:Double x:Key="Metric.Market.FileRow.Height">36</sys:Double>
     <sys:Double x:Key="Metric.Market.Empty.Icon">72</sys:Double>
+
+    <!-- 个人知识页：页头 64 / 筛选 44 / 行 52 / 详情头 72 / 导入 480（docs/06 §9.2）。 -->
+    <sys:Double x:Key="Metric.Knowledge.Header.Height">64</sys:Double>
+    <sys:Double x:Key="Metric.Knowledge.Filter.Height">44</sys:Double>
+    <sys:Double x:Key="Metric.Knowledge.Row.Height">52</sys:Double>
+    <sys:Double x:Key="Metric.Knowledge.Detail.Header">72</sys:Double>
+    <sys:Double x:Key="Metric.Knowledge.Import.Width">480</sys:Double>
+    <sys:Double x:Key="Metric.Knowledge.Chip.Height">28</sys:Double>
+    <sys:Double x:Key="Metric.Knowledge.Body.MaxWidth">720</sys:Double>
     <sys:Double x:Key="Metric.Notification.Gap">9</sys:Double>
     <!-- 待处理弹窗（审批 / 提问）覆盖输入卡：卡片宽度跟内容列，最大高度约等于输入卡的 3 倍，
          超过后整栈滚动，而不是把正文截断。 -->
@@ -439,6 +448,9 @@
     <Thickness x:Key="Pad.Market.CardRow">14,0</Thickness>
     <Thickness x:Key="Pad.Market.Empty">24</Thickness>
     <Thickness x:Key="Margin.Market.Empty">0,18,0,0</Thickness>
+    <Thickness x:Key="Pad.Knowledge.Row">10,8,10,8</Thickness>
+    <Thickness x:Key="Margin.Knowledge.Detail">20,0,0,0</Thickness>
+    <Thickness x:Key="Margin.Knowledge.Section">2,22,0,8</Thickness>
 
     <!-- 会话消息流：内容列与输入卡同宽（`Margin.ContentColumn` 28 + `Metric.Composer.MaxWidth` 720），
          行内不再留左右边距；轮次间距 18，轮内 10 -->

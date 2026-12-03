@@ -1,0 +1,1209 @@
+<UserControl x:Class="MiaoWu.App.Views.KnowledgePageView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:MiaoWu.App.Converters"
+             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
+             xmlns:knowledge="clr-namespace:MiaoWu.Core.Knowledge;assembly=MiaoWu.Core"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             mc:Ignorable="d"
+             d:DesignWidth="1040"
+             d:DesignHeight="760"
+             x:Name="Root"
+             Focusable="False"
+             Background="{DynamicResource Brush.Canvas}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             AllowDrop="True"
+             DragOver="OnDragOver"
+             Drop="OnDrop"
+             PreviewKeyDown="OnPreviewKeyDown">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
+        <conv:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibility" />
+
+        <!-- 筛选 chip：28 高，选中是浅底 + 1px 描边，与定时任务页同一档。 -->
+        <Style x:Key="KnowledgeChipItem" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="{StaticResource Metric.Knowledge.Chip.Height}" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="FontSize" Value="{StaticResource Font.Body.Size}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.ComposerButton}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Tab}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.TabBorder}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KnowledgeChipList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource KnowledgeChipItem}" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 详情分段：正文 / 关系 / 来源，与左栏「会话 / 文件」同一套分段。 -->
+        <Style x:Key="KnowledgeTabItem" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="{StaticResource Metric.Segment.Height}" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Padding" Value="{StaticResource Pad.Segment}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="FontSize" Value="{StaticResource Font.Segment.Size}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.SegmentItem}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Canvas}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.TabBorder}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 列表行：52 高，选中 Brush.Sel，悬停 Brush.Hover。 -->
+        <Style x:Key="KnowledgeRowItem" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="{StaticResource Metric.Knowledge.Row.Height}" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="Padding" Value="{StaticResource Pad.Knowledge.Row}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.Row}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KnowledgeRowList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource KnowledgeRowItem}" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+        </Style>
+
+        <!-- 标题 13/20、摘要 12/16、元信息 11/16：行盒合计 36，
+             正好填满 52 行扣掉上下 8 的内衬，摘要不会被下一行裁掉。 -->
+        <Style x:Key="KnowledgeRowTitle" TargetType="TextBlock" BasedOn="{StaticResource Text.H3}">
+            <Setter Property="LineHeight" Value="{StaticResource Font.List.Line}" />
+            <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <Style x:Key="KnowledgeRowSummary" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
+            <Setter Property="FontSize" Value="{StaticResource Font.Reasoning.Size}" />
+            <Setter Property="LineHeight" Value="{StaticResource Font.Group.Line}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <Style x:Key="KnowledgeSectionLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
+            <Setter Property="Margin" Value="{StaticResource Margin.Knowledge.Section}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
+        </Style>
+
+        <Style x:Key="KnowledgeFieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
+            <Setter Property="Margin" Value="0,12,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
+        </Style>
+
+        <Style x:Key="KnowledgeCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line2}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Schedules.Card}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <Style x:Key="KnowledgeBadge" TargetType="Border">
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="Background" Value="{DynamicResource Brush.Tab}" />
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Button}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <ContextMenu x:Key="KnowledgePageMenu" x:Shared="False">
+            <MenuItem Header="{x:Static res:Strings.KnowledgeLint}"
+                      Command="{Binding PlacementTarget.DataContext.LintCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <MenuItem Header="{x:Static res:Strings.KnowledgeSettingsMenu}"
+                      Command="{Binding PlacementTarget.DataContext.OpenSettingsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <Separator />
+            <MenuItem Header="{x:Static res:Strings.KnowledgeOpenFolder}"
+                      Command="{Binding PlacementTarget.DataContext.OpenKnowledgeFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <MenuItem Header="{x:Static res:Strings.KnowledgeCloseTooltip}"
+                      Command="{Binding PlacementTarget.DataContext.CloseCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+        </ContextMenu>
+
+        <ContextMenu x:Key="KnowledgeDetailMenu" x:Shared="False">
+            <MenuItem Header="{x:Static res:Strings.KnowledgeTemplates}"
+                      Command="{Binding PlacementTarget.DataContext.GenerateCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                      Visibility="{Binding PlacementTarget.DataContext.IsTemplate, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="复制页面 id"
+                      Command="{Binding PlacementTarget.DataContext.CopyIdCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+        </ContextMenu>
+    </UserControl.Resources>
+
+    <Grid Margin="{StaticResource Pad.Schedules.Page}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 64：标题 + 统计 + 搜索 / 导入 / 整理 / ⋯。 -->
+        <Grid Grid.Row="0" Height="{StaticResource Metric.Knowledge.Header.Height}">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Style="{StaticResource Icon.Stroke.Exact}"
+                      Data="{StaticResource Ico.Browse}"
+                      Stroke="{DynamicResource Brush.Text2}" />
+                <TextBlock Margin="9,0,0,0"
+                           VerticalAlignment="Center"
+                           Text="{x:Static res:Strings.PersonalKnowledge}"
+                           Style="{StaticResource Text.PageTitle}" />
+                <TextBlock Margin="10,0,0,0"
+                           VerticalAlignment="Center"
+                           Text="{Binding StatsText}"
+                           Style="{StaticResource Text.Meta}" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <Button Height="{StaticResource Metric.ActionBar.Height}"
+                        Padding="{StaticResource Pad.Button.Primary}"
+                        Style="{StaticResource Button.Ghost}"
+                        Click="OnSearchClick"
+                        Content="{x:Static res:Strings.KnowledgeSearch}"
+                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeSearch}"
+                        KeyboardNavigation.TabIndex="0" />
+                <Button Margin="8,0,0,0"
+                        Height="{StaticResource Metric.ActionBar.Height}"
+                        Padding="{StaticResource Pad.Button.Primary}"
+                        Style="{StaticResource Button.Primary}"
+                        Command="{Binding ImportCommand}"
+                        Content="{x:Static res:Strings.KnowledgeImport}"
+                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeImport}"
+                        KeyboardNavigation.TabIndex="1" />
+                <Button Margin="8,0,0,0"
+                        Height="{StaticResource Metric.ActionBar.Height}"
+                        Padding="{StaticResource Pad.Button.Primary}"
+                        Style="{StaticResource Button.Ghost}"
+                        Command="{Binding OrganizeCommand}"
+                        Content="{x:Static res:Strings.KnowledgeOrganize}"
+                        ToolTip="{x:Static res:Strings.KnowledgeOrganize}"
+                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeOrganize}"
+                        KeyboardNavigation.TabIndex="2" />
+                <Button x:Name="PageMenuButton"
+                        Margin="8,0,0,0"
+                        Style="{StaticResource Button.Icon}"
+                        Click="OnPageMenuClick"
+                        ContextMenu="{StaticResource KnowledgePageMenu}"
+                        ToolTip="{x:Static res:Strings.KnowledgeActions}"
+                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeActions}"
+                        KeyboardNavigation.TabIndex="3">
+                    <Path Style="{StaticResource Icon.Solid}"
+                          Data="{StaticResource Ico.More}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- 筛选 44：类型 chip 在左，搜索框在右（Ctrl+F 直接跳进来）；体检报告整块替换内容区。 -->
+        <Grid Grid.Row="1" Height="{StaticResource Metric.Knowledge.Filter.Height}" Margin="0,0,0,12"
+              Visibility="{Binding IsLintOpen, Converter={StaticResource InverseBoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ListBox Grid.Column="0"
+                     Style="{StaticResource KnowledgeChipList}"
+                     ItemsSource="{Binding Filters}"
+                     SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
+                     AutomationProperties.Name="{x:Static res:Strings.KnowledgeFilterAutomation}"
+                     KeyboardNavigation.TabIndex="10">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Grid Grid.Column="1" Width="240" Margin="12,0,0,0">
+                <TextBox x:Name="SearchBox"
+                         Height="{StaticResource Metric.ActionBar.Height}"
+                         Padding="{StaticResource Pad.Schedules.Field}"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         VerticalContentAlignment="Center"
+                         AutomationProperties.Name="{x:Static res:Strings.KnowledgeSearchHint}"
+                         KeyboardNavigation.TabIndex="11" />
+                <TextBlock Margin="10,0,0,0"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False"
+                           Text="{x:Static res:Strings.KnowledgeSearchHint}"
+                           Style="{StaticResource Text.Body}"
+                           Foreground="{DynamicResource Brush.Text3}"
+                           Visibility="{Binding SearchText, Converter={StaticResource EmptyStringToVisibility}}" />
+            </Grid>
+        </Grid>
+
+        <!-- 内容列最宽 1040：左侧列表 53%，详情 47%。 -->
+        <Grid Grid.Row="2"
+              x:Name="KnowledgeContent"
+              SizeChanged="OnKnowledgeContentSizeChanged"
+              MaxWidth="{StaticResource Metric.Schedules.Content.MaxWidth}"
+              HorizontalAlignment="Stretch">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Margin="0,0,18,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 只读 / 不可用横幅。 -->
+                <Border Grid.Row="0"
+                        Margin="0,0,0,10"
+                        Padding="10,8"
+                        Background="{DynamicResource Brush.WarningSoft}"
+                        CornerRadius="{StaticResource Radius.Button}"
+                        Visibility="{Binding HasBanner, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{Binding BannerText}"
+                               Style="{StaticResource Text.Body}"
+                               Foreground="{DynamicResource Brush.Text}"
+                               TextWrapping="Wrap" />
+                </Border>
+
+                <Grid Grid.Row="1">
+                    <ListBox x:Name="PageList"
+                             Style="{StaticResource KnowledgeRowList}"
+                             ItemsSource="{Binding Items}"
+                             SelectedItem="{Binding Selected, Mode=TwoWay}"
+                             AutomationProperties.Name="{x:Static res:Strings.PersonalKnowledge}"
+                             KeyboardNavigation.TabIndex="12">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 状态点：stable 绿、draft 灰、stale 琥珀、archived 空心。 -->
+                                    <Ellipse x:Name="StatusDot"
+                                             Width="{StaticResource Metric.Chat.StatusDot}"
+                                             Height="{StaticResource Metric.Chat.StatusDot}"
+                                             Margin="3,7,0,0"
+                                             VerticalAlignment="Top"
+                                             Fill="{DynamicResource Brush.Text3}" />
+
+                                    <Grid Grid.Column="1" Margin="8,0,0,0">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="RowTitle"
+                                                       Grid.Column="0"
+                                                       Margin="0,0,10,0"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding Title}"
+                                                       Style="{StaticResource KnowledgeRowTitle}" />
+                                            <StackPanel Grid.Column="1"
+                                                        Orientation="Horizontal"
+                                                        VerticalAlignment="Center">
+                                                <Border Margin="8,0,0,0"
+                                                        Style="{StaticResource KnowledgeBadge}"
+                                                        Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="{Binding BadgeText}"
+                                                               Style="{StaticResource Text.Meta}" />
+                                                </Border>
+                                                <TextBlock Margin="8,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding MetaText}"
+                                                           Style="{StaticResource Text.Meta}" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock Grid.Row="1"
+                                                   Text="{Binding SummaryText}"
+                                                   Style="{StaticResource KnowledgeRowSummary}" />
+                                    </Grid>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Status}" Value="{x:Static knowledge:KnowledgePageStatus.Stable}">
+                                        <Setter TargetName="StatusDot" Property="Fill" Value="{DynamicResource Brush.Success}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="{x:Static knowledge:KnowledgePageStatus.Stale}">
+                                        <Setter TargetName="StatusDot" Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Status}" Value="{x:Static knowledge:KnowledgePageStatus.Archived}">
+                                        <Setter TargetName="StatusDot" Property="Fill" Value="Transparent" />
+                                        <Setter TargetName="StatusDot" Property="Stroke" Value="{DynamicResource Brush.Text3}" />
+                                        <Setter TargetName="StatusDot" Property="StrokeThickness" Value="1" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- 空态：72 品牌标记 + 一句话 + 导入 / 从会话归档。 -->
+                    <StackPanel Margin="{StaticResource Pad.Market.Empty}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}">
+                        <Image Width="{StaticResource Metric.Market.Empty.Icon}"
+                               Height="{StaticResource Metric.Market.Empty.Icon}"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="pack://application:,,,/MiaoWu;component/Assets/Branding/MiaoWu.ico" />
+                        <TextBlock Margin="{StaticResource Margin.Market.Empty}"
+                                   HorizontalAlignment="Center"
+                                   Text="{Binding EmptyTitle}"
+                                   Style="{StaticResource Text.H2}"
+                                   TextAlignment="Center" />
+                        <TextBlock MaxWidth="420"
+                                   Margin="0,6,0,0"
+                                   HorizontalAlignment="Center"
+                                   Text="{Binding EmptyText}"
+                                   Style="{StaticResource Text.Empty}" />
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,16,0,0"
+                                    HorizontalAlignment="Center"
+                                    Visibility="{Binding ShowEmptyActions, Converter={StaticResource BoolToVisibility}}">
+                            <Button MinWidth="96"
+                                    Height="{StaticResource Metric.Field.Height}"
+                                    Style="{StaticResource Button.Primary}"
+                                    Command="{Binding ImportCommand}"
+                                    Content="{x:Static res:Strings.KnowledgeImport}"
+                                    AutomationProperties.Name="{x:Static res:Strings.KnowledgeImport}"
+                                    KeyboardNavigation.TabIndex="13" />
+                            <Button MinWidth="96"
+                                    Margin="8,0,0,0"
+                                    Height="{StaticResource Metric.Field.Height}"
+                                    Style="{StaticResource Button.Ghost}"
+                                    Command="{Binding ArchiveCommand}"
+                                    Content="{x:Static res:Strings.KnowledgeArchive}"
+                                    AutomationProperties.Name="{x:Static res:Strings.KnowledgeArchive}"
+                                    KeyboardNavigation.TabIndex="14" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- 详情：选中页面后从右侧 180ms 滑出到 47%。 -->
+            <controls:CollapsiblePane x:Name="KnowledgeDetailPane"
+                                      Grid.Column="1"
+                                      IsCollapsed="{Binding IsDetailCollapsed}"
+                                      DurationMilliseconds="{StaticResource Motion.PanelMs}">
+                <Border Width="{Binding ElementName=KnowledgeDetailPane, Path=ExpandedWidth}"
+                        HorizontalAlignment="Right"
+                        BorderBrush="{DynamicResource Brush.Line2}"
+                        BorderThickness="1,0,0,0">
+                    <Grid Margin="{StaticResource Pad.Schedules.Detail}"
+                          Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- 详情头 72：标题 / 元信息 / 正文·关系·来源。 -->
+                        <Grid Grid.Row="0" Height="{StaticResource Metric.Knowledge.Detail.Header}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Margin="0,0,8,0"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding Detail.Title}"
+                                           Style="{StaticResource Text.H2}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center">
+                                    <Button x:Name="DetailMenuButton"
+                                            DataContext="{Binding Detail}"
+                                            Style="{StaticResource Button.Icon}"
+                                            Click="OnDetailMenuClick"
+                                            ContextMenu="{StaticResource KnowledgeDetailMenu}"
+                                            ToolTip="{x:Static res:Strings.KnowledgeActions}"
+                                            AutomationProperties.Name="{x:Static res:Strings.KnowledgeActions}"
+                                            KeyboardNavigation.TabIndex="20">
+                                        <Path Style="{StaticResource Icon.Solid}"
+                                              Data="{StaticResource Ico.More}"
+                                              Fill="{DynamicResource Brush.Text3}" />
+                                    </Button>
+                                    <Button Margin="8,0,0,0"
+                                            Style="{StaticResource Button.Icon}"
+                                            Command="{Binding CollapseCommand}"
+                                            ToolTip="收起详情"
+                                            AutomationProperties.Name="收起详情"
+                                            KeyboardNavigation.TabIndex="21">
+                                        <Path Style="{StaticResource Icon}"
+                                              Data="{StaticResource Ico.ChevronRight}"
+                                              Fill="{DynamicResource Brush.Text3}" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Grid.Row="1"
+                                       Margin="0,1,0,0"
+                                       Text="{Binding Detail.MetaText}"
+                                       Style="{StaticResource Text.Meta}"
+                                       TextTrimming="CharacterEllipsis" />
+
+                            <Border Grid.Row="2"
+                                    Margin="0,6,0,0"
+                                    Padding="1"
+                                    HorizontalAlignment="Left"
+                                    Background="{DynamicResource Brush.Sel}"
+                                    CornerRadius="{StaticResource Radius.Segment}">
+                                <ListBox Style="{StaticResource KnowledgeChipList}"
+                                         ItemsSource="{Binding Detail.Tabs}"
+                                         SelectedItem="{Binding Detail.SelectedTab, Mode=TwoWay}"
+                                         AutomationProperties.Name="{x:Static res:Strings.KnowledgeTabsAutomation}"
+                                         KeyboardNavigation.TabIndex="22">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource KnowledgeTabItem}" />
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                        </Grid>
+
+                        <!-- review: pending 的琥珀条。 -->
+                        <Border Grid.Row="1"
+                                Margin="0,0,0,10"
+                                Padding="10,8"
+                                Background="{DynamicResource Brush.WarningSoft}"
+                                CornerRadius="{StaticResource Radius.Button}"
+                                Visibility="{Binding Detail.HasPendingReview, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Detail.ReviewText}"
+                                       Style="{StaticResource Text.Body}"
+                                       Foreground="{DynamicResource Brush.Text}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <!-- 正文：Markdown 块模板，最大 720。 -->
+                        <ScrollViewer Grid.Row="2"
+                                      Padding="0,0,12,0"
+                                      Style="{StaticResource ScrollViewer.Overlay}"
+                                      Visibility="{Binding Detail.IsBody, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding Detail.Blocks}"
+                                              Margin="0,8,0,0"
+                                              MaxWidth="{StaticResource Metric.Knowledge.Body.MaxWidth}"
+                                              HorizontalAlignment="Left"
+                                              Focusable="False" />
+                                <TextBlock Margin="0,8,0,0"
+                                           Text="{Binding Detail.ErrorText}"
+                                           Style="{StaticResource Text.Body}"
+                                           Foreground="{DynamicResource Brush.Warning}"
+                                           TextWrapping="Wrap"
+                                           Visibility="{Binding Detail.HasError, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 模板「结构」：与正文共用块渲染。 -->
+                        <ScrollViewer Grid.Row="2"
+                                      Padding="0,0,12,0"
+                                      Style="{StaticResource ScrollViewer.Overlay}"
+                                      Visibility="{Binding Detail.IsStructure, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="模板结构：固定标题、写作要求与示例。"
+                                           Style="{StaticResource Text.Meta}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,10" />
+                                <ItemsControl ItemsSource="{Binding Detail.Blocks}"
+                                              Margin="0,8,0,0"
+                                              MaxWidth="{StaticResource Metric.Knowledge.Body.MaxWidth}"
+                                              HorizontalAlignment="Left"
+                                              Focusable="False" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 关系页签：反向链接 / 出链 / 相关页 / 同来源页。 -->
+                        <ScrollViewer Grid.Row="2"
+                                      Padding="0,0,12,0"
+                                      Style="{StaticResource ScrollViewer.Overlay}"
+                                      Visibility="{Binding Detail.IsRelations, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="没有反向链接、出链或相关页。整理这份来源后会自动补上关系。"
+                                           Style="{StaticResource Text.Empty}"
+                                           HorizontalAlignment="Left"
+                                           MaxWidth="420"
+                                           Margin="0,4,0,0"
+                                           Visibility="{Binding Detail.HasRelations, Converter={StaticResource InverseBoolToVisibility}}" />
+
+                                <StackPanel Visibility="{Binding Detail.HasInbound, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="反向链接" Style="{StaticResource KnowledgeSectionLabel}" />
+                                    <ItemsControl ItemsSource="{Binding Detail.Inbound}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Height="{StaticResource Metric.Hit.Min}"
+                                                        Padding="2,0"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding DataContext.Detail.SelectRelationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Title}">
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   Style="{StaticResource Text.ListRow}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock HorizontalAlignment="Right"
+                                                                   Text="{Binding MetaText}"
+                                                                   Style="{StaticResource Text.Meta}" />
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding Detail.HasOutbound, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="出链" Style="{StaticResource KnowledgeSectionLabel}" />
+                                    <ItemsControl ItemsSource="{Binding Detail.Outbound}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Height="{StaticResource Metric.Hit.Min}"
+                                                        Padding="2,0"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding DataContext.Detail.SelectRelationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Title}">
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   Style="{StaticResource Text.ListRow}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock HorizontalAlignment="Right"
+                                                                   Text="{Binding MetaText}"
+                                                                   Style="{StaticResource Text.Meta}" />
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding Detail.HasRelated, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="相关页" Style="{StaticResource KnowledgeSectionLabel}" />
+                                    <ItemsControl ItemsSource="{Binding Detail.Related}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Height="{StaticResource Metric.Hit.Min}"
+                                                        Padding="2,0"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding DataContext.Detail.SelectRelationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Title}">
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   Style="{StaticResource Text.ListRow}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock HorizontalAlignment="Right"
+                                                                   Text="{Binding MetaText}"
+                                                                   Style="{StaticResource Text.Meta}" />
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding Detail.HasSameSource, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="同来源页" Style="{StaticResource KnowledgeSectionLabel}" />
+                                    <ItemsControl ItemsSource="{Binding Detail.SameSource}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Height="{StaticResource Metric.Hit.Min}"
+                                                        Padding="2,0"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding DataContext.Detail.SelectRelationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Title}">
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   Style="{StaticResource Text.ListRow}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock HorizontalAlignment="Right"
+                                                                   Text="{Binding MetaText}"
+                                                                   Style="{StaticResource Text.Meta}" />
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 来源页签：raw 路径 + 打开原文 / 重新整理。 -->
+                        <ScrollViewer Grid.Row="2"
+                                      Padding="0,0,12,0"
+                                      Style="{StaticResource ScrollViewer.Overlay}"
+                                      Visibility="{Binding Detail.IsSources, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="这一页没有记录来源。"
+                                           Style="{StaticResource Text.Empty}"
+                                           HorizontalAlignment="Left"
+                                           MaxWidth="420"
+                                           Margin="0,4,0,0"
+                                           Visibility="{Binding Detail.HasSources, Converter={StaticResource InverseBoolToVisibility}}" />
+
+                                <ItemsControl ItemsSource="{Binding Detail.Sources}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,0,8"
+                                                    Padding="12,8"
+                                                    Style="{StaticResource KnowledgeCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding DisplayPath}"
+                                                                   Style="{StaticResource Text.Code}"
+                                                                   TextWrapping="NoWrap"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding RawPath}"
+                                                                   AutomationProperties.Name="{Binding AutomationName}" />
+                                                        <TextBlock Margin="0,2,0,0"
+                                                                   Text="{Binding StatusText}"
+                                                                   Style="{StaticResource Text.Meta}"
+                                                                   TextWrapping="Wrap"
+                                                                   Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1"
+                                                            Height="{StaticResource Metric.Button.Primary.Height}"
+                                                            Padding="8,0"
+                                                            Style="{StaticResource Button.Ghost}"
+                                                            Command="{Binding DataContext.Detail.OpenSourceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="打开原文"
+                                                            AutomationProperties.Name="打开原文"
+                                                            KeyboardNavigation.TabIndex="30" />
+                                                    <Button Grid.Column="2"
+                                                            Margin="6,0,0,0"
+                                                            Height="{StaticResource Metric.Button.Primary.Height}"
+                                                            Padding="8,0"
+                                                            Style="{StaticResource Button.Ghost}"
+                                                            Command="{Binding DataContext.Detail.CompileSourceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="重新整理"
+                                                            IsEnabled="{Binding CanCompile}"
+                                                            AutomationProperties.Name="重新整理"
+                                                            KeyboardNavigation.TabIndex="31" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 模板「变量」：变量清单 + 从模板生成。 -->
+                        <ScrollViewer Grid.Row="2"
+                                      Padding="0,0,12,0"
+                                      Style="{StaticResource ScrollViewer.Overlay}"
+                                      Visibility="{Binding Detail.IsVariables, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="模板变量" Style="{StaticResource KnowledgeSectionLabel}" Margin="2,0,0,8" />
+                                <ItemsControl ItemsSource="{Binding Detail.Variables}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Margin="0,0,0,4"
+                                                       Text="{Binding}"
+                                                       Style="{StaticResource Text.Code}"
+                                                       AutomationProperties.Name="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="这个模板没有声明变量。"
+                                           Style="{StaticResource Text.Meta}"
+                                           Visibility="{Binding Detail.HasVariables, Converter={StaticResource InverseBoolToVisibility}}" />
+                                <Button Margin="0,14,0,0"
+                                        HorizontalAlignment="Left"
+                                        Height="{StaticResource Metric.Field.Height}"
+                                        MinWidth="120"
+                                        Style="{StaticResource Button.Primary}"
+                                        Command="{Binding Detail.GenerateCommand}"
+                                        Content="{x:Static res:Strings.KnowledgeTemplates}"
+                                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeTemplates}"
+                                        KeyboardNavigation.TabIndex="32" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </controls:CollapsiblePane>
+
+            <!-- 体检报告：盖住左右两列，按级别分组；导入面板 ZIndex 更高。 -->
+            <Grid Grid.ColumnSpan="2"
+                  Panel.ZIndex="30"
+                  Background="{DynamicResource Brush.Canvas}"
+                  Visibility="{Binding IsLintOpen, Converter={StaticResource BoolToVisibility}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Height="{StaticResource Metric.Knowledge.Detail.Header}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Static res:Strings.KnowledgeLintReport}"
+                                   Style="{StaticResource Text.H2}" />
+                        <TextBlock Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding LintSummary}"
+                                   Style="{StaticResource Text.Meta}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center">
+                        <Button Height="{StaticResource Metric.ActionBar.Height}"
+                                Padding="{StaticResource Pad.Button.Primary}"
+                                Style="{StaticResource Button.Ghost}"
+                                Command="{Binding SemanticLintCommand}"
+                                Content="语义检查"
+                                AutomationProperties.Name="语义检查"
+                                KeyboardNavigation.TabIndex="40" />
+                        <Button Margin="8,0,0,0"
+                                Height="{StaticResource Metric.ActionBar.Height}"
+                                Padding="{StaticResource Pad.Button.Primary}"
+                                Style="{StaticResource Button.Ghost}"
+                                Command="{Binding RunLintCommand}"
+                                Content="重新体检"
+                                AutomationProperties.Name="重新体检"
+                                KeyboardNavigation.TabIndex="41" />
+                        <Button Margin="8,0,0,0"
+                                Style="{StaticResource Button.Icon}"
+                                Command="{Binding CloseLintCommand}"
+                                ToolTip="关闭体检报告"
+                                AutomationProperties.Name="关闭体检报告"
+                                KeyboardNavigation.TabIndex="42">
+                            <Path Style="{StaticResource Icon}"
+                                  Data="{StaticResource Ico.Close}"
+                                  Fill="{DynamicResource Brush.Text3}" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <ScrollViewer Grid.Row="1"
+                              Padding="0,0,12,0"
+                              Style="{StaticResource ScrollViewer.Overlay}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding LintGeneratedText}"
+                                   Style="{StaticResource Text.Meta}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8" />
+
+                        <TextBlock Text="没有发现问题。"
+                                   Style="{StaticResource Text.Empty}"
+                                   HorizontalAlignment="Left"
+                                   MaxWidth="420"
+                                   Margin="0,10,0,0"
+                                   Visibility="{Binding ShowLintEmpty, Converter={StaticResource BoolToVisibility}}" />
+
+                        <ItemsControl ItemsSource="{Binding LintGroups}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="{StaticResource Margin.Knowledge.Section}">
+                                            <TextBlock Text="{Binding Title}"
+                                                       Style="{StaticResource Text.Body}"
+                                                       FontWeight="{StaticResource Font.Weight.Medium}"
+                                                       Foreground="{DynamicResource Brush.Text2}" />
+                                            <TextBlock Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding CountText}"
+                                                       Style="{StaticResource Text.Meta}" />
+                                        </StackPanel>
+                                        <ItemsControl ItemsSource="{Binding Findings}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Margin="0,0,0,8"
+                                                            Padding="12,8"
+                                                            Style="{StaticResource KnowledgeCard}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Border Style="{StaticResource KnowledgeBadge}" Margin="0,0,6,0">
+                                                                        <TextBlock Text="{Binding Code}" Style="{StaticResource Text.Meta}" />
+                                                                    </Border>
+                                                                    <TextBlock Text="{Binding Title}"
+                                                                               VerticalAlignment="Center"
+                                                                               Style="{StaticResource Text.Body}"
+                                                                               FontWeight="{StaticResource Font.Weight.Medium}"
+                                                                               TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                                <TextBlock Margin="0,2,0,0"
+                                                                           Text="{Binding Detail}"
+                                                                           Style="{StaticResource Text.Meta}"
+                                                                           TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1"
+                                                                        Orientation="Horizontal"
+                                                                        VerticalAlignment="Center">
+                                                                <Button Height="{StaticResource Metric.Button.Primary.Height}"
+                                                                        Padding="8,0"
+                                                                        Style="{StaticResource Button.Ghost}"
+                                                                        Command="{Binding DataContext.OpenFindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Content="打开"
+                                                                        Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}"
+                                                                        AutomationProperties.Name="{Binding AutomationName}"
+                                                                        KeyboardNavigation.TabIndex="43" />
+                                                                <Button Margin="6,0,0,0"
+                                                                        Height="{StaticResource Metric.Button.Primary.Height}"
+                                                                        Padding="8,0"
+                                                                        Style="{StaticResource Button.Ghost}"
+                                                                        Command="{Binding DataContext.IgnoreFindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Content="忽略"
+                                                                        AutomationProperties.Name="忽略这条发现"
+                                                                        KeyboardNavigation.TabIndex="44" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Grid.Row="2" Margin="{StaticResource Margin.Schedules.Footer}">
+                    <TextBlock VerticalAlignment="Center"
+                               Text="{Binding StatusText}"
+                               Style="{StaticResource Text.Meta}"
+                               TextTrimming="CharacterEllipsis" />
+                    <Button HorizontalAlignment="Right"
+                            Height="{StaticResource Metric.Button.Primary.Height}"
+                            Padding="{StaticResource Pad.Button.Primary}"
+                            Style="{StaticResource Button.Ghost}"
+                            Command="{Binding ExportLintCommand}"
+                            Content="导出报告"
+                            AutomationProperties.Name="导出体检报告"
+                            KeyboardNavigation.TabIndex="45" />
+                </Grid>
+            </Grid>
+
+            <!-- 导入：右侧 480 滑出，盖住列表与详情。 -->
+            <controls:CollapsiblePane x:Name="KnowledgeImportPane"
+                                      Grid.ColumnSpan="2"
+                                      Panel.ZIndex="40"
+                                      HorizontalAlignment="Right"
+                                      IsCollapsed="{Binding IsImportCollapsed}"
+                                      ExpandedWidth="{StaticResource Metric.Knowledge.Import.Width}"
+                                      DurationMilliseconds="{StaticResource Motion.PanelMs}">
+                <Border Width="{Binding ElementName=KnowledgeImportPane, Path=ExpandedWidth}"
+                        Background="{DynamicResource Brush.Canvas}"
+                        BorderBrush="{DynamicResource Brush.Line2}"
+                        BorderThickness="1,0,0,0">
+                    <Grid Margin="20,0,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Height="{StaticResource Metric.Knowledge.Detail.Header}">
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="{x:Static res:Strings.KnowledgeImportTitle}"
+                                       Style="{StaticResource Text.H2}" />
+                            <Button HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource Button.Icon}"
+                                    Command="{Binding CloseImportCommand}"
+                                    ToolTip="关闭导入"
+                                    AutomationProperties.Name="关闭导入"
+                                    KeyboardNavigation.TabIndex="50">
+                                <Path Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.Close}"
+                                      Fill="{DynamicResource Brush.Text3}" />
+                            </Button>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1"
+                                      Padding="0,0,12,0"
+                                      Style="{StaticResource ScrollViewer.Overlay}">
+                            <StackPanel>
+                                <ListBox Style="{StaticResource KnowledgeChipList}"
+                                         ItemsSource="{Binding ImportModes}"
+                                         SelectedItem="{Binding SelectedImportMode, Mode=TwoWay}"
+                                         AutomationProperties.Name="导入类型"
+                                         KeyboardNavigation.TabIndex="51">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- 文件 / 文件夹：路径输入 + 浏览。 -->
+                                <StackPanel Visibility="{Binding IsFileImport, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="文件路径" Style="{StaticResource KnowledgeFieldLabel}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0"
+                                                 Height="{StaticResource Metric.Field.Height}"
+                                                 Padding="{StaticResource Pad.Schedules.Field}"
+                                                 Text="{Binding ImportPath, UpdateSourceTrigger=PropertyChanged}"
+                                                 VerticalContentAlignment="Center"
+                                                 IsEnabled="{Binding IsImportInputEnabled}"
+                                                 AutomationProperties.Name="导入文件路径"
+                                                 KeyboardNavigation.TabIndex="52" />
+                                        <Button Grid.Column="1"
+                                                Margin="8,0,0,0"
+                                                Height="{StaticResource Metric.Field.Height}"
+                                                Padding="{StaticResource Pad.Button.Primary}"
+                                                Style="{StaticResource Button.Ghost}"
+                                                Command="{Binding BrowseCommand}"
+                                                Content="浏览"
+                                                Visibility="{Binding CanBrowse, Converter={StaticResource BoolToVisibility}}"
+                                                AutomationProperties.Name="浏览文件"
+                                                KeyboardNavigation.TabIndex="53" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsFolderImport, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="文件夹路径" Style="{StaticResource KnowledgeFieldLabel}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0"
+                                                 Height="{StaticResource Metric.Field.Height}"
+                                                 Padding="{StaticResource Pad.Schedules.Field}"
+                                                 Text="{Binding ImportPath, UpdateSourceTrigger=PropertyChanged}"
+                                                 VerticalContentAlignment="Center"
+                                                 IsEnabled="{Binding IsImportInputEnabled}"
+                                                 AutomationProperties.Name="导入文件夹路径"
+                                                 KeyboardNavigation.TabIndex="54" />
+                                        <Button Grid.Column="1"
+                                                Margin="8,0,0,0"
+                                                Height="{StaticResource Metric.Field.Height}"
+                                                Padding="{StaticResource Pad.Button.Primary}"
+                                                Style="{StaticResource Button.Ghost}"
+                                                Command="{Binding BrowseCommand}"
+                                                Content="浏览"
+                                                Visibility="{Binding CanBrowse, Converter={StaticResource BoolToVisibility}}"
+                                                AutomationProperties.Name="浏览文件夹"
+                                                KeyboardNavigation.TabIndex="55" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsUrlImport, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="网页地址" Style="{StaticResource KnowledgeFieldLabel}" />
+                                    <TextBox Height="{StaticResource Metric.Field.Height}"
+                                             Padding="{StaticResource Pad.Schedules.Field}"
+                                             Text="{Binding ImportUrl, UpdateSourceTrigger=PropertyChanged}"
+                                             VerticalContentAlignment="Center"
+                                             IsEnabled="{Binding IsImportInputEnabled}"
+                                             AutomationProperties.Name="网页地址"
+                                             KeyboardNavigation.TabIndex="56" />
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsTextImport, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="正文" Style="{StaticResource KnowledgeFieldLabel}" />
+                                    <TextBox Height="160"
+                                             Padding="{StaticResource Pad.Schedules.TextArea}"
+                                             Text="{Binding ImportText, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalContentAlignment="Top"
+                                             VerticalScrollBarVisibility="Auto"
+                                             IsEnabled="{Binding IsImportInputEnabled}"
+                                             AutomationProperties.Name="粘贴正文"
+                                             KeyboardNavigation.TabIndex="57" />
+                                </StackPanel>
+
+                                <TextBlock Text="标题（可选）" Style="{StaticResource KnowledgeFieldLabel}" />
+                                <TextBox Height="{StaticResource Metric.Field.Height}"
+                                         Padding="{StaticResource Pad.Schedules.Field}"
+                                         Text="{Binding ImportTitle, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalContentAlignment="Center"
+                                         IsEnabled="{Binding IsImportInputEnabled}"
+                                         AutomationProperties.Name="来源标题"
+                                         KeyboardNavigation.TabIndex="58" />
+
+                                <TextBlock Text="标签（用空格或逗号分隔）" Style="{StaticResource KnowledgeFieldLabel}" />
+                                <TextBox Height="{StaticResource Metric.Field.Height}"
+                                         Padding="{StaticResource Pad.Schedules.Field}"
+                                         Text="{Binding ImportTags, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalContentAlignment="Center"
+                                         IsEnabled="{Binding IsImportInputEnabled}"
+                                         AutomationProperties.Name="来源标签"
+                                         KeyboardNavigation.TabIndex="59" />
+
+                                <CheckBox Margin="0,14,0,0"
+                                          Content="立即编译"
+                                          IsChecked="{Binding ImportCompile, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsImportInputEnabled}"
+                                          AutomationProperties.Name="立即编译"
+                                          KeyboardNavigation.TabIndex="60" />
+
+                                <TextBlock Margin="0,10,0,0"
+                                           Text="{Binding ImportStatus}"
+                                           Style="{StaticResource Text.Body}"
+                                           Foreground="{DynamicResource Brush.Text2}"
+                                           TextWrapping="Wrap"
+                                           Visibility="{Binding HasImportStatus, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2"
+                                    Margin="{StaticResource Margin.Schedules.Footer}"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Right">
+                            <Button MinWidth="104"
+                                    Height="{StaticResource Metric.Field.Height}"
+                                    Style="{StaticResource Button.Primary}"
+                                    Command="{Binding StartImportCommand}"
+                                    Content="{Binding ImportActionText}"
+                                    AutomationProperties.Name="开始导入"
+                                    KeyboardNavigation.TabIndex="61" />
+                            <Button Margin="8,0,0,0"
+                                    Height="{StaticResource Metric.Field.Height}"
+                                    Style="{StaticResource Button.Ghost}"
+                                    Command="{Binding CancelImportCommand}"
+                                    Content="{Binding ImportCancelLabel}"
+                                    AutomationProperties.Name="取消或关闭导入"
+                                    KeyboardNavigation.TabIndex="62" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </controls:CollapsiblePane>
+        </Grid>
+    </Grid>
+</UserControl>

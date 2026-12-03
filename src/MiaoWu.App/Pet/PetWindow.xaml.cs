@@ -23,7 +23,7 @@ namespace MiaoWu.App.Pet
     /// <item><c>WM_MOUSEACTIVATE</c> 回 <c>MA_NOACTIVATE</c>：按下鼠标也不激活。</item>
     /// </list>
     /// 右键菜单挂在窗口上（WPF <see cref="ContextMenu"/>，独立 Popup），按鼠标点的位置弹出，
-    /// 菜单项只有「打开窗口」与「关闭桌宠」两项；关闭会真正关掉 <c>ui.pet.enabled</c>，
+    /// 菜单项是「逗猫模式」「打开窗口」与「关闭桌宠」三项；关闭会真正关掉 <c>ui.pet.enabled</c>，
     /// 之后要到托盘或设置 → 宠物里重新打开。
     /// </summary>
     public partial class PetWindow : Window
@@ -44,6 +44,7 @@ namespace MiaoWu.App.Pet
 
         private HwndSource _source;
         private ContextMenu _menu;
+        private MenuItem _teaseItem;
         private MenuItem _closeItem;
         private bool _pressed;
         private bool _dragging;
@@ -63,6 +64,12 @@ namespace MiaoWu.App.Pet
         /// <summary>点在这里算不算点到猫（参数是 0..1 的归一化坐标）。</summary>
         public Func<double, double, bool> HitTest { get; set; }
 
+        /// <summary>
+        /// 逗猫模式期间整窗口让鼠标穿透：全屏逗猫棒层在猫上面，猫身上不能再截走 MouseMove，
+        /// 否则逗猫棒一移到猫身上就停住，看起来像光标和棒子分家。
+        /// </summary>
+        public bool InputPassthrough { get; set; }
+
         /// <summary>右键菜单（离屏验收直接读它检查条目与文案）。</summary>
         public ContextMenu Menu
         {
@@ -77,6 +84,9 @@ namespace MiaoWu.App.Pet
 
         /// <summary>拖拽结束：宿主保存位置，并按松手速度决定要不要抛出去。</summary>
         public event EventHandler<PetDragFinishedEventArgs> DragFinished;
+
+        /// <summary>右键菜单「逗猫模式」：进入全屏逗猫棒模式。</summary>
+        public event EventHandler TeaserRequested;
 
         /// <summary>右键菜单「打开窗口」。</summary>
         public event EventHandler OpenWindowRequested;
@@ -176,6 +186,41 @@ namespace MiaoWu.App.Pet
             return animation;
         }
 
+        /// <summary>
+        /// 逗猫模式的朝向：素材约定朝左跑，<paramref name="direction"/> 为 1（向右）时水平镜像，
+        /// 为 -1 / 0 时恢复原朝向。镜像只动画面，不动窗口位置。
+        /// </summary>
+        public void SetFacing(int direction)
+        {
+            Facing.ScaleX = direction > 0 ? -1.0 : 1.0;
+        }
+
+        /// <summary>
+        /// 没有跑动素材时的替代：整只猫小幅上下颠，让「在跑」这件事仍然看得出来。
+        /// 有跑动片段时宿主不会开它。
+        /// </summary>
+        public void SetRunBob(bool running)
+        {
+            if (!running)
+            {
+                RunBob.BeginAnimation(TranslateTransform.YProperty, null);
+                RunBob.Y = 0;
+                return;
+            }
+
+            var animation = new DoubleAnimation
+            {
+                From = 0,
+                To = -3,
+                Duration = new Duration(TimeSpan.FromMilliseconds(170)),
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+
+            RunBob.BeginAnimation(TranslateTransform.YProperty, animation);
+        }
+
         /// <summary>收起已经打开的右键菜单（宿主关闭窗口前先关，避免 Popup 留在桌面上）。</summary>
         public void CloseMenu()
         {
@@ -197,8 +242,18 @@ namespace MiaoWu.App.Pet
             menu.PlacementTarget = this;
             menu.Placement = PlacementMode.MousePoint;
 
-            var openItem = new MenuItem();
             Style itemStyle = TryFindResource("MenuItem.Card") as Style;
+            _teaseItem = new MenuItem();
+            if (itemStyle != null)
+            {
+                _teaseItem.Style = itemStyle;
+            }
+
+            _teaseItem.Header = "逗猫模式";
+            _teaseItem.Icon = CreateMenuIcon("Ico.Sparkle");
+            _teaseItem.Click += OnTeaseClick;
+
+            var openItem = new MenuItem();
             if (itemStyle != null)
             {
                 openItem.Style = itemStyle;
@@ -218,6 +273,7 @@ namespace MiaoWu.App.Pet
             _closeItem.Icon = CreateMenuIcon("Ico.WindowClose");
             _closeItem.Click += OnCloseClick;
 
+            menu.Items.Add(_teaseItem);
             menu.Items.Add(openItem);
             menu.Items.Add(_closeItem);
             _menu = menu;
@@ -240,6 +296,20 @@ namespace MiaoWu.App.Pet
             }
 
             return path;
+        }
+
+        private void OnTeaseClick(object sender, RoutedEventArgs e)
+        {
+            CloseMenu();
+
+            EventHandler handler = TeaserRequested;
+            if (handler == null)
+            {
+                return;
+            }
+
+            // 菜单的点击栈里直接弹全屏窗口会留下一个捕获鼠标的 Popup；排到下一个消息再进模式。
+            Dispatcher.BeginInvoke(new Action(() => handler(this, EventArgs.Empty)));
         }
 
         private void OnOpenWindowClick(object sender, RoutedEventArgs e)
@@ -312,6 +382,11 @@ namespace MiaoWu.App.Pet
 
         private bool IsOpaqueAt(int screenX, int screenY)
         {
+            if (InputPassthrough)
+            {
+                return false;
+            }
+
             Func<double, double, bool> hitTest = HitTest;
             if (hitTest == null)
             {

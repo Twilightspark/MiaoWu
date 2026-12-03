@@ -35,6 +35,9 @@ namespace MiaoWu.App.ViewModels
         private string _inlineError;
         private bool _isSchedulesOpen;
         private bool _isMarketOpen;
+        private bool _isKnowledgeOpen;
+        private bool _isKnowledgeEnabled = true;
+        private bool _hasKnowledgeAttention;
 
         public LeftPaneViewModel(
             ISessionCatalog sessionCatalog,
@@ -66,6 +69,7 @@ namespace MiaoWu.App.ViewModels
             OpenSettingsCommand = new RelayCommand(RaiseSettingsRequested);
             OpenMarketplaceCommand = new RelayCommand(RaiseMarketplaceRequested);
             OpenScheduledTasksCommand = new RelayCommand(RaiseScheduledTasksRequested);
+            OpenPersonalKnowledgeCommand = new RelayCommand(RaisePersonalKnowledgeRequested);
             InstallUpdateCommand = new RelayCommand(InstallReadyUpdate);
             NewSessionCommand = new RelayCommand(RaiseNewSessionRequested, () => _activeWorkspace != null);
             SearchCommand = new RelayCommand(() => { }, () => false);
@@ -126,6 +130,9 @@ namespace MiaoWu.App.ViewModels
 
         /// <summary>用户点击“定时任务”。由主壳打开整页任务页。</summary>
         public event EventHandler ScheduledTasksRequested;
+
+        /// <summary>用户点击“个人知识”。由主壳打开整页知识页。</summary>
+        public event EventHandler PersonalKnowledgeRequested;
 
         /// <summary>活动工作区的选中会话变化（含首次加载与新建后选中）。</summary>
         public event EventHandler SessionSelectionChanged;
@@ -210,8 +217,37 @@ namespace MiaoWu.App.ViewModels
             get { return _isMarketOpen; }
         }
 
-        /// <summary>主壳在页面切换后同步两个整页入口的选中态。</summary>
-        public void SetPageStates(bool schedulesOpen, bool marketOpen)
+        /// <summary>个人知识整页是否打开；左栏入口据此显示选中态。</summary>
+        public bool IsKnowledgeOpen
+        {
+            get { return _isKnowledgeOpen; }
+        }
+
+        /// <summary>有未处理体检结果时，个人知识入口图标右侧显示 6px 琥珀点。</summary>
+        public bool HasKnowledgeAttention
+        {
+            get { return _hasKnowledgeAttention; }
+        }
+
+        /// <summary>个人知识是否启用；关闭后入口隐藏，文件保留。</summary>
+        public bool IsKnowledgeEnabled
+        {
+            get { return _isKnowledgeEnabled; }
+        }
+
+        public void SetKnowledgeEnabled(bool enabled)
+        {
+            if (_isKnowledgeEnabled == enabled)
+            {
+                return;
+            }
+
+            _isKnowledgeEnabled = enabled;
+            OnPropertyChanged(nameof(IsKnowledgeEnabled));
+        }
+
+        /// <summary>主壳在页面切换后同步三个整页入口的选中态。</summary>
+        public void SetPageStates(bool schedulesOpen, bool marketOpen, bool knowledgeOpen)
         {
             if (_isSchedulesOpen != schedulesOpen)
             {
@@ -224,6 +260,24 @@ namespace MiaoWu.App.ViewModels
                 _isMarketOpen = marketOpen;
                 OnPropertyChanged(nameof(IsMarketOpen));
             }
+
+            if (_isKnowledgeOpen != knowledgeOpen)
+            {
+                _isKnowledgeOpen = knowledgeOpen;
+                OnPropertyChanged(nameof(IsKnowledgeOpen));
+            }
+        }
+
+        /// <summary>主壳在知识页加载 / 体检后同步未处理发现的提醒点。</summary>
+        public void SetKnowledgeAttention(bool hasAttention)
+        {
+            if (_hasKnowledgeAttention == hasAttention)
+            {
+                return;
+            }
+
+            _hasKnowledgeAttention = hasAttention;
+            OnPropertyChanged(nameof(HasKnowledgeAttention));
         }
 
         public string InlineError
@@ -305,6 +359,8 @@ namespace MiaoWu.App.ViewModels
         public RelayCommand OpenMarketplaceCommand { get; }
 
         public RelayCommand OpenScheduledTasksCommand { get; }
+
+        public RelayCommand OpenPersonalKnowledgeCommand { get; }
 
         /// <summary>左栏设置按钮右侧的更新入口：拉起已下载的安装程序。</summary>
         public RelayCommand InstallUpdateCommand { get; }
@@ -1039,6 +1095,11 @@ namespace MiaoWu.App.ViewModels
         private void RaiseScheduledTasksRequested()
         {
             ScheduledTasksRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void RaisePersonalKnowledgeRequested()
+        {
+            PersonalKnowledgeRequested?.Invoke(this, EventArgs.Empty);
         }
 
         private void RaiseStateChanged()

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents;
 using MiaoWu.Core.Agents.Tools;
+using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
 using MiaoWu.Infrastructure;
@@ -902,6 +903,45 @@ namespace MiaoWu.Tests.Agents
 
             Assert.Contains(tail, e => e is RunCompletedEvent);
             Assert.Equal(0, CountSubscribers(session));
+        }
+
+        /// <summary>
+        /// 运行时上下文快照写进 JSONL 的 <c>context.snapshot</c>，但不进消息流；
+        /// 重新打开会话后投影状态能恢复，下一轮不会凭空再注入一份同样的内容。
+        /// </summary>
+        [Fact]
+        public async Task RuntimeContextSnapshotReplaysWithoutDuplicating()
+        {
+            const string id = "s_runtime_ctx";
+            IAgentSession session = await CreateSessionAsync(id);
+
+            _api.EnqueueText("第一答");
+            AgentRun first = await session.SendAsync(TextInput("第一问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(first.Completion);
+            await WaitIdleAsync(session);
+
+            ConversationTranscript transcript = await _store.LoadAsync(id, CancellationToken.None);
+            Assert.Single(transcript.RuntimeContexts);
+            Assert.DoesNotContain(
+                transcript.Messages,
+                m => m.GetText().Contains("<system-reminder>"));
+            Assert.NotNull(transcript.RuntimeContexts[0].AnchorMessageId);
+            Assert.NotEmpty(transcript.RuntimeContexts[0].Sections);
+
+            await _runtime.CloseAsync(id, CancellationToken.None);
+
+            IAgentSession resumed = await CreateSessionAsync(id);
+            _api.EnqueueText("第二答");
+            AgentRun second = await resumed.SendAsync(TextInput("第二问"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(second.Completion);
+            await WaitIdleAsync(resumed);
+
+            LlmRequest request = _api.LastRequest;
+            Assert.Equal(
+                1,
+                request.Messages.Count(m => m.GetPlainText().StartsWith(
+                    "<system-reminder>",
+                    StringComparison.Ordinal)));
         }
 
         private async Task<IAgentSession> CreateSessionAsync(

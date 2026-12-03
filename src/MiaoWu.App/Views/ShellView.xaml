@@ -199,6 +199,10 @@
                                           DataContext="{Binding Market}"
                                           Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
 
+                    <views:KnowledgePageView x:Name="KnowledgePage"
+                                             DataContext="{Binding Knowledge}"
+                                             Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+
                     <!-- 任务页 / 能力市场页打开时中栏整块被换掉，审批与提问仍要能处理：
                          同一份弹窗栈在内容列里再来一份，只在页面打开时显示。 -->
                     <views:NotificationHost x:Name="PendingPromptPageHost"

@@ -294,6 +294,121 @@ namespace MiaoWu.Infrastructure.Skills
             return text.Text.TrimEnd();
         }
 
+        /// <summary>
+        /// 读取技能文件夹里的一个参考文件（例如 <c>references/tools.md</c>）。
+        /// 路径必须是技能文件夹内部的相对路径：拒绝 <c>..</c>、绝对路径、UNC / 设备路径、
+        /// 盘符与 ADS，拒绝重解析点，目标必须存在且是 ≤ 512 KB 的 UTF-8 文本。
+        /// 越界或不是文本抛 <see cref="InvalidDataException"/>，文件不存在抛
+        /// <see cref="FileNotFoundException"/>，由工具层转成结构化错误码。
+        /// </summary>
+        public string ReadBody(SkillDescriptor skill, string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath))
+            {
+                return ReadBody(skill);
+            }
+
+            if (skill == null)
+            {
+                throw new InvalidDataException("技能不存在。");
+            }
+
+            string root = skill.DirectoryPath;
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                throw new InvalidDataException("这个技能没有可读取的参考文件目录。");
+            }
+
+            string relative = relativePath.Trim();
+            if (relative.IndexOf('\0') >= 0)
+            {
+                throw new InvalidDataException("路径里不能包含空字符。");
+            }
+
+            if (relative.StartsWith("\\\\", StringComparison.Ordinal)
+                || relative.StartsWith("//", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("只接受技能文件夹内的相对路径。");
+            }
+
+            // 冒号覆盖盘符、NTFS 数据流与设备写法；技能内的参考文件用不到这些。
+            if (relative.IndexOf(':') >= 0 || Path.IsPathRooted(relative))
+            {
+                throw new InvalidDataException("只接受技能文件夹内的相对路径。");
+            }
+
+            string[] segments = relative.Split(new[] { '\\', '/' }, StringSplitOptions.None);
+            var cleaned = new StringBuilder(relative.Length);
+            foreach (string segment in segments)
+            {
+                string part = segment.Trim();
+                if (part.Length == 0)
+                {
+                    throw new InvalidDataException("路径里不能有空目录名。");
+                }
+
+                if (part == "." || part == "..")
+                {
+                    throw new InvalidDataException("路径里不能包含 . 或 .. 片段。");
+                }
+
+                if (part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    throw new InvalidDataException("路径包含非法字符。");
+                }
+
+                if (cleaned.Length > 0)
+                {
+                    cleaned.Append(Path.DirectorySeparatorChar);
+                }
+
+                cleaned.Append(part);
+            }
+
+            string normalizedRoot = Path.GetFullPath(root)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string full = Path.GetFullPath(Path.Combine(normalizedRoot, cleaned.ToString()));
+            if (!IsInside(normalizedRoot, full) || string.Equals(full, normalizedRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("路径越出了技能文件夹。");
+            }
+
+            if (!File.Exists(full))
+            {
+                throw new FileNotFoundException("技能文件不存在。", relative);
+            }
+
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(full);
+            }
+            catch (Exception)
+            {
+                throw new InvalidDataException("技能文件读不出来。");
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidDataException("技能文件不能是链接或重解析点。");
+            }
+
+            var info = new FileInfo(full);
+            if (info.Length > MaxBodyBytes)
+            {
+                throw new InvalidDataException("技能文件超过 512 KB，请在编辑器中打开。");
+            }
+
+            byte[] bytes = File.ReadAllBytes(full);
+            Utf8TextInfo text = Utf8Text.Read(bytes);
+            if (!text.IsValid)
+            {
+                throw new InvalidDataException("不是 UTF-8 文本。");
+            }
+
+            return text.Text.TrimEnd();
+        }
+
         private void AddDirectory(
             List<SkillDescriptor> skills,
             Dictionary<string, SkillDescriptor> seen,

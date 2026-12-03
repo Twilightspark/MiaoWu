@@ -6,7 +6,7 @@
 # 改成 requireAdministrator 后，Windows 在进程创建时就弹 UAC，解包发生在高完整性进程里。
 #
 # 实现：Inno 在清单里留了一段空格填充，正好够放下更长的执行级别。本脚本只在原位置
-# 改写字符串并把等量空格删掉，文件总长度与 PE 结构完全不变；改完必须重新签名。
+# 改写字符串并把等量空格删掉，文件总长度与 PE 结构完全不变。
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\patch-setup-manifest.ps1 -Path <setup.exe>

@@ -304,6 +304,32 @@ namespace MiaoWu.Infrastructure.Storage
                     value.Context.SummaryTokenLimit);
             }
 
+            JsonValue knowledge = node.Get("knowledge");
+            if (knowledge != null && knowledge.Kind == JsonKind.Object)
+            {
+                KnowledgeSettings settings = value.Knowledge;
+                settings.Enabled = GetBool(knowledge, "enabled", settings.Enabled);
+                settings.Root = GetString(knowledge, "root") ?? settings.Root;
+                settings.AutoCompile = GetBool(knowledge, "autoCompile", settings.AutoCompile);
+                settings.ArchiveAnswers = GetBool(knowledge, "archiveAnswers", settings.ArchiveAnswers);
+                settings.MaxPages = GetInt(knowledge, "maxPages", settings.MaxPages);
+                settings.HistoryVersions = GetInt(knowledge, "historyVersions", settings.HistoryVersions);
+
+                JsonValue excludes = knowledge.Get("excludes");
+                if (excludes != null && excludes.Kind == JsonKind.Array)
+                {
+                    settings.Excludes.Clear();
+                    foreach (JsonValue item in excludes.Items)
+                    {
+                        if (item != null && item.Kind == JsonKind.String
+                            && !string.IsNullOrWhiteSpace(item.AsString()))
+                        {
+                            settings.Excludes.Add(item.AsString());
+                        }
+                    }
+                }
+            }
+
             JsonValue skillPaths = node.Get("skillPaths");
             if (skillPaths != null && skillPaths.Kind == JsonKind.Array)
             {
@@ -517,6 +543,26 @@ namespace MiaoWu.Infrastructure.Storage
             context["recentBudgetTokens"] = JsonValue.From(contextValue.RecentBudgetTokens);
             context["summaryTokenLimit"] = JsonValue.From(contextValue.SummaryTokenLimit);
             agent["context"] = context;
+
+            KnowledgeSettings knowledgeValue = KnowledgeSettings.Normalize(agentValue.Knowledge);
+            JsonValue knowledge = JsonValue.NewObject();
+            knowledge["enabled"] = JsonValue.From(knowledgeValue.Enabled);
+            knowledge["root"] = JsonValue.From(knowledgeValue.Root ?? string.Empty);
+            knowledge["autoCompile"] = JsonValue.From(knowledgeValue.AutoCompile);
+            knowledge["archiveAnswers"] = JsonValue.From(knowledgeValue.ArchiveAnswers);
+            knowledge["maxPages"] = JsonValue.From(knowledgeValue.MaxPages);
+            knowledge["historyVersions"] = JsonValue.From(knowledgeValue.HistoryVersions);
+            var knowledgeExcludes = JsonValue.NewArray();
+            foreach (string pattern in knowledgeValue.Excludes)
+            {
+                if (!string.IsNullOrWhiteSpace(pattern))
+                {
+                    knowledgeExcludes.Add(JsonValue.From(pattern));
+                }
+            }
+
+            knowledge["excludes"] = knowledgeExcludes;
+            agent["knowledge"] = knowledge;
 
             var skillPaths = JsonValue.NewArray();
             if (agentValue.SkillPaths != null)

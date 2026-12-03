@@ -95,11 +95,12 @@ namespace MiaoWu.Infrastructure.Tools
                     return Build(
                         tool,
                         "列出或加载技能",
-                        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"技能名（Markdown 文件名，不含扩展名）；省略则列出可用技能\"}},\"required\":[]}",
+                        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"技能名（Markdown 文件名，不含扩展名）；省略则列出可用技能\"},\"file\":{\"type\":\"string\",\"description\":\"技能目录内的参考文件，例如 references/knowledge.md；省略则读 SKILL.md\"}},\"required\":[]}",
                         "列出或加载技能说明：正文按需加载，不要凭印象编造技能内容。",
                         new[]
                         {
-                            "skill：先不带 name 列出目录，再按需加载与当前任务相关的技能。"
+                            "skill：先不带 name 列出目录，再按需加载与当前任务相关的技能。",
+                            "skill：技能有 references 时用 file 参数按需读参考页，例如 skill(\"miaowu\", \"references/tools.md\")。"
                         });
 
                 case ToolNames.WorkingDirectory:
@@ -272,6 +273,110 @@ namespace MiaoWu.Infrastructure.Tools
                             "request_compaction：must_keep 只放真正不能丢的约束、路径或结论，不要塞整段历史。"
                         },
                         sequential: true);
+
+                case ToolNames.KnowledgeSearch:
+                    return Build(
+                        tool,
+                        "检索个人知识库页面（BM25 + 别名精确匹配）。",
+                        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"检索词，中文按 bigram 切分\"},\"types\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"overview\",\"source\",\"entity\",\"concept\",\"comparison\",\"synthesis\",\"query\",\"template\"]},\"description\":\"限定页面类型\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"限定标签\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,\"description\":\"返回条数，默认 8\"}},\"required\":[\"query\"]}",
+                        "检索个人知识库；返回 id、标题、类型、摘要、片段与分数。",
+                        new[]
+                        {
+                            "knowledge_search：先检索 3–8 个候选，再 knowledge_read 读 2–4 页；回答带 [[id|标题]] 引用。",
+                            "knowledge_search：找不到就说明没有，不要编造；可以建议用户导入来源。"
+                        });
+
+                case ToolNames.KnowledgeRead:
+                    return Build(
+                        tool,
+                        "读取一页知识（正文按字节预算截断）。",
+                        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"description\":\"knowledge_search / knowledge_list 返回的页面 id\"},\"maxBytes\":{\"type\":\"integer\",\"minimum\":1024,\"maximum\":262144,\"description\":\"最多返回的正文字节数，默认 16384\"}},\"required\":[\"id\"]}",
+                        "读取单个知识页的元信息与正文；大页会被截断。",
+                        new[]
+                        {
+                            "knowledge_read：回答前确认页面内容；引用原文时不要改写成新事实。"
+                        });
+
+                case ToolNames.KnowledgeList:
+                    return Build(
+                        tool,
+                        "按类型 / 标签 / 状态列知识页。",
+                        "{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\",\"enum\":[\"overview\",\"source\",\"entity\",\"concept\",\"comparison\",\"synthesis\",\"query\",\"template\"]},\"tag\":{\"type\":\"string\"},\"status\":{\"type\":\"string\",\"enum\":[\"draft\",\"stable\",\"stale\",\"archived\"]},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500,\"description\":\"最多返回页数，默认 50\"}},\"required\":[]}",
+                        "列出知识页，按更新时间倒序；用于盘点与整理。",
+                        new[]
+                        {
+                            "knowledge_list：整理前先看一遍已有页面，避免重复建页。"
+                        });
+
+                case ToolNames.KnowledgeIngest:
+                    return Build(
+                        tool,
+                        "把来源落入知识库 raw（文件 / 文件夹 / URL / 文本）。",
+                        "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"工作区内文件或文件夹的相对路径\"},\"url\":{\"type\":\"string\",\"description\":\"http/https 公网地址\"},\"text\":{\"type\":\"string\",\"description\":\"直接粘贴的正文\"},\"title\":{\"type\":\"string\",\"description\":\"来源标题\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"compile\":{\"type\":\"boolean\",\"description\":\"落 raw 后立即编译，默认 false\"}},\"required\":[]}",
+                        "导入来源到 raw；文件 / 文件夹 / URL / 文本四选一，按内容哈希去重。",
+                        new[]
+                        {
+                            "knowledge_ingest：path / url / text 只能给一个；工作区文件受沙箱限制。",
+                            "knowledge_ingest：重复导入返回 duplicate 与原路径，不要重编；需要写页时再调用 knowledge_compile。"
+                        });
+
+                case ToolNames.KnowledgeCompile:
+                    return Build(
+                        tool,
+                        "编译一份 raw 成知识页（宿主分块、抽取、匹配并应用补丁）。",
+                        "{\"type\":\"object\",\"properties\":{\"raw\":{\"type\":\"string\",\"description\":\"knowledge_ingest 返回的 raw 相对路径\"},\"force\":{\"type\":\"boolean\",\"description\":\"忽略已编译标记重新编译，默认 false\"}},\"required\":[\"raw\"]}",
+                        "编译 raw：生成 / 更新来源页、实体与概念页，并更新 index.md 与 log.md。",
+                        new[]
+                        {
+                            "knowledge_compile：一次只编译一份 raw；失败或 partial 时不要原样重试，先看 jobId 与错误。",
+                            "knowledge_compile：编译会写知识库，属于审批动作；被拒绝时说明影响，不要绕过。"
+                        });
+
+                case ToolNames.KnowledgeWrite:
+                    return Build(
+                        tool,
+                        "对知识页应用受控补丁（createPage / appendSection / replaceSection / setMeta / addLink）。",
+                        "{\"type\":\"object\",\"properties\":{\"pageId\":{\"type\":\"string\",\"description\":\"目标页面 id；createPage 时可为空\"},\"baseHash\":{\"type\":\"string\",\"description\":\"knowledge_read 返回的哈希；不一致会拒绝写入\"},\"operations\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":24,\"items\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\",\"enum\":[\"createPage\",\"appendSection\",\"replaceSection\",\"setMeta\",\"addLink\"]},\"section\":{\"type\":\"string\"},\"markdown\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"},\"link\":{\"type\":\"string\"},\"type\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"summary\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"kind\"]}}},\"required\":[\"operations\"]}",
+                        "用补丁修改知识页；不得覆盖「笔记 / 我的看法 / 待办」这类用户段落。",
+                        new[]
+                        {
+                            "knowledge_write：写前先 knowledge_read 拿 baseHash；冲突时重新读页再计划。",
+                            "knowledge_write：整理来源用 knowledge_compile；它只在手工修正、周报归档或模板保存时用。"
+                        });
+
+                case ToolNames.KnowledgeLint:
+                    return Build(
+                        tool,
+                        "跑 21 条确定性体检，返回分级发现与报告路径。",
+                        "{\"type\":\"object\",\"properties\":{\"scope\":{\"type\":\"string\",\"enum\":[\"all\",\"pages\",\"raw\"],\"description\":\"体检范围，默认 all\"}},\"required\":[]}",
+                        "体检知识库：断链、孤儿、缺字段、索引损坏等，不调用模型。",
+                        new[]
+                        {
+                            "knowledge_lint：体检只报告不改页；语义检查按技能手册另开会话执行。"
+                        });
+
+                case ToolNames.SettingsGet:
+                    return Build(
+                        tool,
+                        "读取设置项的当前值、默认值、UI 位置与是否需重启。",
+                        "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\",\"description\":\"设置键或前缀，例如 agent.autoUpdate 或 agent.knowledge\"}},\"required\":[]}",
+                        "读取 MiaoWu 配置；不带 key 列出全部允许项。",
+                        new[]
+                        {
+                            "settings_get：改设置前先读当前值，确认键名与范围。"
+                        });
+
+                case ToolNames.SettingsSet:
+                    return Build(
+                        tool,
+                        "修改设置项（校验、备份、审计、实时应用）。",
+                        "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\",\"description\":\"设置键\"},\"value\":{\"type\":\"string\",\"description\":\"新值；bool / 数字按字符串传入即可\"},\"expectedUpdatedAt\":{\"type\":\"string\",\"description\":\"settings_get 返回的 updatedAt；不一致按冲突处理\"}},\"required\":[\"key\",\"value\"]}",
+                        "修改 MiaoWu 配置；只允许白名单键，改完立即生效并写审计。",
+                        new[]
+                        {
+                            "settings_set：不要直接改 config.json；知识库位置迁移必须让用户走设置页。",
+                            "settings_set：冲突时先 settings_get 重新拿当前值与 updatedAt，不要猜。"
+                        });
 
                 default:
                     return Build(

@@ -7,26 +7,12 @@ using MiaoWu.Core.Text;
 namespace MiaoWu.Core.Prompt
 {
     /// <summary>
-    /// 一次请求的运行时状态：只放“一轮执行内基本不变”的字段，避免每步都改写系统提示
-    /// 而让上游前缀缓存整段失效。步骤序号、剩余预算这类每步都变的读数不进系统提示。
-    /// </summary>
-    public sealed class SystemPromptState
-    {
-        /// <summary>当前会话是否处于计划模式。</summary>
-        public bool PlanMode { get; set; }
-
-        /// <summary>当前会话权限档位；未设置时按“默认权限”处理。</summary>
-        public PermissionMode PermissionMode { get; set; }
-
-        /// <summary>本轮实际交给模型的工具数量；计划模式下是被裁剪后的数量。</summary>
-        public int ToolCount { get; set; }
-    }
-
-    /// <summary>
     /// 会话级稳定块：硬约束逐字、技能目录一行一个、压缩摘要。
     ///
     /// 它们只在压缩或技能目录变化时改变，因此可以放在系统提示这个稳定前缀里；
-    /// 时间、占用、步骤这类每步都变的内容不进这里（走尾部临时注入）。
+    /// 时间、占用、步骤这类每步都变的内容不进这里。模式 / 权限 / 模型路由这类
+    /// 会切换的运行时事实走 <see cref="MiaoWu.Core.Context.RuntimeContextRegistry"/>
+    /// 的快照，不再改写系统提示。
     /// </summary>
     public sealed class SystemPromptBlocks
     {
@@ -41,11 +27,18 @@ namespace MiaoWu.Core.Prompt
     }
 
     /// <summary>
-    /// 系统提示装配：preamble（用户配置）+ tools + rules + cwd + 技能目录 + 硬约束 + state + 摘要。
-    /// P3 每次请求重新装配；分节与增量 patch 留给后续版本。
+    /// 系统提示装配：preamble（用户配置）+ tools + rules + cwd + 技能目录 + 硬约束 + 摘要。
+    /// 这里只放会话内稳定的内容；模式、权限、模型等运行时事实由 runtime-context 快照承担。
     /// </summary>
     public static class SystemPromptBuilder
     {
+        /// <summary>
+        /// 关于 MiaoWu 自身能力的稳定指引：工具与设置键会随版本变，模型应先加载随应用发布的
+        /// <c>miaowu</c> 技能（正文 + references），再按手册操作，而不是凭记忆猜参数或键名。
+        /// 放在稳定前缀里，不随每步运行时事实变化。
+        /// </summary>
+        public const string MiaoWuSkillGuideline =
+            "涉及 MiaoWu 自身功能、个人知识、定时任务或设置时，先用 `skill` 加载 `miaowu`，再按 references 操作。";
         public static string Build(
             string preamble,
             string workspaceRoot,
@@ -58,16 +51,6 @@ namespace MiaoWu.Core.Prompt
             string preamble,
             string workspaceRoot,
             IReadOnlyList<ToolDefinition> tools,
-            SystemPromptState state)
-        {
-            return Build(preamble, workspaceRoot, tools, state, null);
-        }
-
-        public static string Build(
-            string preamble,
-            string workspaceRoot,
-            IReadOnlyList<ToolDefinition> tools,
-            SystemPromptState state,
             SystemPromptBlocks blocks)
         {
             var builder = new StringBuilder();
@@ -138,8 +121,8 @@ namespace MiaoWu.Core.Prompt
             }
 
             AppendSkillCatalog(builder, blocks == null ? null : blocks.SkillCatalog);
+            AppendMiaoWuGuideline(builder);
             AppendHardConstraints(builder, blocks == null ? null : blocks.HardConstraints);
-            AppendState(builder, state);
             AppendSummary(builder, blocks == null ? null : blocks.Summary);
             return builder.ToString().TrimEnd();
         }
@@ -169,6 +152,16 @@ namespace MiaoWu.Core.Prompt
             builder.AppendLine("需要某个技能的完整正文时调用 skill 工具按名字加载；不要把目录当正文使用。");
         }
 
+        /// <summary>
+        /// MiaoWu 自身功能的使用指引。技能被停用时模型仍会看到这条，调用 skill 会得到
+        /// <c>skill_not_found</c>，据此可以改为直接问用户，而不是编造工具参数。
+        /// </summary>
+        private static void AppendMiaoWuGuideline(StringBuilder builder)
+        {
+            builder.AppendLine();
+            builder.AppendLine(MiaoWuSkillGuideline);
+        }
+
         /// <summary>硬约束逐字保留：摘要可能被模型转述，这里再放一份，作为双保险。</summary>
         private static void AppendHardConstraints(StringBuilder builder, string constraints)
         {
@@ -195,67 +188,6 @@ namespace MiaoWu.Core.Prompt
             builder.AppendLine();
             builder.AppendLine("## 会话摘要（较早的对话已压缩，以下摘要替代它们）");
             builder.AppendLine(summary.Trim());
-        }
-
-        /// <summary>
-        /// 把“现在是什么模式”写进提示。计划模式只裁剪工具清单时，模型容易把
-        /// “write 不在清单里”误判成工具不存在，进而在普通模式里乱试或声称已经写入；
-        /// 这里明确说明裁剪是模式限制，并给出唯一的出口。
-        /// </summary>
-        private static void AppendState(StringBuilder builder, SystemPromptState state)
-        {
-            if (state == null)
-            {
-                return;
-            }
-
-            builder.AppendLine();
-            builder.AppendLine("<state>");
-            PermissionMode permission = PermissionPolicy.Normalize(state.PermissionMode);
-            string modeText = state.PlanMode ? "计划模式（只读）" : "普通模式（可读写）";
-            builder.Append("当前模式：").AppendLine(modeText);
-            builder.Append("权限：").AppendLine(PermissionModeText.Describe(permission));
-            if (state.ToolCount > 0)
-            {
-                builder.Append("可用工具：").Append(state.ToolCount).AppendLine(" 个");
-            }
-
-            builder.AppendLine("</state>");
-
-            AppendPermission(builder, permission);
-
-            if (!state.PlanMode)
-            {
-                return;
-            }
-
-            builder.AppendLine();
-            builder.AppendLine("<plan-mode>");
-            builder.AppendLine("你现在处于计划模式，只能读、不能写：");
-            builder.AppendLine("- 工具清单里没有 write / edit / pwsh / 定时任务 / 目标类工具，这是计划模式的限制，不是工具缺失；不要尝试调用它们，也不要假装调用。");
-            builder.AppendLine("- 不要声称已经写入文件、执行命令或改变了任何状态；你只能给出调研结论与计划。");
-            builder.AppendLine("- 调研完成后，用 exit_plan_mode 提交计划，用户在审批卡片里批准后才会退出计划模式并恢复写工具。");
-            builder.AppendLine("- 如果用户想切回普通模式，告诉他们用输入框的 /work；切到计划模式用 /plan。");
-            builder.AppendLine("</plan-mode>");
-        }
-
-        /// <summary>
-        /// 权限档位说明。完全权限不弹审批，模型容易忽略改动面，所以单独说明一句。
-        /// 只读能力属于计划模式（工具清单被裁剪），不再作为权限档位存在。
-        /// </summary>
-        private static void AppendPermission(StringBuilder builder, PermissionMode mode)
-        {
-            if (mode != PermissionMode.FullAccess)
-            {
-                return;
-            }
-
-            builder.AppendLine();
-            builder.AppendLine("<permission>");
-            builder.AppendLine("当前权限是“完全权限”：");
-            builder.AppendLine("- 写文件、执行命令等动作不再逐次请求用户审批，但危险命令黑名单仍然会被拦截。");
-            builder.AppendLine("- 仍然先确认目标路径与命令确实在用户这次请求的范围内，不要扩大改动面。");
-            builder.AppendLine("</permission>");
         }
 
         /// <summary>估算系统提示与消息占用的上下文 token。</summary>

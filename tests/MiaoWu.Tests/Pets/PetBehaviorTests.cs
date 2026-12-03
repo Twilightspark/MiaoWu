@@ -317,6 +317,47 @@ namespace MiaoWu.Tests.Pets
             Assert.Equal(PetState.Idle, behavior.State);
         }
 
+        [Fact]
+        public void TeasingPausesSleepAndClickReactions()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Sleep, PetSlots.React);
+            behavior.BeginTease(Start.AddMinutes(1));
+
+            behavior.Tick(Start.AddMinutes(30));
+            behavior.NotifyClick(Start.AddMinutes(30).AddSeconds(1));
+
+            Assert.Equal(PetState.Teasing, behavior.State);
+        }
+
+        [Fact]
+        public void TeasingDefersWorkStateUntilExit()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Think, PetSlots.Work);
+            behavior.NotifyWork(PetWorkState.Working, Start.AddMinutes(1));
+            behavior.BeginTease(Start.AddMinutes(1).AddSeconds(1));
+
+            // 逗猫期间智能体可能已经换档：只记档位，不打断跑 / 扑抓。
+            behavior.NotifyWork(PetWorkState.Thinking, Start.AddMinutes(1).AddSeconds(2));
+            Assert.Equal(PetState.Teasing, behavior.State);
+
+            behavior.EndTease(Start.AddMinutes(1).AddSeconds(3));
+            Assert.Equal(PetState.Thinking, behavior.State);
+        }
+
+        [Fact]
+        public void TeasingFromSleepGoesStraightToTeasingAndDoesNotNeedAWakeClip()
+        {
+            PetBehavior behavior = Create(PetSlots.Idle, PetSlots.Sleep);
+            behavior.Tick(Start.AddMinutes(5));
+            Assert.Equal(PetState.Sleeping, behavior.State);
+
+            behavior.BeginTease(Start.AddMinutes(6));
+
+            Assert.Equal(PetState.Teasing, behavior.State);
+            behavior.EndTease(Start.AddMinutes(6).AddSeconds(1));
+            Assert.Equal(PetState.Idle, behavior.State);
+        }
+
         private static PetBehavior Create(params string[] slots)
         {
             var available = new HashSet<string>(slots, StringComparer.Ordinal);

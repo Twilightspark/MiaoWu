@@ -218,6 +218,7 @@ namespace MiaoWu.App.ViewModels
             Left.SettingsRequested += (sender, args) => ShowSettings();
             Left.ScheduledTasksRequested += (sender, args) => ToggleSchedules();
             Left.MarketplaceRequested += (sender, args) => ToggleMarket();
+            Left.PersonalKnowledgeRequested += (sender, args) => ToggleKnowledge();
             Left.SessionRenamed += OnLeftSessionRenamed;
             Left.SessionDeleteRequested += OnLeftSessionDeleteRequested;
             Left.SessionExportRequested += OnLeftSessionExportRequested;
@@ -248,7 +249,7 @@ namespace MiaoWu.App.ViewModels
                     filePicker,
                     now);
 
-                Settings = new SettingsViewModel(services, _updates, dialogs);
+                Settings = new SettingsViewModel(services, _updates, dialogs, folderPicker);
                 Onboarding = new OnboardingViewModel(services, folderPicker);
                 Onboarding.Completed += OnOnboardingCompleted;
                 Onboarding.CloseRequested += OnOnboardingCloseRequested;
@@ -288,9 +289,26 @@ namespace MiaoWu.App.ViewModels
                     path => Process.Start(path),
                     folder => Process.Start("explorer.exe", "\"" + folder + "\""));
 
+                Knowledge = new KnowledgeViewModel(
+                    services.Knowledge,
+                    folderPicker,
+                    clipboard,
+                    () => ToggleKnowledge(),
+                    StartKnowledgeSessionAsync,
+                    (title, message, confirmText, cancelText, destructive) =>
+                        ConfirmPrompt.Confirm(title, message, confirmText, cancelText, destructive),
+                    filePicker,
+                    () => services.Settings.Agent.Knowledge.AutoCompile,
+                    ShowKnowledgeSettings,
+                    path => Process.Start("explorer.exe", "\"" + path + "\""));
+
+                // 启动时读一次统计，左栏入口的琥珀点不必等用户打开知识页。
+                Knowledge.RefreshStats();
+
                 Conversation.SessionListChanged += OnConversationSessionListChanged;
                 Schedules.PropertyChanged += OnPagePropertyChanged;
                 Market.PropertyChanged += OnPagePropertyChanged;
+                Knowledge.PropertyChanged += OnPagePropertyChanged;
                 Conversation.SettingsRequested += (sender, args) => ShowSettings();
                 Conversation.SessionPinRequested += OnConversationSessionPinRequested;
                 Conversation.SessionArchiveRequested += OnConversationSessionArchiveRequested;
@@ -301,6 +319,8 @@ namespace MiaoWu.App.ViewModels
                 services.Questions.Changed += OnQuestionChanged;
                 // 旁路观察整轮开始 / 结束：左栏状态点靠它判定“已完成 / 出错或停止”。
                 services.Activities.Activity += OnAgentActivity;
+                services.KnowledgeSettingsChanged += OnKnowledgeSettingsChanged;
+                Left.SetKnowledgeEnabled(services.Settings.Agent.Knowledge.Enabled);
 
                 _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
                 {
@@ -327,6 +347,7 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(Settings));
             OnPropertyChanged(nameof(Schedules));
             OnPropertyChanged(nameof(Market));
+            OnPropertyChanged(nameof(Knowledge));
             OnPropertyChanged(nameof(Onboarding));
             OnPropertyChanged(nameof(IsOnboarding));
             OnPropertyChanged(nameof(Notifications));
@@ -369,13 +390,17 @@ namespace MiaoWu.App.ViewModels
         /// <summary>能力市场页面：左栏入口打开，与定时任务页同一宿主位置。</summary>
         public MarketViewModel Market { get; }
 
-        /// <summary>定时任务或能力市场任一页面打开；中/右栏原内容整体让位。</summary>
+        /// <summary>个人知识页面：与定时任务 / 能力市场互斥，占满中/右两张面板。</summary>
+        public KnowledgeViewModel Knowledge { get; }
+
+        /// <summary>定时任务、能力市场或个人知识任一页面打开；中/右栏原内容整体让位。</summary>
         public bool IsPageOpen
         {
             get
             {
                 return (Schedules != null && Schedules.IsOpen)
-                    || (Market != null && Market.IsOpen);
+                    || (Market != null && Market.IsOpen)
+                    || (Knowledge != null && Knowledge.IsOpen);
             }
         }
 
@@ -713,6 +738,11 @@ namespace MiaoWu.App.ViewModels
                 Schedules.Close();
             }
 
+            if (Knowledge != null && Knowledge.IsOpen)
+            {
+                Knowledge.Close();
+            }
+
             CloseSettings();
             Overlay.Close();
             Market.Open();
@@ -738,9 +768,107 @@ namespace MiaoWu.App.ViewModels
                 Market.Close();
             }
 
+            if (Knowledge != null && Knowledge.IsOpen)
+            {
+                Knowledge.Close();
+            }
+
             CloseSettings();
             Overlay.Close();
             Schedules.Open();
+        }
+
+        /// <summary>左栏「个人知识」入口：三个整页入口互斥，不另外开窗口。</summary>
+        public void ToggleKnowledge()
+        {
+            if (Knowledge == null)
+            {
+                Overlay.Show("个人知识不可用", "当前进程没有装载知识服务，无法打开个人知识页面。");
+                return;
+            }
+
+            if (!_services.Settings.Agent.Knowledge.Enabled)
+            {
+                Overlay.Show("个人知识已关闭", "在 设置 → 通用 → 个人知识 里启用后再打开。");
+                return;
+            }
+
+            if (Knowledge.IsOpen)
+            {
+                Knowledge.Close();
+                return;
+            }
+
+            if (Schedules != null && Schedules.IsOpen)
+            {
+                Schedules.Close();
+            }
+
+            if (Market != null && Market.IsOpen)
+            {
+                Market.Close();
+            }
+
+            CloseSettings();
+            Overlay.Close();
+            Knowledge.Open();
+        }
+
+        /// <summary>页面「⋯ → 知识设置」：打开设置浮层并停在通用页。</summary>
+        private void ShowKnowledgeSettings()
+        {
+            if (Settings == null)
+            {
+                Overlay.Show(Strings.SettingsPendingTitle, Strings.SettingsPendingBody);
+                return;
+            }
+
+            for (int i = 0; i < Settings.Pages.Count; i++)
+            {
+                if (Settings.Pages[i].Page == SettingsPage.General)
+                {
+                    Settings.SelectedPage = Settings.Pages[i];
+                    break;
+                }
+            }
+
+            ShowSettings();
+        }
+
+        /// <summary>
+        /// 知识页的「整理 / 归档 / 语义检查 / 从模板生成」都走这里：复用当前会话或新建一个，
+        /// 把 prompt 当普通用户消息投递，工具调用与审批照常可见。
+        /// </summary>
+        private async System.Threading.Tasks.Task StartKnowledgeSessionAsync(string prompt)
+        {
+            if (Conversation == null || string.IsNullOrWhiteSpace(prompt))
+            {
+                return;
+            }
+
+            try
+            {
+                if (!Conversation.HasSession)
+                {
+                    await Conversation.NewSessionAsync();
+                }
+
+                if (Conversation == null)
+                {
+                    return;
+                }
+
+                Conversation.Draft = prompt;
+                await Conversation.SendAsync();
+                if (Conversation.HasSession)
+                {
+                    Left.SelectSession(Conversation.SessionId);
+                }
+            }
+            catch (Exception ex)
+            {
+                Overlay.Show("启动整理会话失败", ex.Message);
+            }
         }
 
         /// <summary>兼容离屏快照工具的旧入口：没有真实服务时退化为文本浮层。</summary>
@@ -882,6 +1010,7 @@ namespace MiaoWu.App.ViewModels
                 _services.Approvals.Changed -= OnApprovalChanged;
                 _services.Questions.Changed -= OnQuestionChanged;
                 _services.Activities.Activity -= OnAgentActivity;
+                _services.KnowledgeSettingsChanged -= OnKnowledgeSettingsChanged;
             }
 
             if (Schedules != null)
@@ -894,6 +1023,12 @@ namespace MiaoWu.App.ViewModels
             {
                 Market.PropertyChanged -= OnPagePropertyChanged;
                 Market.Dispose();
+            }
+
+            if (Knowledge != null)
+            {
+                Knowledge.PropertyChanged -= OnPagePropertyChanged;
+                Knowledge.Dispose();
             }
 
             if (Conversation != null)
@@ -1117,13 +1252,26 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged(nameof(IsPageOpen));
                 SyncPageStates();
             }
+
+            // 体检结果决定左栏入口的琥珀点；页面刷新后由这里同步给左栏。
+            if (e == null || string.Equals(e.PropertyName, nameof(KnowledgeViewModel.HasUnresolvedLint), StringComparison.Ordinal))
+            {
+                SyncKnowledgeAttention();
+            }
         }
 
         private void SyncPageStates()
         {
             Left.SetPageStates(
                 Schedules != null && Schedules.IsOpen,
-                Market != null && Market.IsOpen);
+                Market != null && Market.IsOpen,
+                Knowledge != null && Knowledge.IsOpen);
+            SyncKnowledgeAttention();
+        }
+
+        private void SyncKnowledgeAttention()
+        {
+            Left.SetKnowledgeAttention(Knowledge != null && Knowledge.HasUnresolvedLint);
         }
 
         private void OnConversationSessionPinRequested(object sender, EventArgs e)
@@ -1227,6 +1375,11 @@ namespace MiaoWu.App.ViewModels
                 if (Market != null && Market.IsOpen)
                 {
                     Market.Close();
+                }
+
+                if (Knowledge != null && Knowledge.IsOpen)
+                {
+                    Knowledge.Close();
                 }
             }
 
@@ -1420,6 +1573,32 @@ namespace MiaoWu.App.ViewModels
         /// 旁路观察整轮生命周期：运行中、正常完成、失败或停止。后台会话结束后在左栏留一个状态点，
         /// 切回该会话即视为已读；正在看的会话不显示（没有要提醒的）。
         /// </summary>
+        /// <summary>设置页切换「启用个人知识」后同步左栏入口；关闭时收起已打开的知识页。</summary>
+        private void OnKnowledgeSettingsChanged(object sender, EventArgs e)
+        {
+            if (_services == null)
+            {
+                return;
+            }
+
+            Dispatcher dispatcher = Application.Current == null
+                ? Dispatcher.CurrentDispatcher
+                : Application.Current.Dispatcher;
+            if (!dispatcher.CheckAccess())
+            {
+                // settings_set 在工具线程里跑；切回 UI 线程再改左栏绑定。
+                dispatcher.BeginInvoke(new Action(() => OnKnowledgeSettingsChanged(sender, e)));
+                return;
+            }
+
+            bool enabled = _services.Settings.Agent.Knowledge.Enabled;
+            Left.SetKnowledgeEnabled(enabled);
+            if (!enabled && Knowledge != null && Knowledge.IsOpen)
+            {
+                Knowledge.Close();
+            }
+        }
+
         private void OnAgentActivity(AgentEvent evt)
         {
             if (evt == null || string.IsNullOrEmpty(evt.SessionId))

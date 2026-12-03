@@ -32,7 +32,16 @@ namespace WpsBridge
     {
         public dynamic App;
         public dynamic Doc;
+
+        /// <summary>当前会话实际打开的路径：写回模式下是临时副本（xxx.miaowu-tmp-xxxxxxxx.docx）。</summary>
         public string Path;
+
+        /// <summary>用户传入的原文件路径。产出物命名（如省略 path 的 export_pdf）必须基于它。</summary>
+        public string OriginalPath;
+
+        /// <summary>本次运行的工作区根目录；为空表示调用方没有限制写到哪里。</summary>
+        public string Workspace;
+
         public bool ReadOnly;
         public bool Changed;
         public bool Saved;

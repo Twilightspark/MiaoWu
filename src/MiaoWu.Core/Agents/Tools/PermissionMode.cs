@@ -55,18 +55,6 @@ namespace MiaoWu.Core.Agents.Tools
 
             return PermissionMode.WorkspaceWrite;
         }
-
-        /// <summary>系统提示里的一行说明；UI 用自己的短标签与描述。</summary>
-        public static string Describe(PermissionMode mode)
-        {
-            switch (mode)
-            {
-                case PermissionMode.FullAccess:
-                    return "完全权限（跳过审批）";
-                default:
-                    return "默认权限（写文件与命令按审批策略）";
-            }
-        }
     }
 
     /// <summary>调度器对一次工具调用的权限裁决。</summary>

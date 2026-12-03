@@ -39,6 +39,15 @@ namespace MiaoWu.Core.Pets
         /// <summary>这一轮失败；单次播放，播完回 idle。</summary>
         public const string Error = "error";
 
+        /// <summary>
+        /// 逗猫模式：朝逗猫棒跑（循环）。素材约定朝左跑，向右时由窗口水平镜像；
+        /// 没有这条就退回待机，并用窗口上下轻颠表现移动。
+        /// </summary>
+        public const string Run = "run";
+
+        /// <summary>逗猫模式：追上逗猫棒后站着连续扑抓（循环）。没有就退回待机。</summary>
+        public const string Pounce = "pounce";
+
         public static bool IsKnown(string slot)
         {
             return string.Equals(slot, Idle, StringComparison.Ordinal)
@@ -50,7 +59,9 @@ namespace MiaoWu.Core.Pets
                 || string.Equals(slot, Think, StringComparison.Ordinal)
                 || string.Equals(slot, Work, StringComparison.Ordinal)
                 || string.Equals(slot, Done, StringComparison.Ordinal)
-                || string.Equals(slot, Error, StringComparison.Ordinal);
+                || string.Equals(slot, Error, StringComparison.Ordinal)
+                || string.Equals(slot, Run, StringComparison.Ordinal)
+                || string.Equals(slot, Pounce, StringComparison.Ordinal);
         }
     }
 

@@ -1,6 +1,8 @@
 using System;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents.Tools;
+using MiaoWu.Core.Knowledge;
+using MiaoWu.Infrastructure.Settings;
 
 namespace MiaoWu.Infrastructure.Tools
 {
@@ -16,7 +18,9 @@ namespace MiaoWu.Infrastructure.Tools
             BackgroundJobRegistry jobs = null,
             IUserQuestionService questions = null,
             IWebSearchProvider search = null,
-            MiaoWu.Core.Agents.Schedules.IScheduleService schedules = null)
+            MiaoWu.Core.Agents.Schedules.IScheduleService schedules = null,
+            IKnowledgeService knowledge = null,
+            SettingsService settings = null)
         {
             if (appPaths == null)
             {
@@ -65,6 +69,25 @@ namespace MiaoWu.Infrastructure.Tools
             if (questions != null)
             {
                 registry.Register(new AskUserQuestionTool(questions));
+            }
+
+            // 个人知识：服务缺失时不注册，避免模型拿到一整套必然失败的 knowledge_* 工具。
+            if (knowledge != null)
+            {
+                registry.Register(new KnowledgeSearchTool(knowledge));
+                registry.Register(new KnowledgeReadTool(knowledge));
+                registry.Register(new KnowledgeListTool(knowledge));
+                registry.Register(new KnowledgeIngestTool(knowledge));
+                registry.Register(new KnowledgeCompileTool(knowledge));
+                registry.Register(new KnowledgeWriteTool(knowledge));
+                registry.Register(new KnowledgeLintTool(knowledge));
+            }
+
+            // 设置工具：直接把 config.json 的受控读写收在宿主里，不经过命令沙箱。
+            if (settings != null)
+            {
+                registry.Register(new SettingsGetTool(settings));
+                registry.Register(new SettingsSetTool(settings));
             }
 
             return registry;

@@ -29,7 +29,9 @@ namespace MiaoWu.App.Pet
         private readonly PetInputMonitor _input;
         private readonly DispatcherTimer _stateTimer;
         private readonly DispatcherTimer _throwTimer;
+        private readonly DispatcherTimer _teaserTimer;
         private readonly Stopwatch _throwClock = new Stopwatch();
+        private readonly Stopwatch _teaserClock = new Stopwatch();
         private readonly Func<string> _activeSessionId;
         private readonly Dispatcher _dispatcher;
 
@@ -41,6 +43,17 @@ namespace MiaoWu.App.Pet
         private PetFramePlayer _player;
         private PetBehavior _behavior;
         private PetThrowSimulation _throw;
+        private PetWandWindow _teaserWindow;
+        private PetTeaserChase _teaserChase;
+        private PetTeaserPhase _teaserPhase;
+        private double _teaserWandX;
+        private double _teaserWandY;
+        private double _teaserWandSpeed;
+        private DateTime _teaserWandMovedUtc = DateTime.MinValue;
+        private double _teaserGroundTop;
+        private double _teaserBodyHeight;
+        private DateTime _teaserNextHopUtc = DateTime.MinValue;
+        private int _teaserFacing = 1;
         private bool _applied;
         private bool _disposed;
 
@@ -80,6 +93,11 @@ namespace MiaoWu.App.Pet
             _throwTimer = new DispatcherTimer(DispatcherPriority.Render);
             _throwTimer.Interval = TimeSpan.FromMilliseconds(15);
             _throwTimer.Tick += OnThrowTick;
+
+            // 逗猫模式同理：15ms 推进一次追逐，600–700 DIP/s 的步长落到每帧约 10px。
+            _teaserTimer = new DispatcherTimer(DispatcherPriority.Render);
+            _teaserTimer.Interval = TimeSpan.FromMilliseconds(15);
+            _teaserTimer.Tick += OnTeaserTick;
 
             _services.PetSettingsChanged += OnPetSettingsChanged;
             _services.Activities.Activity += OnAgentActivity;
@@ -128,6 +146,7 @@ namespace MiaoWu.App.Pet
         {
             try
             {
+                StopTeaser(true);
                 SettleThrow();
                 if (_window != null && _window.IsVisible)
                 {
@@ -319,6 +338,7 @@ namespace MiaoWu.App.Pet
             _window.Clicked += OnPetClicked;
             _window.DragStarted += OnPetDragStarted;
             _window.DragFinished += OnPetDragFinished;
+            _window.TeaserRequested += OnTeaserRequested;
             _window.OpenWindowRequested += OnOpenWindowRequested;
             _window.CloseRequested += OnCloseRequested;
             _player.Completed += OnClipCompleted;
@@ -842,6 +862,19 @@ namespace MiaoWu.App.Pet
                 return;
             }
 
+            SaveWindowPosition();
+            _behavior.EndDrag(DateTime.UtcNow);
+            _behavior.EndThrow(DateTime.UtcNow);
+        }
+
+        /// <summary>把窗口现在的左上角写回 <c>ui.pet.left/top</c>；拖拽、抛掷与逗猫模式共用。</summary>
+        private void SaveWindowPosition()
+        {
+            if (_window == null)
+            {
+                return;
+            }
+
             ClampWindowIntoWorkArea();
 
             PetSettings pet = _services.Settings.Ui.Pet;
@@ -856,9 +889,275 @@ namespace MiaoWu.App.Pet
             {
                 _services.Logger.Warn("pet.position", "桌宠位置保存失败：" + exception.Message);
             }
+        }
 
-            _behavior.EndDrag(DateTime.UtcNow);
-            _behavior.EndThrow(DateTime.UtcNow);
+        /// <summary>
+        /// 右键菜单「逗猫模式」：进入玩法。先把抛掷结算、把猫夹回工作区，
+        /// 再盖一层全屏透明窗口（光标变逗猫棒），由 15ms 定时器推进追逐。
+        /// </summary>
+        private void OnTeaserRequested(object sender, EventArgs e)
+        {
+            if (_disposed || _teaserWindow != null)
+            {
+                return;
+            }
+
+            if (_window == null || _manifest == null || _behavior == null || _player == null)
+            {
+                return;
+            }
+
+            try
+            {
+                StartTeaser();
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn("pet.teaser", "逗猫模式启动失败：" + exception.Message);
+                _teaserChase = null;
+                _teaserPhase = PetTeaserPhase.Idle;
+                StopTeaser(false);
+            }
+        }
+
+        private void StartTeaser()
+        {
+            _window.CloseMenu();
+            SettleThrow();
+            ClampWindowIntoWorkArea();
+
+            PetSettings settings = _services.Settings.Ui.Pet ?? UiSettingsPolicy.NormalizePet(null);
+            double scale = PetGeometry.NormalizeScale(settings.Scale);
+            Rect work = PetScreen.WorkAreaOf(_window);
+
+            double anchorLeft;
+            double anchorTop;
+            PetGeometry.GetAnchor(_manifest, scale, _window.Left, _window.Top, out anchorLeft, out anchorTop);
+
+            double halfWidth;
+            double bodyHeight;
+            PetGeometry.GetBodySize(_manifest, scale, out halfWidth, out bodyHeight);
+
+            // 猫整只留在工作区里：窗口左右边都不越界，换算成脚底锚点的范围。
+            double minAnchor = work.Left + _manifest.AnchorX * scale;
+            double maxAnchor = work.Right - _window.Width + _manifest.AnchorX * scale;
+            if (minAnchor > maxAnchor)
+            {
+                minAnchor = maxAnchor = work.Left + (work.Width - _window.Width) / 2.0
+                    + _manifest.AnchorX * scale;
+            }
+
+            _teaserGroundTop = Math.Min(
+                Math.Max(anchorTop, work.Top + bodyHeight),
+                work.Bottom);
+            _teaserBodyHeight = bodyHeight;
+            _teaserWandX = anchorLeft;
+            _teaserWandY = _teaserGroundTop - bodyHeight;
+            _teaserWandSpeed = 0;
+            _teaserWandMovedUtc = DateTime.MinValue;
+            _teaserNextHopUtc = DateTime.MinValue;
+            _teaserFacing = 0;
+            _teaserPhase = PetTeaserPhase.Idle;
+
+            _teaserChase = new PetTeaserChase(minAnchor, maxAnchor, halfWidth);
+            _teaserChase.Begin(DateTime.UtcNow, anchorLeft);
+
+            // 睡着也要起来玩：状态切到 Teasing 后不睡、不响应点击，工作档位留到退出再补。
+            _ambient = false;
+            _behavior.BeginTease(DateTime.UtcNow);
+            _window.InputPassthrough = true;
+            PlaceAtTeaserAnchor();
+
+            var overlay = new PetWandWindow();
+            overlay.Owner = _window;
+            overlay.WandMoved += OnWandMoved;
+            overlay.ExitRequested += OnTeaserExitRequested;
+            _teaserWindow = overlay;
+            overlay.Show();
+
+            _teaserClock.Restart();
+            _teaserTimer.Start();
+
+            PlayTeaserPhase(PetTeaserPhase.Idle);
+            _services.Logger.Info("pet.teaser", "进入逗猫模式。");
+        }
+
+        private void OnWandMoved(object sender, PetWandMovedEventArgs e)
+        {
+            if (_teaserWindow == null || e == null)
+            {
+                return;
+            }
+
+            _teaserWandX = e.ScreenX;
+            _teaserWandY = e.ScreenY;
+            _teaserWandSpeed = e.Speed;
+            _teaserWandMovedUtc = DateTime.UtcNow;
+        }
+
+        private void OnTeaserExitRequested(object sender, EventArgs e)
+        {
+            StopTeaser(true);
+        }
+
+        private void OnTeaserTick(object sender, EventArgs e)
+        {
+            PetTeaserChase chase = _teaserChase;
+            if (chase == null || _window == null || _manifest == null || _behavior == null)
+            {
+                StopTeaser(false);
+                return;
+            }
+
+            double seconds = _teaserClock.Elapsed.TotalSeconds;
+            _teaserClock.Restart();
+            if (seconds <= 0 || seconds > 0.2)
+            {
+                seconds = 0.016;
+            }
+
+            DateTime nowUtc = DateTime.UtcNow;
+
+            // 鼠标停下后没人再喂坐标：超过 140ms 没有新移动就按「静止」算，猫才会收势。
+            double speed = (nowUtc - _teaserWandMovedUtc).TotalMilliseconds <= 140
+                ? _teaserWandSpeed
+                : 0;
+
+            bool moved = chase.Update(nowUtc, _teaserWandX, speed, seconds);
+            if (moved)
+            {
+                PlaceAtTeaserAnchor();
+            }
+
+            if (chase.Phase != PetTeaserPhase.Idle && chase.Facing != _teaserFacing)
+            {
+                _teaserFacing = chase.Facing;
+                _window.SetFacing(_teaserFacing);
+            }
+
+            if (chase.Phase != _teaserPhase)
+            {
+                _teaserPhase = chase.Phase;
+                PlayTeaserPhase(_teaserPhase);
+            }
+
+            // 逗猫棒举得太高：猫在原地够不着，隔一会儿跳一下。
+            if (_teaserPhase == PetTeaserPhase.Pouncing
+                && nowUtc >= _teaserNextHopUtc
+                && _teaserWandY < _teaserGroundTop - _teaserBodyHeight - 24)
+            {
+                _teaserNextHopUtc = nowUtc.AddSeconds(1.6);
+                SafeHop();
+            }
+        }
+
+        private void PlaceAtTeaserAnchor()
+        {
+            if (_window == null || _manifest == null || _teaserChase == null)
+            {
+                return;
+            }
+
+            PetSettings settings = _services.Settings.Ui.Pet ?? UiSettingsPolicy.NormalizePet(null);
+            double scale = PetGeometry.NormalizeScale(settings.Scale);
+
+            double left;
+            double top;
+            PetGeometry.GetWindowOrigin(
+                _manifest,
+                scale,
+                _teaserChase.AnchorLeft,
+                _teaserGroundTop,
+                out left,
+                out top);
+            _window.PlaceAt(left, top);
+        }
+
+        private void PlayTeaserPhase(PetTeaserPhase phase)
+        {
+            if (_player == null || _manifest == null)
+            {
+                return;
+            }
+
+            if (phase == PetTeaserPhase.Chasing)
+            {
+                _player.Play(SlotOrIdle(PetSlots.Run), true);
+                _player.Resume();
+                _window.SetRunBob(!SlotExists(PetSlots.Run));
+                return;
+            }
+
+            if (phase == PetTeaserPhase.Pouncing)
+            {
+                _player.Play(SlotOrIdle(PetSlots.Pounce), true);
+                _player.Resume();
+                _window.SetRunBob(false);
+                return;
+            }
+
+            _player.Play(_manifest.FindBySlot(PetSlots.Idle), true);
+            _player.Resume();
+            _window.SetRunBob(false);
+        }
+
+        /// <summary>
+        /// 退出逗猫模式：收起逗猫棒窗口、恢复朝向、落一次位置，再把状态还给工作档位。
+        /// <paramref name="savePosition"/> 为 false 时只清理（拆窗口 / 退出应用）。
+        /// </summary>
+        private void StopTeaser(bool savePosition)
+        {
+            if (_teaserWindow == null
+                && (_behavior == null || _behavior.State != PetState.Teasing))
+            {
+                return;
+            }
+
+            try
+            {
+                _teaserTimer.Stop();
+                _teaserClock.Stop();
+            }
+            catch (Exception)
+            {
+            }
+
+            _teaserChase = null;
+            _teaserPhase = PetTeaserPhase.Idle;
+            _teaserFacing = 1;
+
+            PetWandWindow overlay = _teaserWindow;
+            _teaserWindow = null;
+            if (overlay != null)
+            {
+                overlay.WandMoved -= OnWandMoved;
+                overlay.ExitRequested -= OnTeaserExitRequested;
+                try
+                {
+                    overlay.Close();
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            if (_window != null)
+            {
+                _window.InputPassthrough = false;
+                _window.SetRunBob(false);
+                _window.SetFacing(0);
+            }
+
+            if (savePosition)
+            {
+                SaveWindowPosition();
+            }
+
+            if (_behavior != null)
+            {
+                _behavior.EndTease(DateTime.UtcNow);
+                _services.Logger.Info("pet.teaser", "退出逗猫模式。");
+            }
         }
 
         private void OnOpenWindowRequested(object sender, EventArgs e)
@@ -886,6 +1185,12 @@ namespace MiaoWu.App.Pet
                 return;
             }
 
+            if (_behavior.State == PetState.Teasing)
+            {
+                // 跑 / 扑抓是循环片段；真拿到一次性素材也不该由播完事件退出逗猫模式。
+                return;
+            }
+
             if (_behavior.State == PetState.Sleeping)
             {
                 // 入睡片段播完停在末帧；有睡循环片段就接着呼吸，没有就保持不动。
@@ -904,6 +1209,13 @@ namespace MiaoWu.App.Pet
 
         private void OnPetStateChanged(object sender, PetStateChangedEventArgs e)
         {
+            if (e.Current == PetState.Teasing)
+            {
+                // 逗猫模式由 OnTeaserTick 自己挑跑 / 扑抓片段，这里只把彩蛋停掉。
+                _ambient = false;
+                return;
+            }
+
             if (e.Current == PetState.Idle)
             {
                 ScheduleAmbient();
@@ -967,6 +1279,9 @@ namespace MiaoWu.App.Pet
                     }
 
                     return;
+                case PetState.Teasing:
+                    // 逗猫模式的片段由 PlayTeaserPhase 负责，别在这里落回待机。
+                    return;
                 default:
                     _player.Play(_manifest.FindBySlot(PetSlots.Idle), restart);
                     _player.Resume();
@@ -1026,6 +1341,7 @@ namespace MiaoWu.App.Pet
         {
             _ambient = false;
             _ambientDueUtc = DateTime.MaxValue;
+            StopTeaser(false);
             StopThrow();
             try
             {

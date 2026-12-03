@@ -119,6 +119,14 @@ namespace MiaoWu.Core.Agents
         private readonly ContextInjectionMemory _injectionMemory = new ContextInjectionMemory();
         private readonly ISessionCompaction _compactionHost;
 
+        /// <summary>
+        /// 运行时上下文：具名贡献源 + 去重投影 + 已落定快照。快照不是普通消息，
+        /// 只在装配请求时按锚点插回历史，因此不占消息计数、不进消息流。
+        /// </summary>
+        private readonly RuntimeContextRegistry _runtimeContext;
+        private readonly RuntimeContextProjection _runtimeContextProjection = new RuntimeContextProjection();
+        private readonly List<RuntimeContextSnapshot> _runtimeContexts = new List<RuntimeContextSnapshot>();
+
         /// <summary>模型在本步申请压缩：只在步骤边界消费，不能停在 tool call 与 result 中间。</summary>
         private CompactionRequest _compactionRequest;
         private int _epoch = 1;
@@ -168,6 +176,11 @@ namespace MiaoWu.Core.Agents
 
             _lastActivity = Now;
             _compactionHost = new SessionCompactionHost(this);
+
+            // 宿主可以替换默认的运行时上下文来源（默认：会话状态 + 模型路由）。
+            _runtimeContext = _options.RuntimeContextSources != null && _options.RuntimeContextSources.Count > 0
+                ? new RuntimeContextRegistry(_options.RuntimeContextSources)
+                : RuntimeContextRegistry.CreateDefault();
 
             // 上下文管理是宿主显式开启的能力：没有配置时保持旧行为（按条数窗口裁剪），
             // 测试与嵌入式宿主不受新增注入影响。
@@ -221,7 +234,22 @@ namespace MiaoWu.Core.Agents
                 // 这里一并还原成“已暂停”，重启后输入框仍然给出「继续」。
                 _isPaused = transcript.IsPaused;
                 _pauseReason = transcript.PauseReason;
+
+                if (transcript.RuntimeContexts != null)
+                {
+                    foreach (RuntimeContextSnapshot snapshot in transcript.RuntimeContexts)
+                    {
+                        if (snapshot != null)
+                        {
+                            _runtimeContexts.Add(snapshot);
+                        }
+                    }
+                }
             }
+
+            // 恢复“上一次快照还在不在”的判断：被压缩覆盖或锚点已消失时，
+            // 下一次请求要用“取代”文案重新注入一份完整快照。
+            RestoreRuntimeContextProjection();
 
             // 旧会话没有 session.meter：从内存里的消息折叠出可复现的部分。
             if (transcript == null || transcript.Stats == null)
@@ -1989,6 +2017,10 @@ namespace MiaoWu.Core.Agents
                 }
             }
 
+            // 每一步装配请求之前刷新运行时上下文：内容变化时先落一份快照，
+            // 再让 BuildRequest 把它插回历史原处，后续步骤继续从历史里看到它。
+            await AppendRuntimeContextAsync(model, definitions, cancellationToken).ConfigureAwait(false);
+
             LlmRequest request = BuildRequest(pending.Input, model, definitions);
 
             AgentMessage assistant = AgentMessage.CreateAssistantPlaceholder(
@@ -2222,6 +2254,15 @@ namespace MiaoWu.Core.Agents
             return new RunTurnResult { Message = assistant };
         }
 
+        /// <summary>
+        /// 压缩到末尾后再「继续」时的兜底用户消息：只活在一次请求里，不落盘、不进消息流，
+        /// 只为避免向端点发出 0 条 messages（Anthropic 与多数 OpenAI 兼容端点都会直接 400）。
+        /// </summary>
+        private const string CompactedContinuationText = "（上下文已压缩为摘要，请基于摘要继续完成原任务。）";
+
+        /// <summary>没有压缩记录、但装配结果仍是空数组时（例如会话里只有一条「继续」锚点）的兜底。</summary>
+        private const string EmptyTurnContinuationText = "（请继续上一条任务。）";
+
         private LlmRequest BuildRequest(
             AgentInput input,
             ModelDescriptor model,
@@ -2246,6 +2287,12 @@ namespace MiaoWu.Core.Agents
                 : from;
 
             string systemPrompt = BuildSystemPrompt(definitions, compaction, true);
+
+            Dictionary<string, List<RuntimeContextSnapshot>> contextMap;
+            lock (_gate)
+            {
+                contextMap = BuildRuntimeContextMap(history, start);
+            }
 
             var request = new LlmRequest
             {
@@ -2289,16 +2336,36 @@ namespace MiaoWu.Core.Agents
                 request.ToolChoice = "auto";
             }
 
+            bool hasDialogue = false;
             for (int i = start; i < history.Count; i++)
             {
                 LlmMessage message = ToLlmMessage(history[i]);
                 if (message != null)
                 {
                     request.Messages.Add(message);
+                    hasDialogue = true;
                 }
+
+                // 锚点消息本身可能没有正文（「继续」的空用户消息），快照仍然要出现在这个位置。
+                AppendRuntimeContextMessages(request, contextMap, history[i]);
             }
 
             AppendContextInjections(request, history, compaction, model);
+
+            // 压缩把切点推到末尾、或本轮只有一条「继续」空锚点时，上面两条来源都不产出对话消息，
+            // 只剩运行时上下文快照 —— 模型看不到「基于摘要继续」这个指令。补一句只存在于本次请求的
+            // 锚点文本（不写历史、不进消息流），放在快照之前。
+            if (!hasDialogue)
+            {
+                var anchor = new LlmMessage { Role = "user" };
+                anchor.Content.Add(new LlmContent
+                {
+                    Type = "text",
+                    Text = compaction == null ? EmptyTurnContinuationText : CompactedContinuationText
+                });
+                request.Messages.Insert(0, anchor);
+            }
+
             return request;
         }
 
@@ -2354,8 +2421,8 @@ namespace MiaoWu.Core.Agents
         }
 
         /// <summary>
-        /// 装配系统提示：稳定前缀（系统 / 工具 / 硬约束 / 技能目录）+ <c>&lt;state&gt;</c> + 摘要。
-        /// 摘要只会在压缩时整体替换，所以 Epoch 内前缀稳定；时间 / 占用 / 步骤都不放这里。
+        /// 装配系统提示：稳定前缀（系统 / 工具 / 硬约束 / 技能目录）+ 摘要。
+        /// 模式、权限、模型这类会切换的运行时事实不在这里，走 runtime-context 快照。
         /// </summary>
         private string BuildSystemPrompt(
             IReadOnlyList<ToolDefinition> definitions,
@@ -2377,18 +2444,252 @@ namespace MiaoWu.Core.Agents
                 _options.SystemPrompt,
                 _options.WorkspaceRoot,
                 ToolsEnabled ? definitions : null,
-                new SystemPromptState
-                {
-                    PlanMode = PlanMode,
-                    PermissionMode = PermissionMode,
-                    ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
-                },
                 new SystemPromptBlocks
                 {
                     HardConstraints = constraints,
                     SkillCatalog = ReadSkillCatalog(),
                     Summary = summary
                 });
+        }
+
+        /// <summary>
+        /// 从会话记录恢复投影状态：最后一份仍然存活（锚点没被压缩覆盖）的快照就是基线；
+        /// 曾经有快照但现在全被覆盖时记成“已移除”，下一份要用“取代”文案。
+        /// </summary>
+        private void RestoreRuntimeContextProjection()
+        {
+            int from = CompactedStartIndex(_messages, _compaction);
+            RuntimeContextSnapshot retained = null;
+            foreach (RuntimeContextSnapshot snapshot in _runtimeContexts)
+            {
+                int anchor = IndexOfMessage(snapshot.AnchorMessageId);
+                if (anchor < 0 || anchor < from)
+                {
+                    continue;
+                }
+
+                retained = snapshot;
+            }
+
+            if (retained != null)
+            {
+                _runtimeContextProjection.Restore(retained);
+            }
+            else if (_runtimeContexts.Count > 0)
+            {
+                _runtimeContextProjection.Forget();
+            }
+        }
+
+        /// <summary>
+        /// 每一步开始、装配请求之前刷新运行时上下文：内容有变化才追加一条快照。
+        /// 快照不写进 <see cref="_messages"/>，因此不进消息流、不占消息计数；
+        /// 装配请求时按锚点插回历史原处，后续步骤继续从历史里看到它。
+        /// </summary>
+        private async Task AppendRuntimeContextAsync(
+            ModelDescriptor model,
+            IReadOnlyList<ToolDefinition> definitions,
+            CancellationToken cancellationToken)
+        {
+            if (model == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var contextRequest = new RuntimeContextRequest
+                {
+                    SessionId = _options.SessionId,
+                    WorkspaceRoot = _options.WorkspaceRoot,
+                    SessionWorkingDirectory = ResolveSessionWorkingDirectory(),
+                    ProviderId = model.ProviderId,
+                    ModelId = model.ModelId,
+                    Now = Now,
+                    PlanMode = PlanMode,
+                    PermissionMode = PermissionMode,
+                    ApprovalPolicy = ResolveApprovalPolicy(),
+                    ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0,
+                    ContextWindow = Math.Max(0, model.ContextWindow),
+                    MaxOutputTokens = ModelOutputBudget.Clamp(
+                        _options.MaxOutputTokens ?? model.MaxOutputTokens,
+                        model.ContextWindow),
+                    SupportsReasoning = model.SupportsReasoning,
+                    StepIndex = _stepIndex,
+                    Epoch = _epoch
+                };
+
+                IReadOnlyList<RuntimeContextSection> sections = _runtimeContext.Collect(contextRequest);
+
+                string anchorId;
+                lock (_gate)
+                {
+                    // 压缩 / 重试可能让快照的锚点消失；先把失效的裁掉，再决定是否重新注入。
+                    int from = CompactedStartIndex(_messages, _compaction);
+                    _runtimeContexts.RemoveAll(
+                        item => item == null
+                            || IndexOfMessage(item.AnchorMessageId) < from);
+                    if (_runtimeContextProjection.HasSnapshot)
+                    {
+                        int anchor = IndexOfMessage(_runtimeContextProjection.AnchorMessageId);
+                        if (anchor < 0 || anchor < from)
+                        {
+                            _runtimeContextProjection.Forget();
+                        }
+                    }
+
+                    anchorId = _messages.Count == 0 ? null : _messages[_messages.Count - 1].Id;
+                }
+
+                RuntimeContextDecision decision = _runtimeContextProjection.Project(sections);
+                if (decision == null || !decision.ShouldInject)
+                {
+                    return;
+                }
+
+                var snapshot = new RuntimeContextSnapshot
+                {
+                    Id = NewId("ctx"),
+                    AnchorMessageId = anchorId,
+                    CreatedAt = Now,
+                    First = decision.FirstSnapshot,
+                    Text = decision.Text,
+                    Sections = CopySections(decision.Sections)
+                };
+
+                lock (_gate)
+                {
+                    _runtimeContexts.Add(snapshot);
+                }
+
+                try
+                {
+                    await Store.AppendRuntimeContextAsync(
+                        _options.SessionId,
+                        snapshot,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    _services.Logger.Error("session.runtime-context", "运行时上下文保存失败。", exception);
+                }
+
+                _runtimeContextProjection.Commit(decision, anchorId);
+            }
+            catch (Exception exception)
+            {
+                // 运行时上下文是增强信息：装配失败退回没有它的请求，而不是让整轮失败。
+                _services.Logger.Warn("session.runtime-context", "运行时上下文装配失败：" + exception.Message);
+            }
+        }
+
+        /// <summary>把快照按锚点消息分组，只保留仍会进入本次请求的那部分。</summary>
+        private Dictionary<string, List<RuntimeContextSnapshot>> BuildRuntimeContextMap(
+            IReadOnlyList<AgentMessage> history,
+            int start)
+        {
+            var map = new Dictionary<string, List<RuntimeContextSnapshot>>(StringComparer.Ordinal);
+            if (history == null || _runtimeContexts.Count == 0)
+            {
+                return map;
+            }
+
+            for (int i = start; i < history.Count; i++)
+            {
+                AgentMessage message = history[i];
+                if (message == null || string.IsNullOrEmpty(message.Id))
+                {
+                    continue;
+                }
+
+                foreach (RuntimeContextSnapshot snapshot in _runtimeContexts)
+                {
+                    if (snapshot == null
+                        || string.IsNullOrEmpty(snapshot.AnchorMessageId)
+                        || !string.Equals(snapshot.AnchorMessageId, message.Id, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    List<RuntimeContextSnapshot> list;
+                    if (!map.TryGetValue(message.Id, out list))
+                    {
+                        list = new List<RuntimeContextSnapshot>();
+                        map[message.Id] = list;
+                    }
+
+                    list.Add(snapshot);
+                }
+            }
+
+            return map;
+        }
+
+        /// <summary>把锚点命中的快照插到该消息之后，保持原来观测到的顺序。</summary>
+        private static void AppendRuntimeContextMessages(
+            LlmRequest request,
+            Dictionary<string, List<RuntimeContextSnapshot>> map,
+            AgentMessage anchor)
+        {
+            if (request == null || map == null || anchor == null || string.IsNullOrEmpty(anchor.Id))
+            {
+                return;
+            }
+
+            List<RuntimeContextSnapshot> snapshots;
+            if (!map.TryGetValue(anchor.Id, out snapshots))
+            {
+                return;
+            }
+
+            foreach (RuntimeContextSnapshot snapshot in snapshots)
+            {
+                if (snapshot == null || string.IsNullOrEmpty(snapshot.Text))
+                {
+                    continue;
+                }
+
+                var message = new LlmMessage { Role = "user" };
+                message.Content.Add(new LlmContent { Type = "text", Text = snapshot.Text });
+                request.Messages.Add(message);
+            }
+        }
+
+        private static List<RuntimeContextSection> CopySections(IReadOnlyList<RuntimeContextSection> sections)
+        {
+            var copy = new List<RuntimeContextSection>();
+            if (sections != null)
+            {
+                foreach (RuntimeContextSection section in sections)
+                {
+                    if (section != null)
+                    {
+                        copy.Add(section.Clone());
+                    }
+                }
+            }
+
+            return copy;
+        }
+
+        /// <summary>在消息列表里按 id 找锚点；找不到（被重试删掉 / 压缩裁掉）返回 -1。</summary>
+        private int IndexOfMessage(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId))
+            {
+                return -1;
+            }
+
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                AgentMessage message = _messages[i];
+                if (message != null && string.Equals(message.Id, messageId, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>技能目录是一行一个的稳定前缀；provider 抛异常时只退回没有目录。</summary>
@@ -3213,6 +3514,20 @@ namespace MiaoWu.Core.Agents
         }
 
         /// <summary>
+        /// 会话工作目录（<c>working_directory</c> 工具切换后写这里）；没切换过就是工作区根。
+        /// 运行时上下文快照要把它报给模型，否则切目录只在那一轮的工具结果里可见。
+        /// </summary>
+        private string ResolveSessionWorkingDirectory()
+        {
+            lock (_gate)
+            {
+                return string.IsNullOrWhiteSpace(_workingDirectory)
+                    ? _options.WorkspaceRoot
+                    : _workingDirectory;
+            }
+        }
+
+        /// <summary>
         /// 审批策略：宿主接入了实时 provider 时每次读取，否则用会话创建时的快照。
         /// provider 抛异常就退回快照，审批不能因为设置读取失败而失效。
         /// </summary>
@@ -3812,12 +4127,6 @@ namespace MiaoWu.Core.Agents
             };
 
             IReadOnlyList<ToolDefinition> definitions = GetToolDefinitions();
-            var promptState = new SystemPromptState
-            {
-                PlanMode = PlanMode,
-                PermissionMode = PermissionMode,
-                ToolCount = ToolsEnabled && definitions != null ? definitions.Count : 0
-            };
             var blocks = new SystemPromptBlocks
             {
                 HardConstraints = compaction == null
@@ -3830,13 +4139,11 @@ namespace MiaoWu.Core.Agents
                 _options.SystemPrompt,
                 _options.WorkspaceRoot,
                 null,
-                promptState,
                 blocks);
             string fullPrompt = SystemPromptBuilder.Build(
                 _options.SystemPrompt,
                 _options.WorkspaceRoot,
                 definitions,
-                promptState,
                 blocks);
 
             int systemTokens = TokenEstimator.Estimate(basePrompt);
@@ -3867,6 +4174,24 @@ namespace MiaoWu.Core.Agents
             for (int i = start; i < history.Count; i++)
             {
                 messageTokens += ContextBudget.EstimateMessageTokens(history[i]);
+            }
+
+            // 运行时上下文快照也会进请求，读数必须把它算进去。
+            Dictionary<string, List<RuntimeContextSnapshot>> contextMap;
+            lock (_gate)
+            {
+                contextMap = BuildRuntimeContextMap(history, start);
+            }
+
+            foreach (List<RuntimeContextSnapshot> snapshots in contextMap.Values)
+            {
+                foreach (RuntimeContextSnapshot snapshot in snapshots)
+                {
+                    if (snapshot != null && !string.IsNullOrEmpty(snapshot.Text))
+                    {
+                        messageTokens += TokenEstimator.Estimate(snapshot.Text);
+                    }
+                }
             }
 
             context.SystemTokens = systemTokens;

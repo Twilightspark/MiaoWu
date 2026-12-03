@@ -94,6 +94,56 @@ namespace MiaoWu.App.Resources
 
         public static string ScheduledTasks => Get(nameof(ScheduledTasks));
 
+        public static string PersonalKnowledge => Get(nameof(PersonalKnowledge));
+
+        public static string PersonalKnowledgeHint => Get(nameof(PersonalKnowledgeHint));
+
+        public static string KnowledgeSearchHint => Get(nameof(KnowledgeSearchHint));
+
+        public static string KnowledgeImport => Get(nameof(KnowledgeImport));
+
+        public static string KnowledgeOrganize => Get(nameof(KnowledgeOrganize));
+
+        public static string KnowledgeLint => Get(nameof(KnowledgeLint));
+
+        public static string KnowledgeCloseTooltip => Get(nameof(KnowledgeCloseTooltip));
+
+        public static string KnowledgeActions => Get(nameof(KnowledgeActions));
+
+        public static string KnowledgeTemplates => Get(nameof(KnowledgeTemplates));
+
+        public static string KnowledgeEmptyTitle => Get(nameof(KnowledgeEmptyTitle));
+
+        public static string KnowledgeEmptyText => Get(nameof(KnowledgeEmptyText));
+
+        public static string KnowledgeImportTitle => Get(nameof(KnowledgeImportTitle));
+
+        public static string KnowledgeSettingsMenu => Get(nameof(KnowledgeSettingsMenu));
+
+        public static string KnowledgeOpenFolder => Get(nameof(KnowledgeOpenFolder));
+
+        public static string KnowledgeChangeRoot => Get(nameof(KnowledgeChangeRoot));
+
+        public static string KnowledgeOpenRoot => Get(nameof(KnowledgeOpenRoot));
+
+        public static string KnowledgeRootLabel => Get(nameof(KnowledgeRootLabel));
+
+        public static string KnowledgeEnabled => Get(nameof(KnowledgeEnabled));
+
+        public static string KnowledgeAutoCompile => Get(nameof(KnowledgeAutoCompile));
+
+        public static string KnowledgeArchiveAnswers => Get(nameof(KnowledgeArchiveAnswers));
+
+        public static string KnowledgeArchive => Get(nameof(KnowledgeArchive));
+
+        public static string KnowledgeFilterAutomation => Get(nameof(KnowledgeFilterAutomation));
+
+        public static string KnowledgeTabsAutomation => Get(nameof(KnowledgeTabsAutomation));
+
+        public static string KnowledgeLintReport => Get(nameof(KnowledgeLintReport));
+
+        public static string KnowledgeSearch => Get(nameof(KnowledgeSearch));
+
         public static string ScheduledTasksHint => Get(nameof(ScheduledTasksHint));
 
         public static string SchedulesCloseTooltip => Get(nameof(SchedulesCloseTooltip));

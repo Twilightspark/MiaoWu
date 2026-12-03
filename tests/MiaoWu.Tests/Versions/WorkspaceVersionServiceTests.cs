@@ -268,7 +268,9 @@ namespace MiaoWu.Tests.Versions
             var objects = new VersionObjectStore(_workspace.LibraryPath);
             string orphanHash = objects.Write(System.Text.Encoding.UTF8.GetBytes("orphan"));
             string orphanPath = VersionStoreLayout.GetObjectPath(_workspace.Root, orphanHash);
-            File.SetLastWriteTimeUtc(orphanPath, DateTime.UtcNow.AddDays(-3));
+            File.SetLastWriteTimeUtc(
+                orphanPath,
+                VersionTestWorkspace.DefaultClock.UtcDateTime.AddDays(-3));
 
             int removed = _service.GcAsync(None).Result;
 

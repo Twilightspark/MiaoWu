@@ -236,6 +236,21 @@ namespace MiaoWu.Infrastructure.Skills
                 {
                     // 1.0.0 里的名字（Office 编辑桥 → WPS 桥）；升级时删掉，别和 wps_bridge.exe 并存。
                     @"bin\miaowu_office.exe"
+                }),
+            new PresetSkillPackage(
+                "miaowu",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.miaowu.SKILL.md"),
+                    new PresetSkillFile(@"references\tools.md", "MiaoWu.Presets.miaowu.references.tools.md"),
+                    new PresetSkillFile(@"references\knowledge.md", "MiaoWu.Presets.miaowu.references.knowledge.md"),
+                    new PresetSkillFile(@"references\settings.md", "MiaoWu.Presets.miaowu.references.settings.md"),
+                    new PresetSkillFile(@"references\schedules.md", "MiaoWu.Presets.miaowu.references.schedules.md"),
+                    new PresetSkillFile(@"references\recipes.md", "MiaoWu.Presets.miaowu.references.recipes.md"),
+                    new PresetSkillFile(
+                        @"references\troubleshooting.md",
+                        "MiaoWu.Presets.miaowu.references.troubleshooting.md")
                 })
         };
     }

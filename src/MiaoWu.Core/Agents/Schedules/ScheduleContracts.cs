@@ -209,7 +209,10 @@ namespace MiaoWu.Core.Agents.Schedules
     /// </summary>
     public sealed class ScheduleRecurrence
     {
+        /// <summary>COUNT 的取值上限（一条规则最多发生多少次），不参与「从哪里开始找下一次」。</summary>
         public const int MaxCount = 1000;
+
+        /// <summary>从起始周期往后最多扫多少个周期，只当安全网用（正常一两轮就能定位）。</summary>
         private const int MaxScanPeriods = 4000;
 
         private ScheduleRecurrence(
@@ -412,31 +415,68 @@ namespace MiaoWu.Core.Agents.Schedules
 
         private DateTimeOffset? Find(DateTimeOffset after, bool inclusive)
         {
-            int index = 0;
-            foreach (DateTimeOffset occurrence in Enumerate())
+            if (Until.HasValue && after > Until.Value)
             {
-                index++;
-                if (index > MaxCount)
-                {
-                    break;
-                }
+                return null;
+            }
 
-                if (inclusive ? occurrence >= after : occurrence > after)
+            // COUNT 决定「还有没有下一次」，必须先知道这是第几次发生：最多 MaxCount 次，从 DTSTART 数即可。
+            // 没有 COUNT 时不需要计数，直接按 after 估算周期下标，扫描量与任务建了多久无关——以前两件事
+            // 共用同一个 1000 的上限，长期任务枚举到第 1001 次就返回 null，界面静默变成「已结束」。
+            int firstPeriod = Count.HasValue ? 0 : Math.Max(0, EstimatePeriodIndex(after) - 1);
+            try
+            {
+                foreach (DateTimeOffset occurrence in Enumerate(firstPeriod))
                 {
-                    return occurrence;
+                    if (inclusive ? occurrence >= after : occurrence > after)
+                    {
+                        return occurrence;
+                    }
                 }
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // after 已经远到 DateTime 表示不了（估算出来的周期下标越界），按没有下一次处理。
+                return null;
             }
 
             return null;
         }
 
-        private IEnumerable<DateTimeOffset> Enumerate()
+        /// <summary>
+        /// <paramref name="after"/> 大致落在第几个周期（0 = DTSTART 所在周期）。只用于跳过前缀，
+        /// 有意少算一个周期，最终是否算「下一次」仍由 <see cref="Enumerate"/> 的结果过滤决定。
+        /// </summary>
+        private int EstimatePeriodIndex(DateTimeOffset after)
+        {
+            if (after <= Start)
+            {
+                return 0;
+            }
+
+            if (Frequency == "DAILY")
+            {
+                return (after.Date - Start.Date).Days / Interval;
+            }
+
+            if (Frequency == "WEEKLY")
+            {
+                // 周期以周一为界（见 Period）：两边都先退到所在周的周一，再换算成周数。
+                DateTime afterWeek = after.Date.AddDays(-(((int)after.DayOfWeek + 6) % 7));
+                DateTime startWeek = Start.Date.AddDays(-(((int)Start.DayOfWeek + 6) % 7));
+                return Math.Max(0, (afterWeek - startWeek).Days / 7) / Interval;
+            }
+
+            int months = ((after.Year - Start.Year) * 12) + after.Month - Start.Month;
+            return Math.Max(0, months) / Interval;
+        }
+
+        private IEnumerable<DateTimeOffset> Enumerate(int firstPeriod)
         {
             int produced = 0;
-            int periods = 0;
-            while (periods++ < MaxScanPeriods)
+            for (int periods = firstPeriod; periods < firstPeriod + MaxScanPeriods; periods++)
             {
-                List<DateTimeOffset> batch = Period(periods - 1);
+                List<DateTimeOffset> batch = Period(periods);
                 for (int i = 0; i < batch.Count; i++)
                 {
                     DateTimeOffset occurrence = batch[i];

@@ -53,6 +53,17 @@ namespace MiaoWu.Core.Agents.Tools
         public const string ScheduleList = "schedule_list";
         public const string ScheduleView = "schedule_view";
         public const string RequestCompaction = "request_compaction";
+
+        // 个人知识（docs/06 §7.1）：7 个知识工具 + 2 个设置工具。
+        public const string KnowledgeSearch = "knowledge_search";
+        public const string KnowledgeRead = "knowledge_read";
+        public const string KnowledgeList = "knowledge_list";
+        public const string KnowledgeIngest = "knowledge_ingest";
+        public const string KnowledgeCompile = "knowledge_compile";
+        public const string KnowledgeWrite = "knowledge_write";
+        public const string KnowledgeLint = "knowledge_lint";
+        public const string SettingsGet = "settings_get";
+        public const string SettingsSet = "settings_set";
     }
 
     /// <summary>

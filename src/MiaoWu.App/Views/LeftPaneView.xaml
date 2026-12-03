@@ -144,6 +144,15 @@
             </Style.Triggers>
         </Style>
 
+        <Style x:Key="NavKnowledgeIcon" TargetType="Path" BasedOn="{StaticResource Icon.Stroke.Exact}">
+            <Setter Property="Stroke" Value="{DynamicResource Brush.Text3}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsKnowledgeOpen}" Value="True">
+                    <Setter Property="Stroke" Value="{DynamicResource Brush.Text2}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- 会话行状态：运行中是转圈缺口圆环，其余状态是 6px 小点。
              当前激活会话不显示（行数据里 VisibleActivity 已经返回 None）。 -->
         <Style x:Key="SessionRunSpinner" TargetType="Ellipse">
@@ -239,6 +248,51 @@
                                Margin="8,0,0,0"
                                VerticalAlignment="Center"
                                Text="{x:Static res:Strings.ScheduledTasks}"
+                               Style="{StaticResource Text.LeftRowLabel}"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Grid>
+            </Button>
+
+            <!-- 个人知识：定时任务下方 4px，与任务页 / 能力市场页互斥；
+                 有未处理体检结果时图标右上角 6px 琥珀点。 -->
+            <Button Margin="0,4,0,0"
+                    Command="{Binding OpenPersonalKnowledgeCommand}"
+                    Visibility="{Binding IsKnowledgeEnabled, Converter={StaticResource BoolToVisibility}}"
+                    ToolTip="{x:Static res:Strings.PersonalKnowledgeHint}"
+                    AutomationProperties.AutomationId="PersonalKnowledge"
+                    AutomationProperties.Name="{x:Static res:Strings.PersonalKnowledgeHint}"
+                    KeyboardNavigation.TabIndex="1">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsKnowledgeOpen}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Sel}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="{StaticResource Metric.Icon}" Height="{StaticResource Metric.Icon}">
+                        <Path Style="{StaticResource NavKnowledgeIcon}"
+                              Data="{StaticResource Ico.Browse}" />
+                        <Ellipse Width="{StaticResource Metric.Chat.StatusDot}"
+                                 Height="{StaticResource Metric.Chat.StatusDot}"
+                                 Margin="0,-1,-5,0"
+                                 HorizontalAlignment="Right"
+                                 VerticalAlignment="Top"
+                                 Fill="{DynamicResource Brush.Warning}"
+                                 Visibility="{Binding HasKnowledgeAttention, Converter={StaticResource BoolToVisibility}}" />
+                    </Grid>
+                    <TextBlock Grid.Column="1"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{x:Static res:Strings.PersonalKnowledge}"
                                Style="{StaticResource Text.LeftRowLabel}"
                                Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Grid>

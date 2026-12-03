@@ -240,8 +240,50 @@ namespace MiaoWu.Tests.Agents
             Assert.NotNull(request);
             Assert.Contains("会话摘要", request.SystemPrompt);
             Assert.Contains("验证切点", request.SystemPrompt);
-            Assert.Single(request.Messages);
-            Assert.Equal("第三个问题", request.Messages[0].Content[0].Text);
+
+            // 压缩覆盖了旧快照的锚点，所以这次会补一份“取代”快照；对话本身只剩第三个问题。
+            LlmMessage question = Assert.Single(
+                request.Messages,
+                m => !m.GetPlainText().StartsWith("<system-reminder>", StringComparison.Ordinal));
+            Assert.Equal("第三个问题", question.Content[0].Text);
+        }
+
+        [Fact]
+        public async Task ContinuationAfterCompactionStillSendsOneUserMessage()
+        {
+            IAgentSession session = await CreateSessionAsync("s1");
+            await SendAsync(session, "第一个问题", "第一个回答");
+            await SendAsync(session, "第二个问题", "第二个回答");
+
+            _api.EnqueueText(
+                "## 目标\n压缩到末尾。\n## 进展\n两轮完成。\n## 关键决定\n无。\n"
+                + "## 文件与路径\n无。\n## 待办\n无。\n## 风险与注意事项\n无。");
+            Assert.True((await session.CompactAsync(CancellationToken.None)).Succeeded);
+
+            // 「继续」是空锚点：切点已经压到末尾，装配时它会被跳过，只剩它自己。
+            _api.EnqueueText("继续后的回答");
+            AgentRun run = await session.SendAsync(
+                new AgentInput { ClientMessageId = "c_continue", IsContinuation = true },
+                AgentSendMode.Queue,
+                CancellationToken.None);
+            await run.Completion;
+            await WaitIdleAsync(session);
+
+            LlmRequest request = _api.LastRequest;
+            Assert.NotNull(request);
+            Assert.Equal(
+                1,
+                request.Messages.Count(m => !m.GetPlainText().StartsWith(
+                    "<system-reminder>",
+                    StringComparison.Ordinal)));
+            Assert.Equal("user", request.Messages[0].Role);
+            Assert.Contains("上下文已压缩", request.Messages[0].GetPlainText());
+            Assert.Contains("压缩到末尾", request.SystemPrompt);
+
+            // 兜底锚点只存在于请求里：历史没有多出这句话。
+            Assert.DoesNotContain(
+                session.Snapshot().Messages,
+                message => (message.GetText() ?? string.Empty).Contains("上下文已压缩"));
         }
 
         [Fact]

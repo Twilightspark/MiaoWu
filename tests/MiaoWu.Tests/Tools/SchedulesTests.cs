@@ -93,6 +93,57 @@ namespace MiaoWu.Tests.Tools
             Assert.Null(until.NextAfter(new DateTimeOffset(2026, 11, 22, 9, 0, 0, TimeSpan.FromHours(8))));
         }
 
+        [Fact]
+        public void LongRunningDailyRuleStillHasNextOccurrence()
+        {
+            // 第 1500 次之后（约 4 年）仍然要有下一次：以前「扫描步数」用的是 COUNT 的上限 1000，
+            // 枚举到第 1001 次就返回 null，每日任务被静默判成「已结束」。
+            ScheduleRecurrence rule = ScheduleRecurrence.Parse(
+                "DTSTART:20200101T090000\nRRULE:FREQ=DAILY");
+
+            DateTimeOffset? next = rule.FirstOnOrAfter(
+                new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.FromHours(8)));
+            Assert.NotNull(next);
+            Assert.Equal(new DateTimeOffset(2026, 3, 1, 9, 0, 0, TimeSpan.FromHours(8)), next.Value);
+
+            DateTimeOffset? later = rule.FirstOnOrAfter(
+                new DateTimeOffset(2027, 12, 31, 0, 0, 0, TimeSpan.FromHours(8)));
+            Assert.NotNull(later);
+            Assert.Equal(new DateTimeOffset(2027, 12, 31, 9, 0, 0, TimeSpan.FromHours(8)), later.Value);
+        }
+
+        [Fact]
+        public void WeeklyAndMonthlyRulesKeepWorkingFarFromStart()
+        {
+            ScheduleRecurrence weekly = ScheduleRecurrence.Parse(
+                "DTSTART:20200106T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE");
+            DateTimeOffset? monday = weekly.FirstOnOrAfter(
+                new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.FromHours(8)));
+            Assert.NotNull(monday);
+            Assert.Equal(new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.FromHours(8)), monday.Value);
+
+            ScheduleRecurrence monthly = ScheduleRecurrence.Parse(
+                "DTSTART:20200131T100000\nRRULE:FREQ=MONTHLY");
+            DateTimeOffset? clamped = monthly.FirstOnOrAfter(
+                new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.FromHours(8)));
+            Assert.NotNull(clamped);
+            Assert.Equal(new DateTimeOffset(2026, 2, 28, 10, 0, 0, TimeSpan.FromHours(8)), clamped.Value);
+        }
+
+        [Fact]
+        public void CountOfThousandReachesItsLastOccurrence()
+        {
+            // COUNT 的取值上限就是 1000，最后一次必须能取到，下一次必须是 null。
+            ScheduleRecurrence rule = ScheduleRecurrence.Parse(
+                "DTSTART:20260101T090000\nRRULE:FREQ=DAILY;COUNT=1000");
+            var lastDay = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(8)).AddDays(999);
+
+            DateTimeOffset? last = rule.FirstOnOrAfter(lastDay);
+            Assert.NotNull(last);
+            Assert.Equal(lastDay.AddHours(9), last.Value);
+            Assert.Null(rule.NextAfter(last.Value));
+        }
+
         [Theory]
         [InlineData("", "invalid_rrule")]
         [InlineData("RRULE:FREQ=DAILY", "invalid_rrule")]

@@ -10,6 +10,7 @@ using MiaoWu.Core.Agents.Goals;
 using MiaoWu.Core.Agents.Schedules;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Conversations;
+using MiaoWu.Core.Knowledge;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Settings;
 using MiaoWu.Core.Skills;
@@ -20,11 +21,13 @@ using MiaoWu.Infrastructure.Auditing;
 using MiaoWu.Infrastructure.Conversations;
 using MiaoWu.Infrastructure.Exports;
 using MiaoWu.Infrastructure.Files;
+using MiaoWu.Infrastructure.Knowledge;
 using MiaoWu.Infrastructure.Logging;
 using MiaoWu.Infrastructure.Pets;
 using MiaoWu.Infrastructure.Providers;
 using MiaoWu.Infrastructure.Sandbox;
 using MiaoWu.Infrastructure.Sessions;
+using MiaoWu.Infrastructure.Settings;
 using MiaoWu.Infrastructure.Skills;
 using MiaoWu.Infrastructure.Storage;
 using MiaoWu.Infrastructure.Tools;
@@ -52,6 +55,7 @@ namespace MiaoWu.App.Services
         private readonly ISkillCatalogService _skillCatalog;
         private readonly ModelCatalogClient _modelCatalog;
         private bool _disposed;
+        private bool _knowledgeEnabled;
 
         public AppServices(IAppPaths paths)
             : this(paths, null)
@@ -88,6 +92,7 @@ namespace MiaoWu.App.Services
                 SettingsStore.Load() ?? new AppSettings(),
                 new UiLimits());
             Settings.Agent = AgentSettings.Normalize(Settings.Agent);
+            _knowledgeEnabled = Settings.Agent.Knowledge.Enabled;
 
             WorkspaceStore = new WorkspaceStore(paths);
             SessionCatalog = new WorkspaceConversationCatalog();
@@ -162,13 +167,39 @@ namespace MiaoWu.App.Services
                 Logger.Info("skill.preset", "预设技能：" + PresetSkillInstall.Describe());
             }
 
+            // 设置工具与设置页共用同一份 AppSettings：进程内改完立即保存，不存在外部写文件
+            // 被下一次保存覆盖的双写问题。知识库位置迁移要复制目录，只允许走设置页。
+            SettingsService = new SettingsService(
+                () => Settings,
+                updated =>
+                {
+                    Settings.Agent = updated.Agent;
+                    Settings.Ui = updated.Ui;
+                    SaveSettings();
+                },
+                paths.SettingsFilePath,
+                paths.BackupsDirectory,
+                (category, message) => Logger.Warn(category, message));
+
+            // 个人知识：目录、索引、编译与体检都收在宿主里；模型只经 knowledge_* 工具访问。
+            Knowledge = new KnowledgeService(new KnowledgeServiceOptions
+            {
+                DataDirectory = paths.DataDirectory,
+                BackupsDirectory = paths.BackupsDirectory,
+                Settings = () => Settings.Agent.Knowledge,
+                ModelClient = new KnowledgeModelClient(() => Models, (category, message) => Logger.Warn(category, message)),
+                Log = (category, message) => Logger.Warn(category, message)
+            });
+
             Tools = BuiltInToolset.CreateRegistry(
                 paths,
                 SystemClock.Instance,
                 BackgroundJobs,
                 Questions,
                 null,
-                Schedules);
+                Schedules,
+                Knowledge,
+                SettingsService);
             Approvals = new ToolApprovalService();
             AuditWriter = new ToolAuditLogWriter(paths.LogsDirectory);
             AuditLogs = new ToolAuditLogService(paths.LogsDirectory, paths.ExportsDirectory);
@@ -229,6 +260,12 @@ namespace MiaoWu.App.Services
 
         /// <summary>定时任务：进程内到达时间后把 prompt 作为用户消息投递回会话。</summary>
         public ScheduleService Schedules { get; }
+
+        /// <summary>个人知识：页面、工具与编译器共享同一个服务实例。</summary>
+        public IKnowledgeService Knowledge { get; }
+
+        /// <summary>受控设置读写：settings_get / settings_set 与设置页共用这份服务。</summary>
+        public SettingsService SettingsService { get; }
 
         public AppSettings Settings { get; private set; }
 
@@ -319,6 +356,28 @@ namespace MiaoWu.App.Services
         /// </summary>
         public event EventHandler PetSettingsChanged;
 
+        /// <summary>个人知识开关变化：关闭后左栏入口隐藏，已打开的知识页收起。</summary>
+        public event EventHandler KnowledgeSettingsChanged;
+
+        /// <summary>设置页改完个人知识开关后调用；没有订阅者时什么都不做。</summary>
+        public void NotifyKnowledgeSettingsChanged()
+        {
+            EventHandler handler = KnowledgeSettingsChanged;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(this, EventArgs.Empty);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("knowledge.settings", "个人知识设置应用失败：" + exception.Message);
+            }
+        }
+
         /// <summary>设置页改完桌宠设置后调用；没有订阅者时什么都不做。</summary>
         public void NotifyPetSettingsChanged()
         {
@@ -357,6 +416,13 @@ namespace MiaoWu.App.Services
         {
             Settings.Agent = AgentSettings.Normalize(Settings.Agent);
             SettingsStore.Save(Settings);
+
+            bool enabled = Settings.Agent.Knowledge.Enabled;
+            if (_knowledgeEnabled != enabled)
+            {
+                _knowledgeEnabled = enabled;
+                NotifyKnowledgeSettingsChanged();
+            }
         }
 
         /// <summary>
@@ -601,6 +667,116 @@ namespace MiaoWu.App.Services
                     {
                     }
                 });
+            }
+        }
+
+        /// <summary>
+        /// 切换知识库位置（设置页「知识库位置 → 更改」）。目标已有库就直接切换，
+        /// 空目录则从旧库复制一份再切换；失败保留旧配置，返回中文原因。
+        /// settings_set 永远不允许改这个键，因为迁移必须由用户确认。
+        /// </summary>
+        public bool TryChangeKnowledgeRoot(string newRoot, out string error)
+        {
+            error = null;
+            KnowledgeSettings knowledge = Settings.Agent.Knowledge ?? new KnowledgeSettings();
+            Settings.Agent.Knowledge = knowledge;
+            string oldRoot = KnowledgeRootPolicy.Resolve(knowledge.Root, Paths.DataDirectory);
+
+            if (string.IsNullOrWhiteSpace(newRoot))
+            {
+                knowledge.Root = string.Empty;
+                SaveSettings();
+                return true;
+            }
+
+            var workspacePaths = new List<string>();
+            WorkspaceCollection collection = WorkspaceStore.Load();
+            if (collection != null && collection.Workspaces != null)
+            {
+                foreach (Workspace workspace in collection.Workspaces)
+                {
+                    if (workspace != null && !string.IsNullOrWhiteSpace(workspace.Path))
+                    {
+                        workspacePaths.Add(workspace.Path);
+                    }
+                }
+            }
+
+            error = KnowledgeRootPolicy.Validate(
+                newRoot,
+                KnowledgeRootPolicy.DefaultRoot(Paths.DataDirectory),
+                AppDomain.CurrentDomain.BaseDirectory,
+                Environment.GetEnvironmentVariable("windir"),
+                workspacePaths);
+            if (error != null)
+            {
+                return false;
+            }
+
+            string target = Path.GetFullPath(newRoot.Trim());
+            if (string.Equals(target, oldRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            try
+            {
+                bool targetHasLibrary = File.Exists(Path.Combine(target, "knowledge.json"))
+                    || Directory.Exists(Path.Combine(target, "wiki"));
+
+                if (!targetHasLibrary && Directory.Exists(target))
+                {
+                    string[] existing = Directory.GetFileSystemEntries(target);
+                    if (existing.Length > 0)
+                    {
+                        error = "目标目录不是空的，也不是知识库；请换一个空目录。";
+                        return false;
+                    }
+                }
+
+                if (!targetHasLibrary && Directory.Exists(oldRoot))
+                {
+                    CopyDirectory(oldRoot, target);
+                }
+                else if (!Directory.Exists(target))
+                {
+                    Directory.CreateDirectory(target);
+                }
+
+                knowledge.Root = target;
+                SaveSettings();
+                try
+                {
+                    Knowledge.RebuildIndex();
+                }
+                catch (Exception exception)
+                {
+                    Logger.Warn("knowledge.root", "切换知识库后重建索引失败：" + exception.Message);
+                }
+
+                Logger.Info("knowledge.root", "知识库位置已切换到 " + target);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error = "迁移知识库失败：" + exception.Message;
+                Logger.Warn("knowledge.root", error);
+                return false;
+            }
+        }
+
+        private static void CopyDirectory(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (string file in Directory.GetFiles(source))
+            {
+                string target = Path.Combine(destination, Path.GetFileName(file));
+                File.Copy(file, target, true);
+            }
+
+            foreach (string directory in Directory.GetDirectories(source))
+            {
+                CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
             }
         }
 

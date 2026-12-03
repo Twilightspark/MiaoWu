@@ -138,6 +138,81 @@
   <data name="ScheduledTasks" xml:space="preserve">
     <value>定时任务</value>
   </data>
+  <data name="PersonalKnowledge" xml:space="preserve">
+    <value>个人知识</value>
+  </data>
+  <data name="PersonalKnowledgeHint" xml:space="preserve">
+    <value>个人知识：跨会话、跨工作区的长期事实库</value>
+  </data>
+  <data name="KnowledgeSearchHint" xml:space="preserve">
+    <value>搜索标题、摘要或全文</value>
+  </data>
+  <data name="KnowledgeImport" xml:space="preserve">
+    <value>导入</value>
+  </data>
+  <data name="KnowledgeOrganize" xml:space="preserve">
+    <value>整理</value>
+  </data>
+  <data name="KnowledgeLint" xml:space="preserve">
+    <value>体检</value>
+  </data>
+  <data name="KnowledgeCloseTooltip" xml:space="preserve">
+    <value>关闭个人知识</value>
+  </data>
+  <data name="KnowledgeActions" xml:space="preserve">
+    <value>个人知识操作</value>
+  </data>
+  <data name="KnowledgeTemplates" xml:space="preserve">
+    <value>从模板生成</value>
+  </data>
+  <data name="KnowledgeEmptyTitle" xml:space="preserve">
+    <value>还没有知识页</value>
+  </data>
+  <data name="KnowledgeEmptyText" xml:space="preserve">
+    <value>导入一份资料，或把当前会话的结论归档到个人知识。</value>
+  </data>
+  <data name="KnowledgeImportTitle" xml:space="preserve">
+    <value>导入来源</value>
+  </data>
+  <data name="KnowledgeSettingsMenu" xml:space="preserve">
+    <value>知识设置</value>
+  </data>
+  <data name="KnowledgeOpenFolder" xml:space="preserve">
+    <value>打开知识库文件夹</value>
+  </data>
+  <data name="KnowledgeChangeRoot" xml:space="preserve">
+    <value>更改</value>
+  </data>
+  <data name="KnowledgeOpenRoot" xml:space="preserve">
+    <value>打开</value>
+  </data>
+  <data name="KnowledgeRootLabel" xml:space="preserve">
+    <value>知识库位置</value>
+  </data>
+  <data name="KnowledgeEnabled" xml:space="preserve">
+    <value>启用个人知识</value>
+  </data>
+  <data name="KnowledgeAutoCompile" xml:space="preserve">
+    <value>自动编译</value>
+  </data>
+  <data name="KnowledgeArchiveAnswers" xml:space="preserve">
+    <value>回答归档</value>
+  </data>
+  <data name="KnowledgeArchive" xml:space="preserve">
+    <value>从会话归档</value>
+  </data>
+  <data name="KnowledgeFilterAutomation" xml:space="preserve">
+    <value>知识页筛选</value>
+  </data>
+  <data name="KnowledgeTabsAutomation" xml:space="preserve">
+    <value>知识详情页签</value>
+  </data>
+  <data name="KnowledgeLintReport" xml:space="preserve">
+    <value>体检报告</value>
+  </data>
+  <data name="KnowledgeSearch" xml:space="preserve">
+    <value>搜索</value>
+  </data>
   <data name="ScheduledTasksHint" xml:space="preserve">
     <value>定时任务：按计划把消息投递到会话</value>
   </data>
@@ -220,7 +295,7 @@
     <value>scratch</value>
   </data>
   <data name="PlaceholderSessionPinned" xml:space="preserve">
-    <value>Win7 安装包签名排查</value>
+    <value>Win7 安装包兼容排查</value>
   </data>
   <data name="PlaceholderSessionPinnedTime" xml:space="preserve">
     <value>周一</value>

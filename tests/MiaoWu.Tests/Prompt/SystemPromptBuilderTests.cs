@@ -6,83 +6,47 @@ using Xunit;
 namespace MiaoWu.Tests.Prompt
 {
     /// <summary>
-    /// 系统提示里的运行时状态：模式与工具数量要明确写给模型，
-    /// 避免它把“计划模式裁剪掉写工具”误判成工具不存在或已经获批。
+    /// 系统提示只放会话内稳定的内容。模式 / 权限 / 工具数量这些会切换的运行时事实
+    /// 走 runtime-context 快照，不再改写稳定前缀——这组用例固定这条边界。
     /// </summary>
     public sealed class SystemPromptBuilderTests
     {
         [Fact]
-        public void BuildWithoutStateKeepsLegacyShape()
-        {
-            string prompt = SystemPromptBuilder.Build(
-                "你是测试助手。",
-                @"D:\ws",
-                Definitions("read"));
-
-            Assert.Contains("你是测试助手。", prompt);
-            Assert.Contains("<cwd>D:\\ws</cwd>", prompt);
-            Assert.Contains("- read:", prompt);
-            Assert.DoesNotContain("<state>", prompt);
-            Assert.DoesNotContain("<plan-mode>", prompt);
-        }
-
-        [Fact]
-        public void NormalModeStatesModeAndToolCount()
+        public void BuildKeepsOnlyStablePrefix()
         {
             string prompt = SystemPromptBuilder.Build(
                 "你是测试助手。",
                 @"D:\ws",
                 Definitions("read", "write"),
-                new SystemPromptState { PlanMode = false, ToolCount = 2 });
-
-            Assert.Contains("<state>", prompt);
-            Assert.Contains("当前模式：普通模式（可读写）", prompt);
-            Assert.Contains("权限：默认权限（写文件与命令按审批策略）", prompt);
-            Assert.Contains("可用工具：2 个", prompt);
-            Assert.DoesNotContain("<permission>", prompt);
-            Assert.DoesNotContain("<plan-mode>", prompt);
-        }
-
-        [Fact]
-        public void PlanModeExplainsTheReadOnlyToolPolicy()
-        {
-            string prompt = SystemPromptBuilder.Build(
-                "你是测试助手。",
-                @"D:\ws",
-                Definitions("read"),
-                new SystemPromptState { PlanMode = true, ToolCount = 1 });
-
-            Assert.Contains("当前模式：计划模式（只读）", prompt);
-            Assert.Contains("<plan-mode>", prompt);
-            Assert.Contains("这是计划模式的限制，不是工具缺失", prompt);
-            Assert.Contains("exit_plan_mode", prompt);
-            Assert.Contains("不要声称已经写入", prompt);
-            Assert.Contains("/work", prompt);
-            Assert.True(
-                prompt.IndexOf("<plan-mode>", System.StringComparison.Ordinal)
-                    > prompt.IndexOf("<cwd>", System.StringComparison.Ordinal),
-                "状态块应排在 cwd 之后，保持前面的提示前缀稳定。");
-        }
-
-        [Fact]
-        public void FullAccessPermissionStatesNoPrompts()
-        {
-            string prompt = SystemPromptBuilder.Build(
-                "你是测试助手。",
-                @"D:\ws",
-                Definitions("write"),
-                new SystemPromptState
+                new SystemPromptBlocks
                 {
-                    PlanMode = false,
-                    PermissionMode = PermissionMode.FullAccess,
-                    ToolCount = 1
+                    HardConstraints = "必须逐字保留验收标准。",
+                    SkillCatalog = new[] { "office-wps: 文档处理" }
                 });
 
-            Assert.Contains("权限：完全权限（跳过审批）", prompt);
-            Assert.Contains("不再逐次请求用户审批", prompt);
-            Assert.Contains("<permission>", prompt);
-            Assert.DoesNotContain("默认权限", prompt);
+            Assert.Contains("你是测试助手。", prompt);
+            Assert.Contains("<cwd>D:\\ws</cwd>", prompt);
+            Assert.Contains("- read:", prompt);
+            Assert.Contains("<skills>", prompt);
+            Assert.Contains("<hard-constraints>", prompt);
+
+            // 会切换的运行时事实一个都不能回到稳定前缀里。
+            Assert.DoesNotContain("<state>", prompt);
             Assert.DoesNotContain("<plan-mode>", prompt);
+            Assert.DoesNotContain("<permission>", prompt);
+            Assert.DoesNotContain("<model-route>", prompt);
+            Assert.DoesNotContain("<system-reminder>", prompt);
+        }
+
+        [Fact]
+        public void BuildWithoutToolsKeepsPreambleAndWorkspaceOnly()
+        {
+            string prompt = SystemPromptBuilder.Build("你是测试助手。", @"D:\ws", null);
+
+            Assert.Contains("你是测试助手。", prompt);
+            Assert.Contains("<cwd>D:\\ws</cwd>", prompt);
+            Assert.DoesNotContain("<tools>", prompt);
+            Assert.DoesNotContain("<rules>", prompt);
         }
 
         private static IReadOnlyList<ToolDefinition> Definitions(params string[] names)

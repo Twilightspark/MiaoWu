@@ -103,6 +103,7 @@ namespace MiaoWu.Core.Settings
             ToolOutput = new ToolOutputSettings();
             Versions = new WorkspaceVersionSettings();
             Context = new ContextSettings();
+            Knowledge = new KnowledgeSettings();
             SkillsEnabled = true;
             ContextFilesEnabled = true;
             AutoTitle = true;
@@ -168,6 +169,9 @@ namespace MiaoWu.Core.Settings
 
         /// <summary>上下文管理：尾部临时注入、最近内容预算与自动压缩阈值（docs/19）。</summary>
         public ContextSettings Context { get; set; }
+
+        /// <summary>个人知识：开关、根目录、自动编译、归档与排除规则（docs/06）。</summary>
+        public KnowledgeSettings Knowledge { get; set; }
 
         public bool SkillsEnabled { get; set; }
 
@@ -241,6 +245,7 @@ namespace MiaoWu.Core.Settings
                     },
                 Versions = Versions == null ? new WorkspaceVersionSettings() : Versions.Clone(),
                 Context = Context == null ? new ContextSettings() : Context.Clone(),
+                Knowledge = Knowledge == null ? new KnowledgeSettings() : Knowledge.Clone(),
                 SkillsEnabled = SkillsEnabled,
                 SkillPaths = SkillPaths == null ? null : new List<string>(SkillPaths),
                 ContextFilesEnabled = ContextFilesEnabled,
@@ -297,6 +302,7 @@ namespace MiaoWu.Core.Settings
 
             value.Versions = WorkspaceVersionSettings.Normalize(value.Versions);
             value.Context = ContextSettings.Normalize(value.Context);
+            value.Knowledge = KnowledgeSettings.Normalize(value.Knowledge);
 
             if (value.SkillPaths == null)
             {

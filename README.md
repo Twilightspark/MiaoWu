@@ -2,15 +2,15 @@
 
 MiaoWu 是一个本地优先的 Windows 桌面 AI 智能体工作台：把工作区文件、会话与模型调用放进同一个窗口，让智能体在你的目录里读文件、改代码、执行命令，每一步都可审批、可回溯。
 
-当前版本：**v0.10.2**（功能高速开发中）。变更见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v0.11.0**（功能高速开发中）。变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 下载
 
-发布包见 [GitHub Releases](https://github.com/Twilightspark/MiaoWu/releases)，国内镜像见 [Gitee 发行版](https://gitee.com/bloodreed/MiaoWu/releases)；v0.10.2 提供管理员安装包：
+发布包见 [GitHub Releases](https://github.com/Twilightspark/MiaoWu/releases)，国内镜像见 [Gitee 发行版](https://gitee.com/bloodreed/MiaoWu/releases)；v0.11.0 提供管理员安装包：
 
-- `MiaoWu-0.10.2-setup.exe`：管理员安装到 `%ProgramFiles%\MiaoWu`，双击后按提示提权；运行期不需要管理员。
+- `MiaoWu-0.11.0-setup.exe`：管理员安装到 `%ProgramFiles%\MiaoWu`，双击后按提示提权；运行期不需要管理员。
 
-安装包只需要 .NET Framework 4.8（Windows 7 SP1 及以上）。安装包默认**未签名**，SmartScreen 可能提示“未知发布者”。应用内「设置 → 关于 → 检查更新」读取这里的 latest release：已是最新时按钮直接显示「已是最新」，发现新版本先确认，再下载并拉起安装程序；通用页的「自动更新」默认开启，运行期间每 4 小时检查一次，静默下载完成后左栏设置按钮右侧出现更新入口。检查与下载都先走 GitHub 两次、再走 Gitee 镜像两次。
+安装包只需要 .NET Framework 4.8（Windows 7 SP1 及以上）。应用内「设置 → 关于 → 检查更新」读取这里的 latest release：已是最新时按钮直接显示「已是最新」，发现新版本先确认，再下载并拉起安装程序；通用页的「自动更新」默认开启，运行期间每 4 小时检查一次，静默下载完成后左栏设置按钮右侧出现更新入口。检查与下载都先走 GitHub 两次、再走 Gitee 镜像两次。
 
 ## 特性
 
@@ -30,8 +30,9 @@ MiaoWu 是一个本地优先的 Windows 桌面 AI 智能体工作台：把工作
 - **自主推进**：模型可以把一段任务写成会话目标并自动续跑，开启计划模式后先出计划再执行；需要选择时用右下角提问（选项即动作、可跳过），也能创建定时任务、跑后台命令、搜索与抓取网页。
 - **定时任务**：左栏时钟图标把中/右栏换成任务页——左侧按已开启 / 已暂停 / 已结束 / 全部筛选与搜索，右侧用分组卡片编辑名称、内容、执行位置、关联工作区、执行模型、推理等级、重复（仅一次 / 每天 / 每周 / 每月 / 自定义）、间隔、星期、时间与只读时区，并查看每次投递的运行记录；已有任务的立即执行、暂停 / 恢复与删除收进 `⋯` 菜单。
 - **能力市场**：左栏底部入口打开整页技能管理——工作区技能与继承的用户级技能同列并标来源，可搜索、导入技能文件夹、按当前工作区启用 / 停用；详情里能看简介、使用方式、来源路径、包含文件与诊断，也能只读浏览 `SKILL.md` 正文。停用只影响模型的下一次请求，`skill` 工具与页面共用同一份目录。
+- **个人知识（LLM Wiki）**：左栏底部入口打开整页知识库——列表 / 详情 / 关系 / 来源四个视图，按类型筛选、标题与摘要即时过滤、回车走全文检索；从文件、文件夹、网页或粘贴导入来源（按 SHA-256 去重），模型用 `knowledge_search` / `read` / `list` / `ingest` / `compile` / `write` / `lint` 维护来源页、实体页与概念页；体检按 21 条确定性规则找断链、孤儿与缺字段，报告留在本机；知识库就是 `用户目录\.miaowu\knowledge` 下的 Markdown，可以直接用别的编辑器打开。
 - **后台任务看得见**：会话标题行在「⋯」左侧显示「N 个任务」（有任务在跑时只报运行数并带呼吸点），点开是 340 宽下拉，分「运行中 / 已结束」两组，能看到命令、状态与耗时，直接读实时输出、停止任务，或清空已结束记录。
-- **桌面宠物（默认关闭）**：托盘右键的「桌面宠物」或设置 → 宠物打开后，桌面上多一只透明窗口的猫——待机时呼吸起伏，点它弹跳一下，拖它能换位置并记住，空闲到设定时间躺下入睡，之后任何一次键鼠输入都会把它叫醒；大小可调、可以置顶。当前会话一开跑，它会切到「思考」，工具执行时转「干活」，一轮结束播一次「完成」或「出错」；设置 → 宠物还能按需安装远程动作包（额外待机与点击彩蛋，校验 SHA-256 后落到用户目录）。窗口无焦点、点击按逐帧占用格判定，点在透明处会穿到下面的窗口；拖起来甩一下它会飞出去、撞到屏幕边缘弹回来，落地压扁；在它身上点右键可以打开主窗口或把它收起来。判断“你在不在”只读系统最后一次输入的时间戳，不装钩子、不读按键内容。
+- **桌面宠物（默认关闭）**：托盘右键的「桌面宠物」或设置 → 宠物打开后，桌面上多一只透明窗口的猫——待机时呼吸起伏，点它弹跳一下，拖它能换位置并记住，空闲到设定时间躺下入睡，之后任何一次键鼠输入都会把它叫醒；大小可调、可以置顶。当前会话一开跑，它会切到「思考」，工具执行时转「干活」，一轮结束播一次「完成」或「出错」；设置 → 宠物还能按需安装远程动作包（额外待机与点击彩蛋，校验 SHA-256 后落到用户目录）。窗口无焦点、点击按逐帧占用格判定，点在透明处会穿到下面的窗口；拖起来甩一下它会飞出去、撞到屏幕边缘弹回来，落地压扁；在它身上点右键可以打开主窗口、进入「逗猫模式」或把它收起来——逗猫模式下系统光标变成逗猫棒，它会沿屏幕底边追着扑，右键或左键双击退出。判断“你在不在”只读系统最后一次输入的时间戳，不装钩子、不读按键内容。
 - **首次启动引导**：主窗口内两栏完成第一个工作区与可选模型供应商；完成前不进入三栏。
 - **本地数据**：配置、会话与审计日志保存在本机（`用户目录\.miaowu`），不依赖云端服务。
 - **Windows 7 友好**：基于 .NET Framework 4.8，无需额外运行时。
@@ -81,12 +82,12 @@ installer/                 # Inno Setup 安装脚本
 
 `scripts\publish.ps1` 执行 Release 构建；检测到 Inno Setup 6 时生成管理员安装包：
 
-- `.artifacts\installer\MiaoWu-0.10.2-setup.exe`：**管理员安装**（`%ProgramFiles%\MiaoWu`），
+- `.artifacts\installer\MiaoWu-0.11.0-setup.exe`：**管理员安装**（`%ProgramFiles%\MiaoWu`），
   **双击即弹 UAC**（`publish.ps1` 编译后用 `scripts\patch-setup-manifest.ps1` 把 SetupLdr 清单改成
   `requireAdministrator`，Windows 在进程创建时就提权）；.NET Framework 4.8 检测，开始菜单 /
   可选公共桌面与开机启动，卸载时询问是否保留 `%USERPROFILE%\.miaowu`；装完以原用户身份启动，
   运行期不需要管理员。
-- `.artifacts\installer\MiaoWu-0.10.2-setup-offline.exe`：**全量包**，内嵌 .NET Framework 4.8 离线安装程序
+- `.artifacts\installer\MiaoWu-0.11.0-setup-offline.exe`：**全量包**，内嵌 .NET Framework 4.8 离线安装程序
   （约 105 MB）。目标机缺 4.8 时，安装器在「准备安装」阶段静默装好 4.8 再继续；已有 4.8 的机器只多背体积，
   不会重复安装。生成方式：
 
@@ -111,28 +112,6 @@ Medium 标记的 Temp。现在 `setup.exe` 的清单是 `requireAdministrator`�
 解包发生在高完整性进程里；万一某个启动入口仍然绕过提权，用
 `Start-Process -FilePath <setup.exe> -Verb RunAs` 手动提权启动。
 从旧版**每用户安装**升级到这版之前，先在「应用和功能」里卸载旧版（旧版装在 `%LOCALAPPDATA%\Programs\MiaoWu`）。
-
-## 签名
-
-构建产物默认**不签名**：`scripts\publish.ps1` 不调用签名工具，`MiaoWu.exe`、安装包与卸载程序都保持未签名
-（UAC 与 SmartScreen 会显示“未知发布者”）。需要签名时手工执行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\sign.ps1 -Path src\MiaoWu.App\bin\Release\net48\MiaoWu.exe
-powershell -ExecutionPolicy Bypass -File scripts\sign.ps1 -Path .artifacts\installer\MiaoWu-0.10.2-setup.exe
-```
-
-- **开发自签名**：`powershell -File scripts\sign.ps1 -CreateDevCertificate` 生成
-  `.artifacts\signing\miaowu-dev.cer` 与 `miaowu-dev.key.json`。私钥用 `RSAParameters` 读文件、
-  `CopyWithPrivateKey` 组合，不写用户证书存储，所以在受限终端里也能签。
-- **让签名变 Valid**：`powershell -File scripts\trust-dev-cert.ps1` 把证书装进“当前用户”的
-  **受信任的根证书颁发机构**与**受信任的发布者**（不需要管理员）。不装的话签名状态是
-  `UnknownError`（根证书不受信任），UAC 仍显示“未知发布者”。
-- **正式发布**：用 `-PfxPath` / `-PfxPassword`（或环境变量 `MIAOWU_SIGN_PFX` /
-  `MIAOWU_SIGN_PFX_PASSWORD`）指向 CA 签发的代码签名证书。**自签名证书不能解除 SmartScreen 的
-  “未知发布者”**，对外分发必须换成 OV/EV 证书。
-- **卸载程序**：默认不签。要给 `unins000.exe` 也签名，需要在 `installer/MiaoWu.iss` 里自行启用
-  `SignTool` 与 `SignedUninstaller`，并在编译时传 `/DSIGN`。
 
 ## 权限模型
 

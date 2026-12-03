@@ -169,6 +169,45 @@ namespace MiaoWu.Tests.Markdown
             Assert.Equal("内层", Assert.Single(paragraph.Inlines).Text);
         }
 
+        [Theory]
+        [InlineData(17)]
+        [InlineData(64)]
+        [InlineData(4096)]
+        [InlineData(20000)]
+        public void DeepQuoteNestingIsClampedAndKeepsText(int depth)
+        {
+            MarkdownDocument document = MarkdownParser.Parse(new string('>', depth) + " 深层文本");
+
+            int actualDepth = 0;
+            MarkdownBlock block = Assert.Single(document.Blocks);
+            while (block is MarkdownQuote)
+            {
+                actualDepth++;
+                block = Assert.Single(((MarkdownQuote)block).Blocks);
+            }
+
+            // 深度不再随输入增长（上限调整时同步改这里）。
+            Assert.InRange(actualDepth, 1, 16);
+            MarkdownParagraph paragraph = Assert.IsType<MarkdownParagraph>(block);
+            Assert.Equal("深层文本", Assert.Single(paragraph.Inlines).Text);
+        }
+
+        [Fact]
+        public void QuoteNestingBelowCapKeepsStructure()
+        {
+            MarkdownDocument document = MarkdownParser.Parse("> > > > 四级引用");
+
+            MarkdownBlock block = Assert.Single(document.Blocks);
+            for (int level = 0; level < 4; level++)
+            {
+                MarkdownQuote quote = Assert.IsType<MarkdownQuote>(block);
+                block = Assert.Single(quote.Blocks);
+            }
+
+            MarkdownParagraph paragraph = Assert.IsType<MarkdownParagraph>(block);
+            Assert.Equal("四级引用", Assert.Single(paragraph.Inlines).Text);
+        }
+
         [Fact]
         public void TablePadsMissingCellsAndDropsExtraCells()
         {

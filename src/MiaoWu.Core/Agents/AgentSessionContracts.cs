@@ -107,6 +107,13 @@ namespace MiaoWu.Core.Agents
         public Func<ContextSettings> ContextProvider { get; set; }
 
         /// <summary>
+        /// 运行时上下文来源；为空时使用默认的五段（工作目录 / 文件策略 / 审批策略 / 计划模式 / 模型路由，
+        /// 见 <see cref="MiaoWu.Core.Context.RuntimeContextRegistry.CreateDefault"/>）。
+        /// 宿主可以整体替换，用来注入自己的运行时事实。
+        /// </summary>
+        public IReadOnlyList<MiaoWu.Core.Context.IRuntimeContextSource> RuntimeContextSources { get; set; }
+
+        /// <summary>
         /// 可用技能目录（一行一个“名称：一句话”）。为空表示前方不放技能目录，
         /// 技能正文仍走 <c>skill</c> 工具按需加载。
         /// </summary>

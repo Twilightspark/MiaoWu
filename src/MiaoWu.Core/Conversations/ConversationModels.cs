@@ -16,6 +16,7 @@ namespace MiaoWu.Core.Conversations
         {
             Messages = new List<AgentMessage>();
             TurnSnapshots = new Dictionary<string, string>(StringComparer.Ordinal);
+            RuntimeContexts = new List<MiaoWu.Core.Context.RuntimeContextSnapshot>();
         }
 
         public string SessionId { get; set; }
@@ -68,6 +69,12 @@ namespace MiaoWu.Core.Conversations
 
         /// <summary>加载进内存的消息；最多 5000 条，按时间顺序。</summary>
         public List<AgentMessage> Messages { get; set; }
+
+        /// <summary>
+        /// 运行时上下文快照（<c>context.snapshot</c> 事件）。它不是普通消息：
+        /// 不占消息计数、不进消息流，只在装配请求时按锚点插回历史原处。
+        /// </summary>
+        public List<MiaoWu.Core.Context.RuntimeContextSnapshot> RuntimeContexts { get; set; }
 
         /// <summary>最近一次压缩；为空表示还没有压缩过。压缩不删消息，只改变请求上下文。</summary>
         public AgentCompaction Compaction { get; set; }
@@ -238,6 +245,15 @@ namespace MiaoWu.Core.Conversations
         System.Threading.Tasks.Task AppendMessageAsync(
             string sessionId,
             AgentMessage message,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 追加一条运行时上下文快照（<c>context.snapshot</c>）。它不改变消息计数，
+        /// 只把“模型在某个时间点被告知了哪些运行时事实”持久化，供回放与去重使用。
+        /// </summary>
+        System.Threading.Tasks.Task AppendRuntimeContextAsync(
+            string sessionId,
+            MiaoWu.Core.Context.RuntimeContextSnapshot snapshot,
             System.Threading.CancellationToken cancellationToken);
 
         System.Threading.Tasks.Task CompleteMessageAsync(

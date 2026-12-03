@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using MiaoWu.Core.Agents;
+using MiaoWu.Core.Context;
 using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
@@ -104,6 +105,81 @@ namespace MiaoWu.Infrastructure.Conversations
             }
 
             return JsonWriter.Write(root);
+        }
+
+        public static JsonValue WriteRuntimeContext(RuntimeContextSnapshot snapshot)
+        {
+            JsonValue node = JsonValue.NewObject();
+            node["id"] = JsonValue.From(snapshot.Id);
+            AddIfNotEmpty(node, "anchor", snapshot.AnchorMessageId);
+            node["first"] = JsonValue.From(snapshot.First);
+            node["text"] = JsonValue.From(snapshot.Text ?? string.Empty);
+
+            JsonValue sections = JsonValue.NewArray();
+            if (snapshot.Sections != null)
+            {
+                foreach (RuntimeContextSection section in snapshot.Sections)
+                {
+                    if (section == null)
+                    {
+                        continue;
+                    }
+
+                    JsonValue item = JsonValue.NewObject();
+                    item["name"] = JsonValue.From(section.Name ?? string.Empty);
+                    item["order"] = JsonValue.From(section.Order);
+                    item["text"] = JsonValue.From(section.Text ?? string.Empty);
+                    sections.Add(item);
+                }
+            }
+
+            node["sections"] = sections;
+            return node;
+        }
+
+        public static RuntimeContextSnapshot ReadRuntimeContext(JsonValue node, DateTimeOffset timestamp)
+        {
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return null;
+            }
+
+            string id = GetString(node, "id");
+            if (string.IsNullOrEmpty(id))
+            {
+                return null;
+            }
+
+            var snapshot = new RuntimeContextSnapshot
+            {
+                Id = id,
+                AnchorMessageId = GetString(node, "anchor"),
+                CreatedAt = ParseTimestamp(node.Get("createdAt"), timestamp),
+                First = GetBoolean(node, "first"),
+                Text = GetString(node, "text"),
+                Sections = new List<RuntimeContextSection>()
+            };
+
+            JsonValue sections = node.Get("sections");
+            if (sections != null && sections.Kind == JsonKind.Array)
+            {
+                foreach (JsonValue item in sections.Items)
+                {
+                    if (item == null || item.Kind != JsonKind.Object)
+                    {
+                        continue;
+                    }
+
+                    snapshot.Sections.Add(new RuntimeContextSection
+                    {
+                        Name = GetString(item, "name"),
+                        Order = GetInt(item, "order"),
+                        Text = GetString(item, "text")
+                    });
+                }
+            }
+
+            return snapshot;
         }
 
         public static JsonValue WriteMessage(AgentMessage message)

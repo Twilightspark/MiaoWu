@@ -555,9 +555,13 @@ namespace MiaoWu.Tests.Agents
             Assert.Equal(string.Empty, anchor.GetText());
 
             // 这一轮的请求与暂停前等价：只有「第一问」一条用户文本。
+            // runtime-context 快照也是 user 角色，但它不是用户说的话。
             LlmRequest request = _api.LastRequest;
             Assert.NotNull(request);
-            Assert.Equal(1, request.Messages.Count(m => m.Role == "user"));
+            Assert.Equal(
+                1,
+                request.Messages.Count(m => m.Role == "user"
+                    && !m.GetPlainText().StartsWith("<system-reminder>", System.StringComparison.Ordinal)));
             Assert.DoesNotContain(
                 request.Messages,
                 m => m.Content.Any(c => c.Type == "text" && (c.Text ?? string.Empty).Contains("继续")));
@@ -910,7 +914,7 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
-        public async Task SystemPromptCarriesPlanModeState()
+        public async Task RuntimeContextCarriesPlanModeState()
         {
             IAgentSession session = await CreateSessionAsync(new ImmediateExecutor(), new ReadWriteDefinitions());
             session.SetPlanMode(true);
@@ -920,17 +924,20 @@ namespace MiaoWu.Tests.Agents
             await WaitAsync(run.Completion);
             await WaitIdleAsync(session);
 
+            // 模式与计划说明现在走 runtime-context 快照，不再改写系统提示。
             string prompt = _api.LastRequest.SystemPrompt;
-            Assert.Contains("当前模式：计划模式（只读）", prompt);
-            Assert.Contains("<plan-mode>", prompt);
-            Assert.Contains("exit_plan_mode", prompt);
-            Assert.Contains("不要声称已经写入", prompt);
+            Assert.DoesNotContain("<plan-mode>", prompt);
+            string context = JoinRequestText(_api.LastRequest);
+            Assert.Contains("计划模式：你现在只能读、不能写", context);
+            Assert.Contains("这是计划模式的限制，不是工具缺失", context);
+            Assert.Contains("exit_plan_mode", context);
+            Assert.Contains("不要声称已经写入", context);
             Assert.Contains("- read:", prompt);
             Assert.DoesNotContain("- write:", prompt);
         }
 
         [Fact]
-        public async Task SystemPromptReportsNormalModeAndToolCount()
+        public async Task RuntimeContextReportsPolicySectionsWithoutToolInventory()
         {
             IAgentSession session = await CreateSessionAsync(new ImmediateExecutor(), new ReadWriteDefinitions());
 
@@ -940,10 +947,29 @@ namespace MiaoWu.Tests.Agents
             await WaitIdleAsync(session);
 
             string prompt = _api.LastRequest.SystemPrompt;
-            Assert.Contains("当前模式：普通模式（可读写）", prompt);
-            Assert.Contains("可用工具：2 个", prompt);
+            Assert.DoesNotContain("<state>", prompt);
             Assert.DoesNotContain("<plan-mode>", prompt);
             Assert.Contains("- write:", prompt);
+
+            // 快照描述“在哪执行 / 能改哪里 / 会不会停下来等人”，不再盘点工具数量。
+            string context = JoinRequestText(_api.LastRequest);
+            Assert.Contains("当前工作目录：", context);
+            Assert.Contains("文件策略：workspace-write", context);
+            Assert.Contains("审批策略：", context);
+            Assert.DoesNotContain("可用工具", context);
+            Assert.DoesNotContain("计划模式：", context);
+        }
+
+        /// <summary>把请求里所有消息正文拼起来，便于断言“模型实际看到了什么”。</summary>
+        private static string JoinRequestText(LlmRequest request)
+        {
+            var builder = new System.Text.StringBuilder();
+            foreach (LlmMessage message in request.Messages)
+            {
+                builder.AppendLine(message.GetPlainText());
+            }
+
+            return builder.ToString();
         }
 
         [Fact]
@@ -1034,6 +1060,67 @@ namespace MiaoWu.Tests.Agents
             Assert.Contains(
                 requests[1].Tools ?? new List<ToolDeclaration>(),
                 t => t.Name == "write");
+
+            // 计划模式在同一轮里被退出：第二步的请求要追加一份“取代”快照，
+            // 而不是改写系统提示，也不是重复一份旧状态。
+            Assert.Equal(1, CountRuntimeContextMessages(requests[0]));
+            Assert.Contains("计划模式：你现在只能读、不能写", JoinRequestText(requests[0]));
+            Assert.Equal(2, CountRuntimeContextMessages(requests[1]));
+            string superseding = LastRuntimeContextMessage(requests[1]);
+            Assert.Contains("取代先前的快照", superseding);
+            Assert.Contains("文件策略：workspace-write", superseding);
+            Assert.DoesNotContain("计划模式：", superseding);
+        }
+
+        [Fact]
+        public async Task RuntimeContextIsNotRepeatedWhenNothingChanges()
+        {
+            IAgentSession session = await CreateSessionAsync(new ImmediateExecutor(), ReadDefinitions());
+
+            _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
+            {
+                Id = "call_1",
+                Name = "read",
+                ArgumentsJson = "{\"path\":\"a.txt\"}"
+            });
+            _api.EnqueueText("读完了。");
+
+            AgentRun run = await session.SendAsync(TextInput("读文件"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(run.Completion);
+            await WaitIdleAsync(session);
+
+            LlmRequest[] requests = _api.Requests.ToArray();
+            Assert.Equal(2, requests.Length);
+            Assert.Equal(1, CountRuntimeContextMessages(requests[0]));
+            Assert.Equal(1, CountRuntimeContextMessages(requests[1]));
+
+            // 快照不是普通消息：消息流 / 快照里只有真正的对话。
+            Assert.DoesNotContain(
+                session.Snapshot().Messages,
+                m => m.GetText().Contains("<system-reminder>"));
+        }
+
+        /// <summary>请求里运行时上下文消息的条数（按固定包装识别）。</summary>
+        private static int CountRuntimeContextMessages(LlmRequest request)
+        {
+            return request.Messages.Count(
+                m => m.Role == "user"
+                    && m.GetPlainText().StartsWith("<system-reminder>", System.StringComparison.Ordinal));
+        }
+
+        private static string LastRuntimeContextMessage(LlmRequest request)
+        {
+            for (int i = request.Messages.Count - 1; i >= 0; i--)
+            {
+                LlmMessage message = request.Messages[i];
+                if (message.Role == "user"
+                    && message.GetPlainText().StartsWith("<system-reminder>", System.StringComparison.Ordinal))
+                {
+                    return message.GetPlainText();
+                }
+            }
+
+            return string.Empty;
         }
 
         private async Task<IAgentSession> CreateSessionAsync(

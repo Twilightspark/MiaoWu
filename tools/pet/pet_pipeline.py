@@ -88,6 +88,14 @@ MASK_COVERAGE = 0.15
 # 体积约为 RGBA 的 1/6，画面上看不出差别（猫是平涂插画，不是照片）。
 PALETTE_COLORS = 256
 
+# 逗猫棒光标：assets/toy.png 是 3×3 的九宫格设计稿，取左上角那根（蓝蝴蝶结 + 铃铛 + 羽毛）。
+# 画布钉成 160×160，手柄末端（cap）固定在 (8,156)；应用按 (40,116) 的手柄中段握点摆放，
+# 那是一个纯运行时常量，不需要再读一份配置。
+TEASER_SOURCE = PET_ROOT.parent / "toy.png"
+TEASER_SIZE = 160
+TEASER_ART_HEIGHT = 140
+TEASER_CAP = (8, 156)
+
 
 # --------------------------------------------------------------------------
 # shell helpers
@@ -870,6 +878,8 @@ def command_build(config: dict, preview: bool, palette: int, dither: bool = Fals
         encoding="utf-8")
     total += (BUILD_ROOT / "pet.json").stat().st_size
 
+    bake_teaser()
+
     print()
     for clip_id, count, sheet_name, size, clipped in report:
         flag = "  EDGE-CLIPPED %d" % clipped if clipped else ""
@@ -975,6 +985,51 @@ def command_pack(config: dict, preview: bool, palette: int, dither: bool = False
     print("\nindex written: %s (%d pack(s), %.1f KB)"
           % (INDEX_ROOT / "index.json", len(entries),
              (INDEX_ROOT / "index.json").stat().st_size / 1024.0))
+
+
+def bake_teaser() -> None:
+    """把 assets/toy.png 左上角的逗猫棒抠成光标图，手柄末端钉在固定位置。
+
+    设计稿是白底九宫格；这里只洪水填充从四角连通的白色，羽毛内部的白色不受影响。
+    输出固定 160×160，手柄末端 ``TEASER_CAP``；应用以手柄中段 (40,116) 为握点。
+    """
+    if not TEASER_SOURCE.is_file():
+        print("teaser     skipped (missing %s)" % TEASER_SOURCE)
+        return
+
+    source = Image.open(TEASER_SOURCE).convert("RGB")
+    cell = source.crop((0, 0, source.width // 3, source.height // 3)).copy()
+
+    magic = (255, 0, 255)
+    ImageDraw.floodfill(cell, (0, 0), magic, thresh=40)
+    rgb = np.asarray(cell).astype(np.int16)
+    dist = np.abs(rgb - np.array(magic)).sum(axis=2)
+
+    alpha = np.full(dist.shape, 255, dtype=np.uint8)
+    alpha[dist <= 8] = 0
+    soft = (dist > 8) & (dist < 90)
+    alpha[soft] = np.clip((dist[soft] - 8) * 255 // 82, 0, 255).astype(np.uint8)
+
+    art = Image.fromarray(np.dstack([np.asarray(cell), alpha]), "RGBA")
+    art = art.crop(art.getbbox())
+
+    height = TEASER_ART_HEIGHT
+    width = max(1, round(art.width * height / art.height))
+    art = art.resize((width, height), Image.LANCZOS)
+
+    solid = np.asarray(art)[:, :, 3] > 32
+    left_band = solid[:, : max(8, width // 4)]
+    rows = np.where(left_band.any(axis=1))[0]
+    cap_y = int(rows.max()) if len(rows) else height - 1
+    columns = np.where(solid[cap_y])[0]
+    cap_x = int(columns.min()) if len(columns) else 0
+
+    canvas = Image.new("RGBA", (TEASER_SIZE, TEASER_SIZE), (0, 0, 0, 0))
+    canvas.paste(art, (TEASER_CAP[0] - cap_x, TEASER_CAP[1] - cap_y), art)
+    canvas.save(BUILD_ROOT / "teaser.png", optimize=True)
+    print("teaser     160x160  cap=%d,%d  %6.1f KB"
+          % (TEASER_CAP[0], TEASER_CAP[1],
+             (BUILD_ROOT / "teaser.png").stat().st_size / 1024.0))
 
 
 def command_preview(tiles: list[Image.Image], clip_id: str) -> None:

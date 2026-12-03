@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents;
+using MiaoWu.Core.Context;
 using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
@@ -32,6 +33,9 @@ namespace MiaoWu.Infrastructure.Conversations
         public const string DefaultSessionTitle = "新会话";
 
         private const int MaxMessagesInMemory = 5000;
+
+        /// <summary>快照总量上限：只需要保留最近若干份，旧快照早已被压缩覆盖。</summary>
+        private const int MaxRuntimeContextsInMemory = 500;
         private const int MaxTitleLength = 200;
         private const int MaxPreviewLength = 80;
         private const int TailReadBytes = 8192;
@@ -228,6 +232,48 @@ namespace MiaoWu.Infrastructure.Conversations
                 AppendEvent(sessionId, path, now, "message.added", body);
 
                 UpdateEntryAfterAppend(sessionId, stored, now, persist: stored.Role == AgentMessageRole.User);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task AppendRuntimeContextAsync(
+            string sessionId,
+            RuntimeContextSnapshot snapshot,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(sessionId);
+            if (snapshot == null)
+            {
+                throw new ArgumentNullException(nameof(snapshot));
+            }
+
+            if (string.IsNullOrEmpty(snapshot.Id))
+            {
+                throw new ArgumentException("运行时上下文快照 ID 不能为空。", nameof(snapshot));
+            }
+
+            string path = RequireSessionFile(sessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
+            lock (GetSessionGate(sessionId))
+            {
+                JsonValue body = JsonValue.NewObject();
+                body["snapshot"] = ConversationJson.WriteRuntimeContext(snapshot);
+                AppendEvent(sessionId, path, now, "context.snapshot", body);
+
+                // 快照不是消息：不增加消息计数，也不改预览，只把会话的更新时间往前推。
+                lock (_indexGate)
+                {
+                    ConversationIndex index = GetIndexUnsafe();
+                    ConversationIndexEntry entry = FindEntry(index, sessionId);
+                    if (entry != null)
+                    {
+                        entry.UpdatedAt = now;
+                        MarkIndexDirty(index, persist: true);
+                    }
+                }
             }
 
             return Task.CompletedTask;
@@ -845,6 +891,26 @@ namespace MiaoWu.Infrastructure.Conversations
                     }
                 }
 
+                // 运行时上下文快照跟着锚点消息一起进分支；锚点不在前缀里的快照丢弃。
+                foreach (RuntimeContextSnapshot snapshot in source.RuntimeContexts)
+                {
+                    if (snapshot == null
+                        || string.IsNullOrEmpty(snapshot.AnchorMessageId)
+                        || !PrefixContains(prefix, snapshot.AnchorMessageId))
+                    {
+                        continue;
+                    }
+
+                    JsonValue contextBody = JsonValue.NewObject();
+                    contextBody["snapshot"] = ConversationJson.WriteRuntimeContext(snapshot);
+                    AppendLine(
+                        builder,
+                        ref sequence,
+                        snapshot.CreatedAt == default(DateTimeOffset) ? now : snapshot.CreatedAt,
+                        "context.snapshot",
+                        contextBody);
+                }
+
                 // 压缩记录越界就丢弃：新分支按完整前缀重算上下文。
                 AgentCompaction compaction = source.Compaction;
                 if (compaction != null
@@ -1197,6 +1263,10 @@ namespace MiaoWu.Infrastructure.Conversations
                                 break;
                             }
 
+                        case "context.snapshot":
+                            ApplyRuntimeContext(transcript, evt, timestamp);
+                            break;
+
                         case "message.added":
                             AgentMessage added = ApplyMessageAdded(evt, timestamp, byId, ordered, ref total);
                             if (added != null
@@ -1298,6 +1368,13 @@ namespace MiaoWu.Infrastructure.Conversations
 
             transcript.Messages = ordered;
             transcript.MessageCount = total;
+            if (transcript.RuntimeContexts.Count > MaxRuntimeContextsInMemory)
+            {
+                transcript.RuntimeContexts.RemoveRange(
+                    0,
+                    transcript.RuntimeContexts.Count - MaxRuntimeContextsInMemory);
+            }
+
             transcript.UpdatedAt = lastTimestamp;
             if (string.IsNullOrWhiteSpace(transcript.Title))
             {
@@ -1429,6 +1506,28 @@ namespace MiaoWu.Infrastructure.Conversations
         {
             JsonValue value = node == null ? null : node.Get(name);
             return value == null || value.Kind != JsonKind.Number ? 0 : value.AsLong(0);
+        }
+
+        /// <summary>运行时上下文快照：不参与消息计数，只按出现顺序收集。</summary>
+        private static void ApplyRuntimeContext(
+            ConversationTranscript transcript,
+            JsonValue evt,
+            DateTimeOffset timestamp)
+        {
+            RuntimeContextSnapshot snapshot = ConversationJson.ReadRuntimeContext(
+                evt == null ? null : evt.Get("snapshot"),
+                timestamp);
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            if (snapshot.CreatedAt == default(DateTimeOffset))
+            {
+                snapshot.CreatedAt = timestamp;
+            }
+
+            transcript.RuntimeContexts.Add(snapshot);
         }
 
         private static AgentMessage ApplyMessageAdded(

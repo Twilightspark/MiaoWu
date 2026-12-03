@@ -820,6 +820,126 @@
                                     </StackPanel>
                                 </Border>
 
+                                <TextBlock Text="{x:Static res:Strings.PersonalKnowledge}" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="14,0"
+                                        Background="{DynamicResource Brush.Sel}"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.KnowledgeEnabled}" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
+                                                          SelectedItem="{Binding SelectedKnowledgeEnabled, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{x:Static res:Strings.KnowledgeEnabled}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.KnowledgeAutoCompile}" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
+                                                          SelectedItem="{Binding SelectedKnowledgeAutoCompile, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{x:Static res:Strings.KnowledgeAutoCompile}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.KnowledgeArchiveAnswers}" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
+                                                          SelectedItem="{Binding SelectedKnowledgeArchiveAnswers, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{x:Static res:Strings.KnowledgeArchiveAnswers}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- 知识库位置：只读路径 + 更改 / 打开（迁移只能走这里）。 -->
+                                        <Border Padding="0,9"
+                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.KnowledgeRootLabel}" Style="{StaticResource SettingsRowLabel}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Margin="8,0,10,0"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding KnowledgeRootDisplay}"
+                                                           Style="{StaticResource Text.Meta}"
+                                                           FontFamily="{StaticResource Font.Family.Code}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding KnowledgeRootDisplay}" />
+                                                <Button Grid.Column="2"
+                                                        Height="{StaticResource Metric.Button.Primary.Height}"
+                                                        Padding="8,0"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding ChangeKnowledgeRootCommand}"
+                                                        Content="{x:Static res:Strings.KnowledgeChangeRoot}"
+                                                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeChangeRoot}"
+                                                        KeyboardNavigation.TabIndex="30" />
+                                                <Button Grid.Column="3"
+                                                        Margin="6,0,0,0"
+                                                        Height="{StaticResource Metric.Button.Primary.Height}"
+                                                        Padding="8,0"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding OpenKnowledgeFolderCommand}"
+                                                        Content="{x:Static res:Strings.KnowledgeOpenRoot}"
+                                                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeOpenRoot}"
+                                                        KeyboardNavigation.TabIndex="31" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,9">
+                                            <Grid>
+                                                <TextBlock Text="{x:Static res:Strings.KnowledgeOpenFolder}" Style="{StaticResource SettingsRowLabel}" />
+                                                <Button HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center"
+                                                        Height="{StaticResource Metric.Button.Primary.Height}"
+                                                        Padding="8,0"
+                                                        Style="{StaticResource Button.Ghost}"
+                                                        Command="{Binding OpenKnowledgeFolderCommand}"
+                                                        Content="{x:Static res:Strings.KnowledgeOpenRoot}"
+                                                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeOpenFolder}"
+                                                        KeyboardNavigation.TabIndex="32" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
                                 <TextBlock Margin="0,12,0,0"
                                            Text="{Binding StatusText}"
                                            Style="{StaticResource Text.Meta}"

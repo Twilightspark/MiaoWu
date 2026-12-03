@@ -1431,6 +1431,10 @@ namespace MiaoWu.App.ViewModels
                 _mode == ScheduleRepeatMode.Custom ? string.Empty : WeekdayBits(),
                 _mode == ScheduleRepeatMode.Custom ? (_customRule ?? string.Empty).Trim() : string.Empty,
                 ((int)_target).ToString(CultureInfo.InvariantCulture),
+                // 执行位置落在哪个工作区 / 会话也是可保存字段：漏了它们时只改「关联工作区」
+                // 会被判成「没有改动」，保存按钮永久禁用（SaveCore 其实会把这些值写下去）。
+                _workspaceId ?? string.Empty,
+                _sessionId ?? string.Empty,
                 _providerId ?? string.Empty,
                 _modelId ?? string.Empty,
                 _reasoningEffort ?? string.Empty

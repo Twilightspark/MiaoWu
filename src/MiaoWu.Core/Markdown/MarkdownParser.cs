@@ -14,8 +14,22 @@ namespace MiaoWu.Core.Markdown
         private const int MaxListLevel = 3;
         private const int MaxHeadingLevel = 3;
 
+        /// <summary>
+        /// 引用块的最大嵌套深度。每深一层都要把剩余内容重新 Parse 一次，不设上限时
+        /// 一条 8000 个 '&gt;' 的单行就能耗尽线程栈；StackOverflowException 不可捕获，
+        /// 进程会直接结束。与 MaxListLevel 一样按“折叠”降级：到顶后剥掉剩余标记、
+        /// 按纯文本段落收尾，正文一个字都不丢。
+        /// </summary>
+        private const int MaxQuoteDepth = 16;
+
         /// <summary>解析 Markdown 文本；text 为 null 时视为空文档。</summary>
         public static MarkdownDocument Parse(string text)
+        {
+            return Parse(text, 0);
+        }
+
+        /// <summary>按当前引用嵌套层数解析；quoteDepth 只由 ReadQuote 递增。</summary>
+        private static MarkdownDocument Parse(string text, int quoteDepth)
         {
             if (text == null)
             {
@@ -75,7 +89,7 @@ namespace MiaoWu.Core.Markdown
 
                 if (IsQuoteLine(line))
                 {
-                    index = ReadQuote(lines, index, blocks);
+                    index = ReadQuote(lines, index, blocks, quoteDepth);
                     continue;
                 }
 
@@ -703,7 +717,11 @@ namespace MiaoWu.Core.Markdown
             return index;
         }
 
-        private static int ReadQuote(List<string> lines, int start, List<MarkdownBlock> blocks)
+        private static int ReadQuote(
+            List<string> lines,
+            int start,
+            List<MarkdownBlock> blocks,
+            int quoteDepth)
         {
             StringBuilder content = new StringBuilder();
             int index = start;
@@ -720,9 +738,97 @@ namespace MiaoWu.Core.Markdown
                 index++;
             }
 
-            MarkdownDocument inner = Parse(content.ToString());
+            // quoteDepth 是已打开的引用层数，当前这一层就是 quoteDepth + 1。
+            if (quoteDepth + 1 >= MaxQuoteDepth)
+            {
+                // 到顶不再递归：剩余层级的 '>' 全部剥掉，按纯文本段落收进当前引用块。
+                blocks.Add(new MarkdownQuote(FlattenQuoteText(content.ToString())));
+                return index;
+            }
+
+            MarkdownDocument inner = Parse(content.ToString(), quoteDepth + 1);
             blocks.Add(new MarkdownQuote(inner.Blocks));
             return index;
+        }
+
+        /// <summary>
+        /// 引用深度到顶后的降级：逐行剥掉所有前导 '&gt;' 标记，拼成一段纯文本。
+        /// 不再进入块级解析，因此调用方保证不会有后续递归；空行（只剥出空串的行）
+        /// 在这里没有块级意义，直接丢弃。
+        /// </summary>
+        private static IReadOnlyList<MarkdownBlock> FlattenQuoteText(string text)
+        {
+            List<MarkdownBlock> blocks = new List<MarkdownBlock>();
+            List<string> lines = SplitLines(text);
+            StringBuilder paragraph = new StringBuilder();
+            for (int index = 0; index < lines.Count; index++)
+            {
+                string line = StripQuoteMarkers(lines[index]).Trim();
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                if (paragraph.Length > 0)
+                {
+                    paragraph.Append('\n');
+                }
+
+                paragraph.Append(line);
+            }
+
+            if (paragraph.Length > 0)
+            {
+                blocks.Add(new MarkdownParagraph(MarkdownInlineParser.Parse(paragraph.ToString())));
+            }
+
+            return blocks;
+        }
+
+        /// <summary>
+        /// 剥掉一行上所有前导引用标记（"&gt; &gt; 文本" → "文本"）。单次线性扫描，
+        /// 每轮至少前进一个字符，必然终止；缩进与制表位规则与 IsQuoteLine 保持一致。
+        /// </summary>
+        private static string StripQuoteMarkers(string line)
+        {
+            int cursor = 0;
+            while (cursor < line.Length)
+            {
+                int scan = cursor;
+                int columns = 0;
+                while (scan < line.Length)
+                {
+                    char current = line[scan];
+                    if (current == ' ')
+                    {
+                        columns++;
+                        scan++;
+                        continue;
+                    }
+
+                    if (current == '\t')
+                    {
+                        columns += 4 - (columns % 4);
+                        scan++;
+                        continue;
+                    }
+
+                    break;
+                }
+
+                if (columns > 3 || scan >= line.Length || line[scan] != '>')
+                {
+                    break;
+                }
+
+                cursor = scan + 1;
+                if (cursor < line.Length && line[cursor] == ' ')
+                {
+                    cursor++;
+                }
+            }
+
+            return cursor >= line.Length ? string.Empty : line.Substring(cursor);
         }
 
         private static int ReadParagraph(List<string> lines, int start, List<MarkdownBlock> blocks)

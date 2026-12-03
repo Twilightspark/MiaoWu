@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using MiaoWu.App.Services;
 using MiaoWu.Core;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Abstractions;
+using MiaoWu.Core.Knowledge;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Pets;
 using MiaoWu.Core.Settings;
@@ -226,6 +229,7 @@ namespace MiaoWu.App.ViewModels
         private readonly System.Windows.Threading.Dispatcher _dispatcher;
         private readonly UpdateCoordinator _updates;
         private readonly IDialogService _dialogs;
+        private readonly IFolderPicker _folderPicker;
 
         private SettingsNavItem _selectedPage;
         private ProviderEditorViewModel _draftProvider;
@@ -254,11 +258,13 @@ namespace MiaoWu.App.ViewModels
         public SettingsViewModel(
             AppServices app,
             UpdateCoordinator updates = null,
-            IDialogService dialogs = null)
+            IDialogService dialogs = null,
+            IFolderPicker folderPicker = null)
         {
             _app = app ?? throw new ArgumentNullException(nameof(app));
             _updates = updates;
             _dialogs = dialogs;
+            _folderPicker = folderPicker;
             _dispatcher = Application.Current == null
                 ? System.Windows.Threading.Dispatcher.CurrentDispatcher
                 : Application.Current.Dispatcher;
@@ -359,6 +365,8 @@ namespace MiaoWu.App.ViewModels
             TestProviderCommand = new RelayCommand(() => FireAndForget(TestProviderAsync()));
             FetchModelsCommand = new RelayCommand(() => FireAndForget(FetchModelsAsync()));
             CheckUpdateCommand = new RelayCommand(() => FireAndForget(CheckUpdateAsync()), () => CanCheckUpdate);
+            ChangeKnowledgeRootCommand = new RelayCommand(ChangeKnowledgeRoot);
+            OpenKnowledgeFolderCommand = new RelayCommand(OpenKnowledgeFolder);
 
             if (_updates != null)
             {
@@ -383,6 +391,12 @@ namespace MiaoWu.App.ViewModels
         public IReadOnlyList<GoalContinuationChoice> GoalContinuationOptions { get; }
 
         public IReadOnlyList<AutoUpdateChoice> AutoUpdateOptions { get; }
+
+        /// <summary>个人知识三行开关：开 / 关，复用同一个选项类型。</summary>
+        public IReadOnlyList<AutoUpdateChoice> KnowledgeToggleOptions
+        {
+            get { return AutoUpdateOptions; }
+        }
 
         public IReadOnlyList<PetToggleChoice> PetToggleOptions { get; }
 
@@ -452,6 +466,8 @@ namespace MiaoWu.App.ViewModels
                     OnPropertyChanged(nameof(SelectedPetPacksEnabled));
                     OnPropertyChanged(nameof(PetSizeDisplay));
                     CancelPetSizeEdit();
+                    // 知识库位置可能在别的入口改过（迁移后刷新）；打开设置时重读一次。
+                    OnPropertyChanged(nameof(KnowledgeRootDisplay));
                     // 打开设置时如果正停在宠物页，也当作「打开宠物页」刷新一次扩展动作索引。
                     if (IsPetPage)
                     {
@@ -688,6 +704,118 @@ namespace MiaoWu.App.ViewModels
                 }
             }
         }
+
+        /// <summary>启用个人知识：关闭后知识页入口隐藏、工具返回不可用，文件保留。</summary>
+        public AutoUpdateChoice SelectedKnowledgeEnabled
+        {
+            get
+            {
+                bool current = _app.Settings.Agent.Knowledge.Enabled;
+                foreach (AutoUpdateChoice choice in KnowledgeToggleOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return KnowledgeToggleOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Knowledge.Enabled == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Knowledge.Enabled = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>导入后是否默认勾选「立即编译」。</summary>
+        public AutoUpdateChoice SelectedKnowledgeAutoCompile
+        {
+            get
+            {
+                bool current = _app.Settings.Agent.Knowledge.AutoCompile;
+                foreach (AutoUpdateChoice choice in KnowledgeToggleOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return KnowledgeToggleOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Knowledge.AutoCompile == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Knowledge.AutoCompile = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>问答里是否显示「存为查询页」。</summary>
+        public AutoUpdateChoice SelectedKnowledgeArchiveAnswers
+        {
+            get
+            {
+                bool current = _app.Settings.Agent.Knowledge.ArchiveAnswers;
+                foreach (AutoUpdateChoice choice in KnowledgeToggleOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return KnowledgeToggleOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Knowledge.ArchiveAnswers == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Knowledge.ArchiveAnswers = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>知识库位置：优先用服务的实际根；服务读不到时回落到默认根。</summary>
+        public string KnowledgeRootDisplay
+        {
+            get
+            {
+                try
+                {
+                    KnowledgeLibraryInfo info = _app.Knowledge == null ? null : _app.Knowledge.GetInfo();
+                    if (info != null && !string.IsNullOrWhiteSpace(info.Root))
+                    {
+                        return info.Root;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
+                return KnowledgeRootPolicy.DefaultRoot(_app.Paths.DataDirectory);
+            }
+        }
+
+        public RelayCommand ChangeKnowledgeRootCommand { get; }
+
+        public RelayCommand OpenKnowledgeFolderCommand { get; }
 
         /// <summary>
         /// 桌宠开关。改完立刻落盘并通知宿主：开＝马上建窗口，关＝立刻收起，
@@ -1581,6 +1709,82 @@ namespace MiaoWu.App.ViewModels
             catch (Exception exception)
             {
                 StatusText = "保存失败：" + exception.Message;
+            }
+        }
+
+        /// <summary>知识库位置「更改」：选目录、确认迁移，再交给宿主复制并切换。</summary>
+        private void ChangeKnowledgeRoot()
+        {
+            if (_app.Knowledge == null)
+            {
+                StatusText = "个人知识服务不可用，无法更换知识库位置。";
+                return;
+            }
+
+            if (_folderPicker == null)
+            {
+                StatusText = "当前环境没有文件夹选择器，无法更换知识库位置。";
+                return;
+            }
+
+            string current = KnowledgeRootDisplay;
+            string folder = _folderPicker.PickFolder(
+                "选择个人知识库位置",
+                Directory.Exists(current) ? current : null);
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            if (string.Equals(
+                folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                (current ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (_dialogs == null
+                || !_dialogs.Confirm(
+                    "更换知识库位置",
+                    "把个人知识库迁移到：\n" + folder
+                    + "\n\n迁移会复制 wiki / raw / .state 后切换配置；失败自动回滚并保留旧库。",
+                    "迁移",
+                    "取消",
+                    false))
+            {
+                return;
+            }
+
+            string error;
+            if (!_app.TryChangeKnowledgeRoot(folder, out error))
+            {
+                StatusText = string.IsNullOrWhiteSpace(error) ? "更换知识库位置失败。" : error;
+                return;
+            }
+
+            OnPropertyChanged(nameof(KnowledgeRootDisplay));
+            SaveSettings();
+        }
+
+        /// <summary>「打开」/「打开知识库文件夹」：在资源管理器里定位知识根。</summary>
+        private void OpenKnowledgeFolder()
+        {
+            string root = KnowledgeRootDisplay;
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                StatusText = "还没有可打开的知识库目录。";
+                return;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(root);
+                Process.Start("explorer.exe", "\"" + root + "\"");
+            }
+            catch (Exception exception)
+            {
+                StatusText = "打不开知识库文件夹：" + exception.Message;
             }
         }
 

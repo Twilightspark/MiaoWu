@@ -32,6 +32,17 @@
     <EmbeddedResource Include="..\..\skills\office-wps\examples\*.json">
       <LogicalName>MiaoWu.Presets.office-wps.examples.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+
+    <!-- miaowu 技能：MiaoWu 自身的使用手册（SKILL.md + references/*.md），
+         同样随应用发布、由 PresetSkillInstaller 释放到用户级技能目录。
+         资源名与 PresetSkills.All 里的条目一一对应：references 下的文件用
+         references.<文件名>，因此 LogicalName 直接拼 %(Filename)%(Extension)。 -->
+    <EmbeddedResource Include="..\..\skills\miaowu\SKILL.md">
+      <LogicalName>MiaoWu.Presets.miaowu.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\miaowu\references\*.md">
+      <LogicalName>MiaoWu.Presets.miaowu.references.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

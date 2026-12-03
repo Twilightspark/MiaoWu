@@ -94,6 +94,8 @@ namespace WpsBridge
             {
                 return Word.Run(file, true, timeoutMs, allowRunning, delegate (WordContext ctx)
                 {
+                    ctx.OriginalPath = file;
+                    ctx.Workspace = workspace;
                     var cache = new ParaCache(ctx.Doc);
                     ResolveAll(ctx, cache, ops, true, workspace);
                     return BuildResult(ctx, ops, file, true, null, null);
@@ -116,6 +118,9 @@ namespace WpsBridge
             {
                 result = Word.Run(temp, false, timeoutMs, allowRunning, delegate (WordContext ctx)
                 {
+                    // 会话打开的是临时副本，但产出物（省略 path 的 export_pdf 等）必须按原文件命名。
+                    ctx.OriginalPath = file;
+                    ctx.Workspace = workspace;
                     var cache = new ParaCache(ctx.Doc);
                     ResolveAll(ctx, cache, ops, false, workspace);
                     ExecuteAll(ctx, cache, ops, continueOnError);
@@ -418,11 +423,15 @@ namespace WpsBridge
         private static string ResolvePdfPath(WordContext ctx, OpItem op, string workspace)
         {
             string target = JsonRead.Str(op.Raw, "path", null);
-            string dir = Path.GetDirectoryName(ctx.Path);
+
+            // 写回模式打开的是临时副本（报告.miaowu-tmp-xxxxxxxx.docx），省略 path 时
+            // 必须按原文件取名，否则产出「报告.miaowu-tmp-xxxxxxxx.pdf」，dry-run 与实跑也不一致。
+            string source = string.IsNullOrEmpty(ctx.OriginalPath) ? ctx.Path : ctx.OriginalPath;
+            string dir = Path.GetDirectoryName(source);
             string pdf;
             if (string.IsNullOrEmpty(target))
             {
-                pdf = Path.Combine(dir, Path.GetFileNameWithoutExtension(ctx.Path) + ".pdf");
+                pdf = Path.Combine(dir, Path.GetFileNameWithoutExtension(source) + ".pdf");
             }
             else
             {
@@ -744,7 +753,23 @@ namespace WpsBridge
             try { finder.Replacement.ClearFormatting(); } catch { }
 
             object missing = Type.Missing;
-            bool reruns = all && replace.IndexOf(find, StringComparison.Ordinal) >= 0;
+
+            // 替换串包含查找串（如 a→aa）时逐次替换会命中刚写进去的文本：先单改第一处、
+            // 再整批来一遍会把第一处改两次（aa → aaaa）。这种情况直接整批替换一次。
+            if (all && replace.IndexOf(find, StringComparison.Ordinal) >= 0)
+            {
+                try
+                {
+                    bool batched = (bool)finder.Execute(find, matchCase, false, false, false, false, true, 0, false, replace,
+                        Wd.ReplaceAll, missing, missing, missing, missing);
+                    return batched ? -1 : 0;
+                }
+                catch (Exception ex)
+                {
+                    throw new ToolException("replace_failed", "整批替换失败：" + Wps.Friendly(ex));
+                }
+            }
+
             int count = 0;
             int limit = all ? 5000 : 1;
 
@@ -763,23 +788,8 @@ namespace WpsBridge
                 }
                 if (!hit) break;
                 count++;
-                if (reruns) break;
             }
 
-            if (reruns)
-            {
-                // 替换串包含查找串（如 a→aa），逐次会无限循环，改为整批替换。
-                try
-                {
-                    bool hit = (bool)finder.Execute(find, matchCase, false, false, false, false, true, 0, false, replace,
-                        Wd.ReplaceAll, missing, missing, missing, missing);
-                    return hit ? -1 : 0;
-                }
-                catch (Exception ex)
-                {
-                    throw new ToolException("replace_failed", "整批替换失败：" + Wps.Friendly(ex));
-                }
-            }
             return count;
         }
 
@@ -896,7 +906,7 @@ namespace WpsBridge
         private static void DoExportPdf(WordContext ctx, OpItem op)
         {
             string pdf = op.PdfPath;
-            if (string.IsNullOrEmpty(pdf)) pdf = ResolvePdfPath(ctx, op, null);
+            if (string.IsNullOrEmpty(pdf)) pdf = ResolvePdfPath(ctx, op, ctx.Workspace);
             string dir = Path.GetDirectoryName(pdf);
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
             Word.ExportPdf(ctx.Doc, pdf);

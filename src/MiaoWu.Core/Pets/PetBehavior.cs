@@ -27,7 +27,13 @@ namespace MiaoWu.Core.Pets
         /// 被甩出去、正在空中飞。飞行期间播待机（初始状态）而不是拖拽片段，
         /// 落地（<see cref="EndThrow"/>）后再回到工作档或空闲。
         /// </summary>
-        Thrown = 9
+        Thrown = 9,
+
+        /// <summary>
+        /// 逗猫模式：用户在晃逗猫棒。窗口位置由宿主按 <see cref="PetTeaserChase"/> 推进，
+        /// 片段固定为跑 / 扑抓；不睡、不响应点击，工作档位只记下来等退出后补。
+        /// </summary>
+        Teasing = 10
     }
 
     /// <summary>
@@ -153,14 +159,15 @@ namespace MiaoWu.Core.Pets
             ApplyWork();
         }
 
-        /// <summary>在播的是「盖住工作态」的临时状态（醒 / 反应 / 拖拽 / 飞行 / 睡觉）。</summary>
+        /// <summary>在播的是「盖住工作态」的临时状态（醒 / 反应 / 拖拽 / 飞行 / 睡觉 / 逗猫）。</summary>
         private bool IsTransient()
         {
             return _state == PetState.Sleeping
                 || _state == PetState.Waking
                 || _state == PetState.Reacting
                 || _state == PetState.Dragging
-                || _state == PetState.Thrown;
+                || _state == PetState.Thrown
+                || _state == PetState.Teasing;
         }
 
         /// <summary>
@@ -226,6 +233,12 @@ namespace MiaoWu.Core.Pets
         {
             _lastActivityUtc = nowUtc;
 
+            // 逗猫模式里所有点击都归逗猫棒窗口（右键 / 双击退出），不再叠加点击反应。
+            if (_state == PetState.Teasing)
+            {
+                return;
+            }
+
             if (_state == PetState.Sleeping)
             {
                 SetState(_hasSlot(PetSlots.Wake) ? PetState.Waking : PetState.Idle);
@@ -260,7 +273,7 @@ namespace MiaoWu.Core.Pets
         public void BeginDrag(DateTime nowUtc)
         {
             _lastActivityUtc = nowUtc;
-            if (_state == PetState.Dragging)
+            if (_state == PetState.Dragging || _state == PetState.Teasing)
             {
                 return;
             }
@@ -313,9 +326,44 @@ namespace MiaoWu.Core.Pets
             ApplyWork();
         }
 
+        /// <summary>
+        /// 进入逗猫模式：无论睡着还是正在播完成 / 出错反馈，都直接切到逗猫；
+        /// 工作档位保留在 <see cref="WorkState"/> 里，退出时再落回对应状态。
+        /// </summary>
+        public void BeginTease(DateTime nowUtc)
+        {
+            _lastActivityUtc = nowUtc;
+
+            // 完成 / 出错是一次性反馈，逗猫比它更「当下」，看过就算了。
+            if (_work == PetWorkState.Done || _work == PetWorkState.Error)
+            {
+                _work = PetWorkState.None;
+            }
+
+            SetState(PetState.Teasing);
+        }
+
+        /// <summary>退出逗猫模式：回到空闲，或者补上逗猫期间智能体已经进入的工作档位。</summary>
+        public void EndTease(DateTime nowUtc)
+        {
+            if (_state != PetState.Teasing)
+            {
+                return;
+            }
+
+            _lastActivityUtc = nowUtc;
+            ApplyWork();
+        }
+
         /// <summary>一次性片段播完（wake / react / done / error）。宿主在帧走到最后时调用。</summary>
         public void NotifyClipCompleted(DateTime nowUtc)
         {
+            // 逗猫模式下的跑 / 扑抓是循环片段；真拿到一次性素材也不该由它结束模式。
+            if (_state == PetState.Teasing)
+            {
+                return;
+            }
+
             if (_state == PetState.Waking || _state == PetState.Reacting)
             {
                 // 醒 / 反应播完：有正在跑的一轮就回到对应工作档，否则回空闲。

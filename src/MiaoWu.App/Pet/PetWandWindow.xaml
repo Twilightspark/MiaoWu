@@ -1,0 +1,73 @@
+<Window x:Class="MiaoWu.App.Pet.PetWandWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MiaoWu 逗猫模式"
+        Width="800"
+        Height="600"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        Topmost="True"
+        Focusable="False"
+        Cursor="None"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        WindowStartupLocation="Manual">
+    <!-- 整块虚拟桌面铺满一层透明画布：系统光标在这里换成我们画的逗猫棒。
+         画布必须可命中，右键 / 双击才会落在这里；这也是「模式期间桌面被接管」的代价。 -->
+    <Canvas x:Name="Root" Background="Transparent" Cursor="None">
+        <!-- 逗猫棒：160×160 的画布，手柄末端固定在 (8,156)，也就是真正的指针位置。
+             RenderTransform 的旋转中心同样钉在这个点上，晃动时手柄不会漂。 -->
+        <Grid x:Name="WandLayer"
+              Width="160"
+              Height="160"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0,0">
+            <Grid.RenderTransform>
+                <RotateTransform x:Name="WandTilt" CenterX="40" CenterY="116" />
+            </Grid.RenderTransform>
+
+            <Image x:Name="WandImage"
+                   Stretch="Fill"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+
+            <!-- 素材缺失时的兜底：一根蓝色杆 + 一团羽毛，至少看得出是逗猫棒。 -->
+            <Canvas x:Name="FallbackWand" Visibility="Collapsed">
+                <Line X1="8" Y1="156" X2="112" Y2="30"
+                      Stroke="{DynamicResource Brush.Accent}"
+                      StrokeThickness="7"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" />
+                <Path Data="M 96,32 C 120,38 136,66 132,104 C 116,92 102,76 92,54 Z"
+                      Fill="{DynamicResource Brush.Info}"
+                      Opacity="0.9" />
+                <Ellipse Canvas.Left="92" Canvas.Top="44" Width="30" Height="22"
+                         Fill="{DynamicResource Brush.White}"
+                         Opacity="0.9" />
+                <Ellipse Canvas.Left="104" Canvas.Top="52" Width="10" Height="7"
+                         Fill="{DynamicResource Brush.Info}"
+                         Opacity="0.75" />
+            </Canvas>
+        </Grid>
+
+        <!-- 第一次进模式时的提示：只出现几秒，不抢鼠标、不挡住逗猫棒。 -->
+        <Border x:Name="HintCard"
+                Background="{DynamicResource Brush.White}"
+                BorderBrush="{DynamicResource Brush.Line}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource Radius.Card}"
+                Padding="10,5"
+                Opacity="0"
+                IsHitTestVisible="False">
+            <TextBlock x:Name="HintText"
+                       Text="晃动鼠标逗小包 · 右键或双击退出"
+                       FontFamily="{DynamicResource Font.Family}"
+                       FontSize="{DynamicResource Font.Meta.Size}"
+                       Foreground="{DynamicResource Brush.Text2}"
+                       TextOptions.TextFormattingMode="Display" />
+        </Border>
+    </Canvas>
+</Window>

@@ -23,40 +23,58 @@ if ($LASTEXITCODE -ne 0) {
 $output = Join-Path $repoRoot "src\MiaoWu.App\bin\$Configuration\net48"
 Write-Host "APP_OUTPUT=$output"
 
-$iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-if (-not (Test-Path $iscc)) {
-    $iscc = Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"
+# ProgramFiles(x86) 在 32 位系统上不存在，直接 Join-Path 会在 Stop 策略下参数绑定失败。
+$isccCandidates = @()
+if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+    $isccCandidates += (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe")
 }
 
-if (-not (Test-Path $iscc)) {
-    $iscc = Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"
+if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+    $isccCandidates += (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
+}
+
+if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $isccCandidates += (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
 }
 
 # 允许把 Inno Setup 装在非默认目录（目录或 ISCC.exe 路径均可）。
-if (-not (Test-Path $iscc) -and -not [string]::IsNullOrWhiteSpace($env:INNO_SETUP_DIR)) {
+if (-not [string]::IsNullOrWhiteSpace($env:INNO_SETUP_DIR)) {
     $custom = $env:INNO_SETUP_DIR
     if (Test-Path $custom -PathType Container) {
         $custom = Join-Path $custom "ISCC.exe"
     }
 
-    if (Test-Path $custom) {
-        $iscc = $custom
+    $isccCandidates += $custom
+}
+
+$iscc = ""
+foreach ($candidate in $isccCandidates) {
+    if (Test-Path $candidate) {
+        $iscc = $candidate
+        break
     }
 }
 
-if (-not (Test-Path $iscc)) {
+if ([string]::IsNullOrEmpty($iscc)) {
     Write-Host "Inno Setup 6 (ISCC.exe) was not found."
     Write-Host "Install it from https://jrsoftware.org/isdl.php then rerun scripts\publish.ps1."
     exit 2
 }
 
-$version = "0.0.0"
+$version = ""
 $props = Join-Path $repoRoot "Directory.Build.props"
 if (Test-Path $props) {
     $match = Select-String -Path $props -Pattern "<VersionPrefix>([^<]+)</VersionPrefix>" | Select-Object -First 1
     if ($match) {
         $version = $match.Matches[0].Groups[1].Value.Trim()
     }
+}
+
+# 版本只有一个来源：Directory.Build.props。读不到就直接失败，别用 0.0.0 拼一个假产物名
+# （那样 ISCC 会照 .iss 的版本产出别的文件，后面的补丁与哈希全部静默跳过，脚本还报成功）。
+if ([string]::IsNullOrWhiteSpace($version)) {
+    Write-Host "VERSION_UNKNOWN Directory.Build.props 里没有可解析的 VersionPrefix，拒绝产出安装包。"
+    exit 3
 }
 
 $installerDir = Join-Path $repoRoot ".artifacts\installer"
@@ -115,16 +133,20 @@ if ($BundleDotNet) {
     Write-Host ("DOTNET_REDIST_SIZE=" + (Get-Item $DotNetRedist).Length)
 }
 
-# 签名不在这里做：应用 exe 与安装包默认保持未签名。
-# 需要签名时手工跑 scripts\sign.ps1（开发自签名）或 scripts\sign.ps1 -PfxPath <CA 证书.pfx>，
-# 对产物逐个签；publish.ps1 既不加 /DSIGN，也不改 Inno 的 SignedUninstaller。
 $iss = Join-Path $repoRoot "installer\MiaoWu.iss"
-$isccArgs = @()
+
+# 版本只有一个来源：props 通过 /D 覆盖 .iss 里的默认值，AppVersion 与产物名不再各自为政。
+$isccArgs = @("/DMyAppVersion=" + $version)
 
 if ($BundleDotNet) {
     # 这两个宏只影响 [Files]/[Code] 与产物名，小包不受影响。
     $isccArgs += "/DBUNDLE_DOTNET"
     $isccArgs += ("/DDotNetRedist=" + $DotNetRedist)
+}
+
+# 先删掉同名的旧产物：否则这一轮没产出时，上一轮的包会被 Test-Path 当成新产物。
+if (Test-Path $setup) {
+    Remove-Item -LiteralPath $setup -Force
 }
 
 & $iscc @isccArgs $iss
@@ -135,13 +157,23 @@ if ($LASTEXITCODE -ne 0) {
 
 # 让 Windows 在进程创建时就提权：把 SetupLdr 的清单改成 requireAdministrator。
 # 不改的话提权由 SetupLdr 运行时发起，低完整性入口会在解包 %TEMP% 那一步先失败（Error 5）。
+# 产物必须真的存在：版本漂移时 ISCC 会产出另一个文件名，以前这里直接 exit 0 报成功。
+if (-not (Test-Path $setup)) {
+    Write-Host "SETUP_MISSING $setup"
+    Write-Host "ISCC 产出的文件名与版本不一致：检查 Directory.Build.props 的 VersionPrefix 与 /DMyAppVersion。"
+    exit 4
+}
+
 $patchScript = Join-Path $repoRoot "scripts\patch-setup-manifest.ps1"
-if ((Test-Path $patchScript) -and (Test-Path $setup)) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $patchScript -Path $setup
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "MANIFEST_PATCH_FAILED"
-        exit 1
-    }
+if (-not (Test-Path $patchScript)) {
+    Write-Host "MANIFEST_PATCH_MISSING $patchScript"
+    exit 1
+}
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File $patchScript -Path $setup
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "MANIFEST_PATCH_FAILED"
+    exit 1
 }
 
 Write-Host ("BUNDLE_DOTNET=" + $(if ($BundleDotNet) { "yes" } else { "no" }))
@@ -159,11 +191,10 @@ if (-not $BundleDotNet) {
 }
 
 # 只产出管理员安装包；不再生成便携 zip（解压即用会绕开 UAC 与安装目录约定）。
-if (Test-Path $setup) {
-    $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
-    Write-Host "SETUP=$setup"
-    Write-Host "SHA256=$hash"
-    Write-Host ("SIZE=" + (Get-Item $setup).Length)
-}
+# 走到这里产物一定存在（上面已断言），所以哈希与大小无条件打印。
+$hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+Write-Host "SETUP=$setup"
+Write-Host "SHA256=$hash"
+Write-Host ("SIZE=" + (Get-Item $setup).Length)
 
 exit 0
