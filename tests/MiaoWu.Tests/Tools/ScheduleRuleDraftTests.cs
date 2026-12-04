@@ -8,8 +8,17 @@ namespace MiaoWu.Tests.Tools
     /// <summary>表单规则草稿：生成 DTSTART/RRULE、反解已存规则、等价比较。</summary>
     public sealed class ScheduleRuleDraftTests
     {
-        private static readonly DateTimeOffset Now =
-            new DateTimeOffset(2026, 11, 21, 8, 0, 0, TimeSpan.FromHours(8));
+        private static readonly DateTimeOffset Now = Local(2026, 11, 21, 8, 0);
+
+        /// <summary>
+        /// 规则里的 DTSTART 不带 TZID 时按本机时区解释；测试机器可能不在 +08，
+        /// 因此这里也用本机时区构造时间，避免把测试绑死在某个时区上。
+        /// </summary>
+        private static DateTimeOffset Local(int year, int month, int day, int hour, int minute)
+        {
+            var wall = new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Unspecified);
+            return new DateTimeOffset(wall, TimeZoneInfo.Local.GetUtcOffset(wall));
+        }
 
         [Fact]
         public void DailyBuildsNextLocalOccurrence()
@@ -30,7 +39,7 @@ namespace MiaoWu.Tests.Tools
             Assert.Contains("BYHOUR=9", rule);
             Assert.Contains("BYMINUTE=0", rule);
             Assert.Equal(
-                new DateTimeOffset(2026, 11, 21, 9, 0, 0, TimeSpan.FromHours(8)),
+                Local(2026, 11, 21, 9, 0),
                 ScheduleRecurrence.Parse(rule).FirstOnOrAfter(Now));
         }
 
@@ -101,7 +110,7 @@ namespace MiaoWu.Tests.Tools
                 Interval = 1
             };
 
-            string rule = draft.Build(new DateTimeOffset(2026, 11, 21, 10, 0, 0, TimeSpan.FromHours(8)));
+            string rule = draft.Build(Local(2026, 11, 21, 10, 0));
 
             Assert.Contains("FREQ=MONTHLY", rule);
             Assert.Contains("DTSTART:20261221T090000", rule);

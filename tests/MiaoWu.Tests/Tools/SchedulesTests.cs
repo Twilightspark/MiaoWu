@@ -41,7 +41,7 @@ namespace MiaoWu.Tests.Tools
         public void DailyRuleReturnsNextLocalOccurrence()
         {
             ScheduleRecurrence rule = ScheduleRecurrence.Parse(
-                "DTSTART:20261121T090000\nRRULE:FREQ=DAILY;INTERVAL=1");
+                "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;INTERVAL=1");
 
             DateTimeOffset? next = rule.FirstOnOrAfter(_clock.Now);
 
@@ -55,7 +55,7 @@ namespace MiaoWu.Tests.Tools
         {
             // 2026-11-21 是周六；BYDAY=MO,WE 从周六起下一个周一是 11-23。
             ScheduleRecurrence rule = ScheduleRecurrence.Parse(
-                "DTSTART:20261121T090000\nRRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE");
+                "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE");
 
             DateTimeOffset? next = rule.FirstOnOrAfter(_clock.Now);
 
@@ -68,7 +68,7 @@ namespace MiaoWu.Tests.Tools
         public void MonthlyRuleClampsShortMonths()
         {
             ScheduleRecurrence rule = ScheduleRecurrence.Parse(
-                "DTSTART:20260131T100000\nRRULE:FREQ=MONTHLY");
+                "DTSTART;TZID=China Standard Time:20260131T100000\nRRULE:FREQ=MONTHLY");
 
             DateTimeOffset? next = rule.FirstOnOrAfter(new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.FromHours(8)));
 
@@ -80,7 +80,7 @@ namespace MiaoWu.Tests.Tools
         public void CountAndUntilStopTheSeries()
         {
             ScheduleRecurrence counted = ScheduleRecurrence.Parse(
-                "DTSTART:20261121T090000\nRRULE:FREQ=DAILY;COUNT=2");
+                "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;COUNT=2");
             DateTimeOffset afterFirst = new DateTimeOffset(2026, 11, 21, 9, 0, 0, TimeSpan.FromHours(8));
             DateTimeOffset? second = counted.NextAfter(afterFirst);
             Assert.NotNull(second);
@@ -88,7 +88,7 @@ namespace MiaoWu.Tests.Tools
             Assert.Null(counted.NextAfter(second.Value));
 
             ScheduleRecurrence until = ScheduleRecurrence.Parse(
-                "DTSTART:20261121T090000\nRRULE:FREQ=DAILY;UNTIL=20261122T090000Z");
+                "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;UNTIL=20261122T090000Z");
             Assert.NotNull(until.NextAfter(afterFirst));
             Assert.Null(until.NextAfter(new DateTimeOffset(2026, 11, 22, 9, 0, 0, TimeSpan.FromHours(8))));
         }
@@ -99,7 +99,7 @@ namespace MiaoWu.Tests.Tools
             // 第 1500 次之后（约 4 年）仍然要有下一次：以前「扫描步数」用的是 COUNT 的上限 1000，
             // 枚举到第 1001 次就返回 null，每日任务被静默判成「已结束」。
             ScheduleRecurrence rule = ScheduleRecurrence.Parse(
-                "DTSTART:20200101T090000\nRRULE:FREQ=DAILY");
+                "DTSTART;TZID=China Standard Time:20200101T090000\nRRULE:FREQ=DAILY");
 
             DateTimeOffset? next = rule.FirstOnOrAfter(
                 new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.FromHours(8)));
@@ -116,14 +116,14 @@ namespace MiaoWu.Tests.Tools
         public void WeeklyAndMonthlyRulesKeepWorkingFarFromStart()
         {
             ScheduleRecurrence weekly = ScheduleRecurrence.Parse(
-                "DTSTART:20200106T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE");
+                "DTSTART;TZID=China Standard Time:20200106T090000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE");
             DateTimeOffset? monday = weekly.FirstOnOrAfter(
                 new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.FromHours(8)));
             Assert.NotNull(monday);
             Assert.Equal(new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.FromHours(8)), monday.Value);
 
             ScheduleRecurrence monthly = ScheduleRecurrence.Parse(
-                "DTSTART:20200131T100000\nRRULE:FREQ=MONTHLY");
+                "DTSTART;TZID=China Standard Time:20200131T100000\nRRULE:FREQ=MONTHLY");
             DateTimeOffset? clamped = monthly.FirstOnOrAfter(
                 new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.FromHours(8)));
             Assert.NotNull(clamped);
@@ -135,7 +135,7 @@ namespace MiaoWu.Tests.Tools
         {
             // COUNT 的取值上限就是 1000，最后一次必须能取到，下一次必须是 null。
             ScheduleRecurrence rule = ScheduleRecurrence.Parse(
-                "DTSTART:20260101T090000\nRRULE:FREQ=DAILY;COUNT=1000");
+                "DTSTART;TZID=China Standard Time:20260101T090000\nRRULE:FREQ=DAILY;COUNT=1000");
             var lastDay = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(8)).AddDays(999);
 
             DateTimeOffset? last = rule.FirstOnOrAfter(lastDay);
@@ -147,11 +147,11 @@ namespace MiaoWu.Tests.Tools
         [Theory]
         [InlineData("", "invalid_rrule")]
         [InlineData("RRULE:FREQ=DAILY", "invalid_rrule")]
-        [InlineData("DTSTART:20261121T090000", "invalid_rrule")]
-        [InlineData("DTSTART:20261121T090000\nRRULE:FREQ=HOURLY", "invalid_rrule")]
-        [InlineData("DTSTART:20261121T090000\nRRULE:FREQ=DAILY;BYDAY=MO", "invalid_rrule")]
-        [InlineData("DTSTART:20261121T090000\nRRULE:FREQ=DAILY;INTERVAL=0", "invalid_rrule")]
-        [InlineData("DTSTART:20261121T090000\nRRULE:FREQ=DAILY;BYSETPOS=1", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=HOURLY", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYDAY=MO", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;INTERVAL=0", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYSETPOS=1", "invalid_rrule")]
         public void InvalidRulesAreRejected(string rule, string code)
         {
             ScheduleException error = Assert.Throws<ScheduleException>(() => ScheduleRecurrence.Parse(rule));
@@ -168,7 +168,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "早报",
                     "读一遍今天的日志",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -198,7 +198,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "模型任务",
                     "用指定模型执行",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1",
@@ -244,7 +244,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "一次性提醒",
                     "只提醒一次",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY;COUNT=1",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;COUNT=1",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -268,7 +268,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "旧标题",
                     "旧内容",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -301,7 +301,7 @@ namespace MiaoWu.Tests.Tools
                 service.Create(
                     "持久化",
                     "重载后还在",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -338,7 +338,7 @@ namespace MiaoWu.Tests.Tools
 
                 ToolResult result = await tool.ExecuteAsync(
                     Call(ToolNames.ScheduleCreate,
-                        "{\"title\":\"日报\",\"prompt\":\"总结今天的改动\",\"rrule\":\"DTSTART:20261121T090000\\nRRULE:FREQ=DAILY;COUNT=3\"}"),
+                        "{\"title\":\"日报\",\"prompt\":\"总结今天的改动\",\"rrule\":\"DTSTART;TZID=China Standard Time:20261121T090000\\nRRULE:FREQ=DAILY;COUNT=3\"}"),
                     new ToolContext { SessionId = "s1", WorkspaceId = "w1" },
                     CancellationToken.None);
 
@@ -359,7 +359,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "新会话任务",
                     "投递到新会话",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.NewOnce,
                     null,
                     "w1");
@@ -382,7 +382,7 @@ namespace MiaoWu.Tests.Tools
             {
                 ToolResult result = await new ScheduleCreateTool(service).ExecuteAsync(
                     Call(ToolNames.ScheduleCreate,
-                        "{\"title\":\"新会话日报\",\"prompt\":\"总结\",\"rrule\":\"DTSTART:20261121T090000\\nRRULE:FREQ=DAILY\",\"target\":\"new_once\"}"),
+                        "{\"title\":\"新会话日报\",\"prompt\":\"总结\",\"rrule\":\"DTSTART;TZID=China Standard Time:20261121T090000\\nRRULE:FREQ=DAILY\",\"target\":\"new_once\"}"),
                     new ToolContext { SessionId = "s1", WorkspaceId = "w1" },
                     CancellationToken.None);
 
@@ -398,7 +398,7 @@ namespace MiaoWu.Tests.Tools
             {
                 ToolResult result = await new ScheduleCreateTool(service).ExecuteAsync(
                     Call(ToolNames.ScheduleCreate,
-                        "{\"title\":\"x\",\"prompt\":\"y\",\"rrule\":\"DTSTART:20261121T090000\\nRRULE:FREQ=DAILY\",\"target\":\"everywhere\"}"),
+                        "{\"title\":\"x\",\"prompt\":\"y\",\"rrule\":\"DTSTART;TZID=China Standard Time:20261121T090000\\nRRULE:FREQ=DAILY\",\"target\":\"everywhere\"}"),
                     new ToolContext { SessionId = "s1", WorkspaceId = "w1" },
                     CancellationToken.None);
 
@@ -414,7 +414,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "列表",
                     "内容",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -467,7 +467,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "立即执行",
                     "现在跑一次",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -494,7 +494,7 @@ namespace MiaoWu.Tests.Tools
                 service.Create(
                     "到点",
                     "到点投递的正文",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -518,7 +518,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "回执上限",
                     "每次投递都记一条",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -550,7 +550,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "待删除",
                     "内容",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -577,7 +577,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "冲突",
                     "原始内容",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -605,7 +605,7 @@ namespace MiaoWu.Tests.Tools
         {
             using (ScheduleService service = CreateService())
             {
-                string rule = "DTSTART:20261121T090000\nRRULE:FREQ=DAILY";
+                string rule = "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY";
                 ScheduleDefinition created = service.Create(
                     "等价编辑",
                     "内容",
@@ -629,7 +629,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "切目标",
                     "内容",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
@@ -660,7 +660,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleException error = Assert.Throws<ScheduleException>(() => service.Create(
                     "过期规则",
                     "内容",
-                    "DTSTART:20200101T090000\nRRULE:FREQ=DAILY;COUNT=1",
+                    "DTSTART;TZID=China Standard Time:20200101T090000\nRRULE:FREQ=DAILY;COUNT=1",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1"));
@@ -678,7 +678,7 @@ namespace MiaoWu.Tests.Tools
                 ScheduleDefinition created = service.Create(
                     "一次性",
                     "只跑一次",
-                    "DTSTART:20261121T090000\nRRULE:FREQ=DAILY;COUNT=1",
+                    "DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;COUNT=1",
                     ScheduleTarget.ThisSession,
                     "s1",
                     "w1");
