@@ -24,10 +24,7 @@ namespace MiaoWu.Core.Input
         /// <summary>SHA-256（小写十六进制），用于同一张图重复插入时去重。</summary>
         public string Sha256 { get; set; }
 
-        public int EstimatedBytes
-        {
-            get { return Base64Data == null ? 0 : Base64Data.Length; }
-        }
+
     }
 
     /// <summary>

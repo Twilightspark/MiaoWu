@@ -159,12 +159,18 @@ namespace MiaoWu.Infrastructure.Tools
                 return new ScheduleUpdateResult(ScheduleUpdateStatus.NotFound, null);
             }
 
-            ScheduleRecurrence recurrence = null;
             string trimmedRule = null;
+            DateTimeOffset? nextRun = null;
             if (rule != null)
             {
                 trimmedRule = rule.Trim();
-                recurrence = ScheduleRecurrence.Parse(trimmedRule);
+                // 与 Create 一致：COUNT 已耗尽 / UNTIL 已过的规则没有下一次，
+                // 直接拒绝，否则会留下 Active=true 但 Tick 永不投递的“已开启”僵尸任务。
+                nextRun = ScheduleRecurrence.Parse(trimmedRule).FirstOnOrAfter(Now);
+                if (!nextRun.HasValue)
+                {
+                    throw new ScheduleException("not_future", "规则没有未来的运行时间。");
+                }
             }
 
             ScheduleDefinition snapshot;
@@ -195,7 +201,7 @@ namespace MiaoWu.Infrastructure.Tools
                     && !string.Equals(definition.Rule, trimmedRule, StringComparison.Ordinal))
                 {
                     definition.Rule = trimmedRule;
-                    definition.NextRunAt = recurrence.FirstOnOrAfter(Now);
+                    definition.NextRunAt = nextRun;
                 }
 
                 if (target.HasValue)
@@ -402,7 +408,19 @@ namespace MiaoWu.Infrastructure.Tools
 
             for (int i = 0; i < due.Count; i++)
             {
-                Deliver(due[i], now);
+                try
+                {
+                    Deliver(due[i], now);
+                }
+                catch (ScheduleException exception)
+                {
+                    // Tick 跑在计时器线程上，抛出去会直接结束进程；保存失败只记日志，
+                    // 内存已经回滚到磁盘版本，下一次勾选 / 编辑仍可重试。
+                    if (_log != null)
+                    {
+                        _log("日程投递保存失败（" + due[i].Id + "）：" + exception.Message);
+                    }
+                }
             }
         }
 
@@ -504,7 +522,18 @@ namespace MiaoWu.Infrastructure.Tools
                         && record.Kind == attempt.Kind)
                     {
                         record.Failed = true;
-                        SaveLocked();
+                        try
+                        {
+                            SaveLocked();
+                        }
+                        catch (ScheduleException exception)
+                        {
+                            if (_log != null)
+                            {
+                                _log("日程投递失败状态保存失败：" + exception.Message);
+                            }
+                        }
+
                         return;
                     }
                 }
@@ -581,10 +610,32 @@ namespace MiaoWu.Infrastructure.Tools
             }
             catch (Exception exception)
             {
+                // 内存已改、磁盘没写：先把内存退回磁盘上的版本，再把失败抛给调用方。
+                // 以前只回调一行日志，界面显示“已保存”，重启后修改却凭空消失。
+                try
+                {
+                    ReloadLocked();
+                }
+                catch (Exception)
+                {
+                }
+
                 if (_log != null)
                 {
                     _log("日程保存失败：" + exception.Message);
                 }
+
+                throw new ScheduleException("save_failed", "日程保存失败：" + exception.Message);
+            }
+        }
+
+        /// <summary>保存失败后把内存恢复到磁盘版本（调用方已持有 <see cref="_gate"/>）。</summary>
+        private void ReloadLocked()
+        {
+            _schedules.Clear();
+            foreach (ScheduleDefinition definition in _store.LoadAll())
+            {
+                _schedules[definition.Id] = definition;
             }
         }
 

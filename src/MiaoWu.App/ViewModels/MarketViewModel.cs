@@ -154,11 +154,33 @@ namespace MiaoWu.App.ViewModels
         private string _bodyText;
         private string _bodyError;
         private bool _bodyLoaded;
+        private readonly IReadOnlyList<SkillFileRowViewModel> _files;
+        private readonly int _extraFileCount;
 
         public SkillDetailViewModel(MarketViewModel owner, SkillRowViewModel row)
         {
             _owner = owner;
             Row = row;
+
+            // 文件列表只按描述符算一次：以前每次读 Files 都 new 一个 List + 新的行对象，
+            // 绑定与 HasFiles 反复读它，ItemsSource 每次都是新集合，选中 / 滚动 / 容器复用全部丢失。
+            if (row != null && row.Model != null && row.Model.Files != null)
+            {
+                var files = new List<SkillFileRowViewModel>();
+                int take = Math.Min(5, row.Model.Files.Count);
+                for (int i = 0; i < take; i++)
+                {
+                    files.Add(new SkillFileRowViewModel(row.Model.Files[i]));
+                }
+
+                _files = files;
+                _extraFileCount = Math.Max(0, row.Model.Files.Count - take);
+            }
+            else
+            {
+                _files = new SkillFileRowViewModel[0];
+                _extraFileCount = 0;
+            }
 
             ToggleEnabledCommand = new RelayCommand(() => _owner.ToggleEnabled(Row));
             OpenFolderCommand = new RelayCommand(() => _owner.OpenFolder(Row));
@@ -310,31 +332,12 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<SkillFileRowViewModel> Files
         {
-            get
-            {
-                if (Model.Files == null)
-                {
-                    return new SkillFileRowViewModel[0];
-                }
-
-                return Model.Files
-                    .Take(5)
-                    .Select(entry => new SkillFileRowViewModel(entry))
-                    .ToList();
-            }
+            get { return _files; }
         }
 
         public int ExtraFileCount
         {
-            get
-            {
-                if (Model.Files == null || Model.Files.Count <= 5)
-                {
-                    return 0;
-                }
-
-                return Model.Files.Count - 5;
-            }
+            get { return _extraFileCount; }
         }
 
         public bool HasExtraFiles
@@ -799,8 +802,17 @@ namespace MiaoWu.App.ViewModels
             _statusMessage = result.Message;
             if (result.Status == SkillImportStatus.Imported)
             {
-                Reload(result.Name);
-                SelectByKey("w:" + (result.Name ?? string.Empty).ToLowerInvariant());
+                // 搜索词可能把刚导入的技能过滤掉：先清空搜索，再按 key（不是显示名）
+                // 从刷新后的列表里选中，否则用户会看到“导入成功但没有选中任何东西”。
+                if (!string.IsNullOrEmpty(_searchText))
+                {
+                    _searchText = string.Empty;
+                    OnPropertyChanged(nameof(SearchText));
+                }
+
+                string key = "w:" + (result.Name ?? string.Empty).ToLowerInvariant();
+                Reload(key);
+                SelectByKey(key);
                 _statusMessage = result.Message;
             }
 

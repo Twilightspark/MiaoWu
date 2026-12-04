@@ -153,6 +153,38 @@ namespace MiaoWu.Tests.Providers
         }
 
         [Fact]
+        public void LoadDerivesMissingOutputCapFromTheContextWindow()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "miaowu-providers-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                // schema 2 的手改配置：省略 maxOutputTokens 时不能落回被废弃的 8K。
+                File.WriteAllText(
+                    path,
+                    "{\"schemaVersion\":2,\"providers\":[{\"id\":\"p\",\"models\":["
+                        + "{\"id\":\"big\",\"contextWindow\":128000},"
+                        + "{\"id\":\"small\",\"contextWindow\":16000}]}]}",
+                    System.Text.Encoding.UTF8);
+
+                ProviderCatalog catalog = new ProviderConfigStore(path).Load();
+
+                Assert.Equal(32768, catalog.Providers[0].Models[0].MaxOutputTokens);
+                // 16K 窗口：窗口的一半只有 8K，推导值正好是下限。
+                Assert.Equal(8192, catalog.Providers[0].Models[1].MaxOutputTokens);
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        [Fact]
         public void ResolvesEnvFallbackAndDefaultModel()
         {
             string catalogPath = Path.Combine(Path.GetTempPath(), "miaowu-providers-" + Guid.NewGuid().ToString("N") + ".json");

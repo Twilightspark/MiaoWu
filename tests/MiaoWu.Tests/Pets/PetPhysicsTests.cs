@@ -299,6 +299,44 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Fact]
+        public void StaleSamplesDoNotThrowAfterTheHandStops()
+        {
+            var tracker = new PetThrowVelocityTracker();
+            tracker.Add(0, 0, Start);
+            tracker.Add(400, 0, Start.AddMilliseconds(100));
+
+            double velocityX;
+            double velocityY;
+
+            // 拖完停住 480ms 再松手：采样点已经过期，不能拿旧的位移把猫甩出去。
+            Assert.False(tracker.TryGetVelocity(
+                Start.AddMilliseconds(580),
+                PetPhysicsOptions.Default.MaxThrowSpeed,
+                out velocityX,
+                out velocityY));
+        }
+
+        [Fact]
+        public void NarrowWorkAreaKeepsThePetCentered()
+        {
+            // 工作区（100 宽）比猫（半宽 90）还窄：没有横墙可弹，但也不能飞出工作区。
+            var options = PetPhysicsOptions.Default;
+            var flight = new PetThrowSimulation(
+                options,
+                0, 0, 100, 400,
+                HalfWidth, BodyHeight,
+                50, 400,
+                3000, 0);
+
+            for (int i = 0; i < 120; i++)
+            {
+                flight.Step(1.0 / 60.0);
+            }
+
+            Assert.InRange(flight.AnchorLeft, 0.0, 100.0);
+        }
+
+        [Fact]
         public void TrackerNeedsTwoSamplesAndMeasurableTime()
         {
             var tracker = new PetThrowVelocityTracker();

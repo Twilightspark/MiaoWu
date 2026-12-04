@@ -1181,8 +1181,29 @@ namespace MiaoWu.App.Views
             }
         }
 
-        private static T FindChild<T>(DependencyObject parent) where T : DependencyObject
+        /// <summary>改动卡片文件行：悬停 500ms 后弹 diff 预览（计时与请求都在卡片里）。</summary>
+        private void OnTurnChangeRowEnter(object sender, MouseEventArgs e)
         {
+            var element = sender as FrameworkElement;
+            var row = element == null ? null : element.DataContext as TurnChangedFileViewModel;
+            if (row != null && row.Owner != null)
+            {
+                row.Owner.SchedulePreview(row);
+            }
+        }
+
+        /// <summary>离开文件行：取消还没触发的预览请求，并关掉已弹出的预览。</summary>
+        private void OnTurnChangeRowLeave(object sender, MouseEventArgs e)
+        {
+            var element = sender as FrameworkElement;
+            var row = element == null ? null : element.DataContext as TurnChangedFileViewModel;
+            if (row != null && row.Owner != null)
+            {
+                row.Owner.CancelPreview();
+            }
+        }
+
+        private static T FindChild<T>(DependencyObject parent) where T : DependencyObject        {
             if (parent == null)
             {
                 return null;

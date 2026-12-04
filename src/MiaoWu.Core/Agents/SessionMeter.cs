@@ -88,7 +88,16 @@ namespace MiaoWu.Core.Agents
 
                 if (message.Role == AgentMessageRole.User)
                 {
-                    stats.Turns++;
+                    // 「继续」是空锚点用户消息：它只给轮次计时当起点，不是用户新提的一轮，
+                    // 计进 Turns 会让会话统计每点一次继续就多一轮。
+                    if (!string.Equals(
+                        message.Source,
+                        AgentMessageSources.Continue,
+                        StringComparison.Ordinal))
+                    {
+                        stats.Turns++;
+                    }
+
                     continue;
                 }
 
@@ -124,7 +133,10 @@ namespace MiaoWu.Core.Agents
 
         public int Output { get; set; }
 
-        /// <summary>会话总 token；等于各分桶之和。</summary>
+        /// <summary>
+        /// 会话总 token。用提供方上报的 total（各协议口径不完全一样，例如缓存是否计入），
+        /// 因此不一定等于下面四个分桶的机械和；没有上报时才由 <c>Add</c> 累加。
+        /// </summary>
         public int Total { get; set; }
 
         public bool HasData

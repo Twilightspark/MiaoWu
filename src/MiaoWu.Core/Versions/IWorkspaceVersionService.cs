@@ -34,6 +34,16 @@ namespace MiaoWu.Core.Versions
         /// <summary>读取一个快照（含文件清单）；不存在或损坏时抛 <see cref="VersionStoreException"/>。</summary>
         Task<VersionSnapshot> GetAsync(string snapshotId, CancellationToken cancellationToken);
 
+        /// <summary>
+        /// 按哈希读一份 blob（只读，不推进 HEAD、不影响锁之外的任何状态）。
+        /// 哈希非法、对象缺失、超过 <paramref name="maxBytes"/> 或内容校验失败时返回 <c>null</c>。
+        /// 供每轮改动卡片的按需 diff 预览使用。
+        /// </summary>
+        Task<byte[]> ReadBlobAsync(
+            string hash,
+            long maxBytes,
+            CancellationToken cancellationToken);
+
         /// <summary>两个版本之间的文件差异；<paramref name="parentId"/> 为空时用清单里的 parent。</summary>
         Task<VersionDiff> DiffAsync(
             string snapshotId,

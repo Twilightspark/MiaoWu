@@ -71,6 +71,19 @@ namespace MiaoWu.Tests.Versions
         }
 
         [Fact]
+        public void DoubleStarGlobAlsoMatchesRootLevelEntries()
+        {
+            _workspace.WriteFile("root.log", "l");
+            _workspace.WriteFile("nested/deep.log", "l");
+            _workspace.WriteFile("keep.txt", "k");
+
+            // `**/x` 的跨目录通配符可以吃掉零层目录：根级的 x 也必须命中。
+            VersionScanResult result = Scan(new WorkspaceScanPolicy(true, new[] { "**/*.log" }));
+
+            Assert.Equal(new[] { "keep.txt" }, result.Entries.ConvertAll(e => e.Path).ToArray());
+        }
+
+        [Fact]
         public void OversizedFileIsSkipped()
         {
             _workspace.WriteFile("big.txt", new string('x', 20));

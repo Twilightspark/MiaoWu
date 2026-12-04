@@ -181,19 +181,6 @@ namespace MiaoWu.Core.Models
             CancellationToken cancellationToken);
     }
 
-    public interface IModelProvider
-    {
-        string Id { get; }
-
-        string DisplayName { get; }
-
-        string ApiId { get; }
-
-        string BaseUrl { get; }
-
-        IReadOnlyList<ModelDescriptor> Models { get; }
-    }
-
     public interface IModelRegistry
     {
         IReadOnlyList<ModelDescriptor> Models { get; }

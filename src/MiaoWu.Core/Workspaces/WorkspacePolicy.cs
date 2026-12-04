@@ -166,11 +166,6 @@ namespace MiaoWu.Core.Workspaces
             return changed;
         }
 
-        public static Workspace GetExpanded(IEnumerable<Workspace> workspaces)
-        {
-            return workspaces == null ? null : workspaces.FirstOrDefault(w => w.IsExpanded);
-        }
-
         public static IReadOnlyList<Workspace> Sort(IEnumerable<Workspace> workspaces)
         {
             if (workspaces == null)

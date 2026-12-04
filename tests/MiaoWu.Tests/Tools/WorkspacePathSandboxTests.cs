@@ -12,7 +12,9 @@ namespace MiaoWu.Tests.Tools
 
         private static WorkspacePathSandbox CreateSandbox(FakePathProbe probe = null)
         {
-            return new WorkspacePathSandbox(Root, probe);
+            // 沙箱现在要求显式探测器（null 会把所有非根路径静默判成 NotFound）；
+            // 纯路径规则用例给一个空的探测结果即可。
+            return new WorkspacePathSandbox(Root, probe ?? new FakePathProbe());
         }
 
         [Fact]
@@ -206,7 +208,7 @@ namespace MiaoWu.Tests.Tools
         {
             WorkspacePathSandbox sandbox = new WorkspacePathSandbox(
                 @"c:\work\PROJECT",
-                null);
+                new FakePathProbe());
 
             PathSandboxResult result = sandbox.Resolve(
                 @"C:\Work\Project\Src\App.cs",

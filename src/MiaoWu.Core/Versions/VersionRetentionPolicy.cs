@@ -258,27 +258,54 @@ namespace MiaoWu.Core.Versions
         {
             foreach (VersionSnapshot candidate in candidates)
             {
-                if (!remaining.Contains(candidate.Id) || protectedIds.Contains(candidate.Id))
-                {
-                    continue;
-                }
-
-                int children = childCount[candidate.Id];
-                bool isRootOfBranch = parentOf[candidate.Id] == null;
-                if (children > 0 && !isRootOfBranch)
-                {
-                    continue;
-                }
-
-                Remove(
+                TryRemoveEligible(
                     candidate,
                     byId,
                     parentOf,
                     childCount,
                     remaining,
+                    protectedIds,
                     removedIds,
                     ref totalBytes);
             }
+        }
+
+        /// <summary>
+        /// 分层保留的“可删”判定：不在保留集合、未受保护，且是分支根或叶子
+        /// （中间版本删了会断链）。返回是否真的删除。两档清理共用这一份，
+        /// 避免两个循环各写一遍判定而漂移。
+        /// </summary>
+        private static bool TryRemoveEligible(
+            VersionSnapshot candidate,
+            Dictionary<string, VersionSnapshot> byId,
+            Dictionary<string, string> parentOf,
+            Dictionary<string, int> childCount,
+            HashSet<string> remaining,
+            HashSet<string> protectedIds,
+            List<string> removedIds,
+            ref long totalBytes)
+        {
+            if (!remaining.Contains(candidate.Id) || protectedIds.Contains(candidate.Id))
+            {
+                return false;
+            }
+
+            int children = childCount[candidate.Id];
+            bool isRootOfBranch = parentOf[candidate.Id] == null;
+            if (children > 0 && !isRootOfBranch)
+            {
+                return false;
+            }
+
+            Remove(
+                candidate,
+                byId,
+                parentOf,
+                childCount,
+                remaining,
+                removedIds,
+                ref totalBytes);
+            return true;
         }
 
         private static void Trim(
@@ -302,25 +329,13 @@ namespace MiaoWu.Core.Versions
                     return;
                 }
 
-                if (!remaining.Contains(candidate.Id) || protectedIds.Contains(candidate.Id))
-                {
-                    continue;
-                }
-
-                int children = childCount[candidate.Id];
-                bool isRootOfBranch = parentOf[candidate.Id] == null;
-                if (children > 0 && !isRootOfBranch)
-                {
-                    // 中间版本：删了会断链，跳过。
-                    continue;
-                }
-
-                Remove(
+                TryRemoveEligible(
                     candidate,
                     byId,
                     parentOf,
                     childCount,
                     remaining,
+                    protectedIds,
                     removedIds,
                     ref totalBytes);
             }

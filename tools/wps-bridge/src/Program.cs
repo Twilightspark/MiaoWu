@@ -206,7 +206,7 @@ namespace WpsBridge
                 .Add("--pretty", "缩进输出")
                 .Add("--timeout", "毫秒，默认 inspect 90s / apply 150s / render 120s")
                 .Add("--allow-running", "允许复用已经打开的 WPS（默认拒绝并返回 wps_busy）"));
-            help.Add("plan", "计划格式见 skills/office-wps/examples/word-plan.json；段落目标用 index+expect(hash) 最稳。");
+            help.Add("plan", "计划格式见 skills/office-wps/examples/word-paragraph.json；段落目标用 index+expect(hash) 最稳。");
             help.Add("exitCodes", new Jso()
                 .Add("0", "成功")
                 .Add("2", "参数错误")

@@ -599,6 +599,79 @@ namespace MiaoWu.Tests.Conversations
             Assert.Equal(5, index.Sessions.Select(e => e.SessionId).Distinct().Count());
         }
 
+        /// <summary>
+        /// 每轮改动摘要：只存路径 / 类型 / 行数与两个快照 id，重放按轮号取回；
+        /// 同一轮再记一条时以后写的为准。
+        /// </summary>
+        [Fact]
+        public void TurnChangesRoundTripKeepsLatestPerTurn()
+        {
+            WorkspaceConversationStore store = NewStore();
+            store.CreateAsync(Descriptor("s_changes", "改动"), None).GetAwaiter().GetResult();
+
+            MiaoWu.Core.Versions.TurnChanges first = Changes(1, 2);
+            store.AppendTurnChangesAsync("s_changes", first, None).GetAwaiter().GetResult();
+
+            MiaoWu.Core.Versions.TurnChanges second = Changes(1, 5);
+            store.AppendTurnChangesAsync("s_changes", second, None).GetAwaiter().GetResult();
+            store.AppendTurnChangesAsync("s_changes", Changes(2, 1), None).GetAwaiter().GetResult();
+
+            ConversationTranscript transcript = LoadTranscript(NewStore(), "s_changes");
+
+            Assert.Equal(2, transcript.TurnChanges.Count);
+            Assert.Equal(5, transcript.TurnChanges[1].Total);
+            Assert.Equal(1, transcript.TurnChanges[2].Total);
+            Assert.Equal("docs/05-status.md", transcript.TurnChanges[2].Files[0].Path);
+            Assert.Equal("v20261203T021401123Z-1a2b3c4d", transcript.TurnChanges[2].BaselineSnapshotId);
+
+            // 改动摘要不是消息：不改变消息计数。
+            Assert.Empty(transcript.Messages);
+        }
+
+        [Fact]
+        public void CorruptTurnChangesLineIsSkipped()
+        {
+            WorkspaceConversationStore store = NewStore();
+            store.CreateAsync(Descriptor("s_bad_changes", "坏行"), None).GetAwaiter().GetResult();
+            store.AppendTurnChangesAsync("s_bad_changes", Changes(1, 3), None).GetAwaiter().GetResult();
+
+            string file = SessionFile("s_bad_changes");
+            File.AppendAllText(file, "{\"v\":1,\"seq\":99,\"type\":\"turn.changes\",\"turn\":2,\"files\":[\n");
+            File.AppendAllText(file, "{\"v\":1,\"seq\":100,\"type\":\"turn.changes\",\"turn\":0}\n");
+
+            ConversationTranscript transcript = LoadTranscript(NewStore(), "s_bad_changes");
+
+            Assert.Single(transcript.TurnChanges);
+            Assert.Equal(3, transcript.TurnChanges[1].Total);
+        }
+
+        private static MiaoWu.Core.Versions.TurnChanges Changes(int turn, int total)
+        {
+            var changes = new MiaoWu.Core.Versions.TurnChanges
+            {
+                SessionId = "s_changes",
+                Turn = turn,
+                BaselineSnapshotId = "v20261203T021401123Z-1a2b3c4d",
+                AfterSnapshotId = "v20261203T021510987Z-5e6f7a8b",
+                Status = MiaoWu.Core.Versions.TurnChangeStatus.Completed,
+                Total = total,
+                Added = 1022,
+                Deleted = 341,
+                At = new DateTimeOffset(2026, 12, 3, 2, 15, 11, TimeSpan.Zero)
+            };
+
+            changes.Files.Add(new MiaoWu.Core.Versions.TurnChangedFile
+            {
+                Path = "docs/05-status.md",
+                Display = "docs/05-status.md",
+                Kind = MiaoWu.Core.Versions.VersionChangeKind.Modified,
+                Added = 8,
+                Deleted = 3
+            });
+
+            return changes;
+        }
+
         private WorkspaceConversationStore NewStore()
         {
             return new WorkspaceConversationStore(WorkspaceId, _workspace, _clock);

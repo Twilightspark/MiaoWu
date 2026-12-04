@@ -82,11 +82,7 @@ namespace MiaoWu.Tests.Storage
             AppSettings settings = store.Load();
             settings.Ui.WindowWidth = 1280;
             settings.Ui.WindowHeight = 800;
-            settings.Ui.LeftPaneWidth = 280;
             settings.Ui.RightPaneWidth = 460;
-            settings.Ui.IsRightPaneCollapsed = true;
-            settings.Ui.Theme = "dark";
-            settings.Ui.Language = "en-US";
             settings.Ui.WindowPlacementSaved = true;
             settings.Ui.WindowMaximized = true;
             settings.Ui.ActiveWorkspaceId = "w1";
@@ -103,11 +99,7 @@ namespace MiaoWu.Tests.Storage
             var reloaded = new SettingsStore(_path).Load();
             Assert.Equal(1280, reloaded.Ui.WindowWidth);
             Assert.Equal(800, reloaded.Ui.WindowHeight);
-            Assert.Equal(280, reloaded.Ui.LeftPaneWidth);
             Assert.Equal(460, reloaded.Ui.RightPaneWidth);
-            Assert.True(reloaded.Ui.IsRightPaneCollapsed);
-            Assert.Equal("dark", reloaded.Ui.Theme);
-            Assert.Equal("en-US", reloaded.Ui.Language);
             Assert.True(reloaded.Ui.WindowPlacementSaved);
             Assert.True(reloaded.Ui.WindowMaximized);
             Assert.Equal("w1", reloaded.Ui.ActiveWorkspaceId);
@@ -154,14 +146,20 @@ namespace MiaoWu.Tests.Storage
             AppSettings settings = store.Load();
             Assert.Equal(1300, settings.Ui.WindowWidth);
 
-            settings.Ui.LeftPaneWidth = 300;
+            settings.Ui.RightPaneWidth = 500;
             store.Save(settings);
 
             JsonValue root = JsonParser.Parse(File.ReadAllText(_path));
             Assert.Equal("dark", root.Get("theme").AsString());
             Assert.True(root.Get("ui").Get("futureFlag").AsBoolean());
             Assert.Equal(1, root.Get("ui").Get("nested").Get("a").AsInt());
-            Assert.Equal(300, root.Get("ui").Get("leftPaneWidth").AsDouble());
+            Assert.Equal(500, root.Get("ui").Get("rightPaneWidth").AsDouble());
+
+            // 写而不读的旧字段不再回写：左栏固定 280、右栏启动总是收起、主题 / 语言没有消费者。
+            Assert.Null(root.Get("ui").Get("leftPaneWidth"));
+            Assert.Null(root.Get("ui").Get("rightPaneCollapsed"));
+            Assert.Null(root.Get("ui").Get("theme"));
+            Assert.Null(root.Get("ui").Get("language"));
         }
 
         [Fact]

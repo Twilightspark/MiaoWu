@@ -38,22 +38,29 @@ namespace MiaoWu.Infrastructure.Tools
             var builder = new StringBuilder();
             int outputLines = 0;
 
+            // 累计字节数：以前每行都 GetByteCount(builder.ToString())，整体 O(n²)，
+            // 50 KB / 2000 行的命令输出会被反复全量编码。
+            int usedBytes = 0;
+
             if (tail)
             {
                 int start = Math.Max(0, lines.Length - MaxLines);
                 for (int i = start; i < lines.Length; i++)
                 {
-                    if (Encoding.UTF8.GetByteCount(builder.ToString()) + Encoding.UTF8.GetByteCount(lines[i]) > MaxBytes)
+                    int lineBytes = Encoding.UTF8.GetByteCount(lines[i]);
+                    int separatorBytes = outputLines > 0 ? 1 : 0;
+                    if (usedBytes + separatorBytes + lineBytes > MaxBytes)
                     {
                         break;
                     }
 
-                    builder.Append(lines[i]);
-                    if (i < lines.Length - 1)
+                    if (separatorBytes > 0)
                     {
                         builder.Append('\n');
                     }
 
+                    builder.Append(lines[i]);
+                    usedBytes += separatorBytes + lineBytes;
                     outputLines++;
                 }
             }
@@ -61,18 +68,21 @@ namespace MiaoWu.Infrastructure.Tools
             {
                 for (int i = 0; i < lines.Length; i++)
                 {
+                    int lineBytes = Encoding.UTF8.GetByteCount(lines[i]);
+                    int separatorBytes = outputLines > 0 ? 1 : 0;
                     if (outputLines >= MaxLines
-                        || Encoding.UTF8.GetByteCount(builder.ToString()) + Encoding.UTF8.GetByteCount(lines[i]) > MaxBytes)
+                        || usedBytes + separatorBytes + lineBytes > MaxBytes)
                     {
                         break;
                     }
 
-                    builder.Append(lines[i]);
-                    if (i < lines.Length - 1)
+                    if (separatorBytes > 0)
                     {
                         builder.Append('\n');
                     }
 
+                    builder.Append(lines[i]);
+                    usedBytes += separatorBytes + lineBytes;
                     outputLines++;
                 }
             }

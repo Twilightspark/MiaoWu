@@ -113,57 +113,5 @@ namespace MiaoWu.Core.Documents
 
             return Math.Min(closedIndex, remainingCount - 1);
         }
-
-        public static int NormalizeSelection(int index, int count)
-        {
-            if (count <= 0)
-            {
-                return -1;
-            }
-
-            if (index < 0)
-            {
-                return 0;
-            }
-
-            if (index >= count)
-            {
-                return count - 1;
-            }
-
-            return index;
-        }
-
-        public static DocumentTab FindByPath(IEnumerable<DocumentTab> tabs, string path)
-        {
-            if (tabs == null || string.IsNullOrWhiteSpace(path))
-            {
-                return null;
-            }
-
-            return tabs.FirstOrDefault(t => t.IsFileTab
-                && string.Equals(t.FilePath, path, StringComparison.OrdinalIgnoreCase));
-        }
-
-        public static bool HasOverflow(int tabCount, double viewportWidth)
-        {
-            if (tabCount <= 0 || viewportWidth <= 0)
-            {
-                return false;
-            }
-
-            double available = viewportWidth - PlusButtonWidth;
-            return GetContentWidth(tabCount) > available;
-        }
-
-        public static double GetContentWidth(int tabCount)
-        {
-            if (tabCount <= 0)
-            {
-                return 0;
-            }
-
-            return tabCount * TabWidth + (tabCount - 1) * TabGap;
-        }
     }
 }

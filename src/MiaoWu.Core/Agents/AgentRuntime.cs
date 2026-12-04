@@ -316,6 +316,9 @@ namespace MiaoWu.Core.Agents
                     .Where(pair => !string.Equals(pair.Key, keepSessionId, StringComparison.Ordinal))
                     .Where(pair => pair.Value.State == AgentSessionState.Idle)
                     .Where(pair => pair.Value.SubscriberCount == 0)
+                    // 已入队但 loop 还没把状态切到 Running 的窗口里，会话仍是 Idle：
+                    // 淘汰掉会让排队的输入连同它的 Completion 一起消失（静默丢消息）。
+                    .Where(pair => pair.Value.PendingCount == 0)
                     .OrderBy(pair => pair.Value.LastActivity)
                     .ToList();
 

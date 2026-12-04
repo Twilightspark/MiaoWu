@@ -401,11 +401,22 @@ namespace WpsBridge
             string p = path.Trim().Trim('"');
             if (p.Length == 0) throw new ToolException("usage", what + " 为空");
             if (p.IndexOfAny(new char[] { '\0' }) >= 0) throw new ToolException("bad_path", what + " 含非法字符");
-            if (p.StartsWith(@"\\", StringComparison.Ordinal)) throw new ToolException("bad_path", what + " 不能是 UNC 路径：" + p);
+            // `//server/share` 会被 GetFullPath 归一成 `\\server\share`：两条前缀都要拦，
+            // 否则正斜杠写法可以绕过 UNC 检查、直接读写网络共享。
+            if (p.StartsWith(@"\\", StringComparison.Ordinal)
+                || p.StartsWith("//", StringComparison.Ordinal))
+            {
+                throw new ToolException("bad_path", what + " 不能是 UNC 路径：" + p);
+            }
 
             string full;
             try { full = Path.GetFullPath(p); }
             catch (Exception ex) { throw new ToolException("bad_path", "无法解析 " + what + "：" + ex.Message); }
+
+            if (full.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                throw new ToolException("bad_path", what + " 不能是 UNC 路径：" + full);
+            }
 
             if (full.Length >= 260) throw new ToolException("bad_path", what + " 超过 MAX_PATH(260)：" + full);
             string name = Path.GetFileName(full);

@@ -72,8 +72,6 @@ namespace MiaoWu.App.ViewModels
             OpenPersonalKnowledgeCommand = new RelayCommand(RaisePersonalKnowledgeRequested);
             InstallUpdateCommand = new RelayCommand(InstallReadyUpdate);
             NewSessionCommand = new RelayCommand(RaiseNewSessionRequested, () => _activeWorkspace != null);
-            SearchCommand = new RelayCommand(() => { }, () => false);
-
             IEnumerable<Workspace> workspaces = collection == null
                 ? new Workspace[0]
                 : WorkspacePolicy.Sort(collection.Workspaces);
@@ -387,8 +385,6 @@ namespace MiaoWu.App.ViewModels
         }
 
         public RelayCommand NewSessionCommand { get; }
-
-        public RelayCommand SearchCommand { get; }
 
         /// <summary>手风琴：展开指定工作区，其余收起；已展开的保持不动。</summary>
         public void ActivateWorkspace(WorkspaceItemViewModel workspace)

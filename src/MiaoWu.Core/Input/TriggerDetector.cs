@@ -48,8 +48,6 @@ namespace MiaoWu.Core.Input
         /// <summary>光标下标（不含）。</summary>
         public int End { get; set; }
 
-        /// <summary>草稿修订号；检测层恒为 0，由调用方在 track 时盖章。</summary>
-        public int DraftRevision { get; set; }
 
         public bool IsLeading
         {
@@ -84,8 +82,7 @@ namespace MiaoWu.Core.Input
                 Quoted = Quoted,
                 Position = Position,
                 Start = Start,
-                End = End,
-                DraftRevision = DraftRevision
+                End = End
             };
         }
     }

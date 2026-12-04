@@ -46,8 +46,6 @@ namespace MiaoWu.Core.Settings
             WindowHeight = 900;
             LeftPaneWidth = 280;
             RightPaneWidth = 580;
-            Theme = "light";
-            Language = "zh-CN";
             OpenTabs = new List<DocumentTab>();
         }
 
@@ -63,20 +61,13 @@ namespace MiaoWu.Core.Settings
 
         public bool WindowMaximized { get; set; }
 
+        /// <summary>历史字段：左栏固定 280（由布局策略强制），读取兼容旧 config.json，不再回写。</summary>
         public double LeftPaneWidth { get; set; }
 
         public double RightPaneWidth { get; set; }
 
+        /// <summary>历史字段：启动总是收起右栏，不再回写。</summary>
         public bool IsRightPaneCollapsed { get; set; }
-
-        /// <summary>
-        /// 预留的外观偏好："light" | "dark" | "system"。当前只保存选择，
-        /// 深色与跟随系统在后续版本生效。
-        /// </summary>
-        public string Theme { get; set; }
-
-        /// <summary>预留的界面语言偏好："zh-CN" | "en-US"。当前只保存选择。</summary>
-        public string Language { get; set; }
 
         public string ActiveWorkspaceId { get; set; }
 
@@ -302,8 +293,6 @@ namespace MiaoWu.Core.Settings
             ui.LeftPaneWidth = effective.LeftWidth;
             ui.RightPaneWidth = Clamp(ui.RightPaneWidth, effective.RightMin, effective.RightMax, 580);
             ui.DocumentScrollOffset = Clamp(ui.DocumentScrollOffset, 0, double.MaxValue, 0);
-            ui.Theme = NormalizeChoice(ui.Theme, "light", "dark", "system");
-            ui.Language = NormalizeChoice(ui.Language, "zh-CN", "en-US");
 
             if (ui.OpenTabs == null)
             {
@@ -369,7 +358,18 @@ namespace MiaoWu.Core.Settings
         public static PetSettings NormalizePet(PetSettings pet)
         {
             PetSettings value = pet ?? new PetSettings();
-            value.Scale = Clamp(value.Scale, PetSettings.MinScale, PetSettings.MaxScale, 1.0);
+
+            // 0（或负数 / 非数字）表示“没配过”，回落到默认 1.0，而不是被夹到最小倍率；
+            // 与其它设置段“0 表示用默认值”的语义一致。
+            if (double.IsNaN(value.Scale) || double.IsInfinity(value.Scale) || value.Scale <= 0)
+            {
+                value.Scale = 1.0;
+            }
+            else
+            {
+                value.Scale = Clamp(value.Scale, PetSettings.MinScale, PetSettings.MaxScale, 1.0);
+            }
+
             if (!Enum.IsDefined(typeof(PetGravity), value.Gravity))
             {
                 value.Gravity = PetGravity.Medium;
@@ -471,24 +471,6 @@ namespace MiaoWu.Core.Settings
         private static string Trim(string value)
         {
             return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-        }
-
-        /// <summary>把预留选项收敛到已知值；空值或损坏值回退到第一个候选。</summary>
-        private static string NormalizeChoice(string value, params string[] allowed)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                string trimmed = value.Trim();
-                foreach (string candidate in allowed)
-                {
-                    if (string.Equals(candidate, trimmed, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return candidate;
-                    }
-                }
-            }
-
-            return allowed[0];
         }
     }
 }

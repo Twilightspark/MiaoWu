@@ -54,6 +54,11 @@ namespace MiaoWu.Infrastructure.Versions
                     "重新选择版本；如果清单已损坏，请删除它。");
             }
 
+            if (current == null)
+            {
+                throw new ArgumentNullException(nameof(current));
+            }
+
             var plan = new RestorePlan
             {
                 SnapshotId = target.Id,
@@ -96,37 +101,34 @@ namespace MiaoWu.Infrastructure.Versions
                 });
             }
 
-            if (current != null)
+            foreach (KeyValuePair<string, VersionEntry> pair in current)
             {
-                foreach (KeyValuePair<string, VersionEntry> pair in current)
+                if (pair.Value == null)
                 {
-                    if (pair.Value == null)
-                    {
-                        continue;
-                    }
-
-                    string path = WorkspaceScanPolicy.NormalizeRelative(pair.Key);
-                    if (plan.RelativePath != null
-                        && !string.Equals(path, plan.RelativePath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    if (ContainsPath(target.Entries, path))
-                    {
-                        continue;
-                    }
-
-                    Validate(path, plan);
-                    plan.Changes.Add(new VersionChange
-                    {
-                        Path = path,
-                        Kind = VersionChangeKind.Deleted,
-                        OldSize = pair.Value.Size,
-                        NewSize = 0,
-                        OldHash = pair.Value.Hash
-                    });
+                    continue;
                 }
+
+                string path = WorkspaceScanPolicy.NormalizeRelative(pair.Key);
+                if (plan.RelativePath != null
+                    && !string.Equals(path, plan.RelativePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (ContainsPath(target.Entries, path))
+                {
+                    continue;
+                }
+
+                Validate(path, plan);
+                plan.Changes.Add(new VersionChange
+                {
+                    Path = path,
+                    Kind = VersionChangeKind.Deleted,
+                    OldSize = pair.Value.Size,
+                    NewSize = 0,
+                    OldHash = pair.Value.Hash
+                });
             }
 
             plan.Changes.Sort((a, b) => WorkspaceScanPolicy.ComparePaths(a.Path, b.Path));
@@ -349,9 +351,34 @@ namespace MiaoWu.Infrastructure.Versions
                         || exception is PlatformNotSupportedException
                         || exception is UnauthorizedAccessException)
                     {
-                        // FAT32 / 目标被占用：退化为删除后改名。
-                        File.Delete(path);
-                        File.Move(tempPath, path);
+                        // FAT32 / 目标被占用：先把原文件改名让位，再把新文件放进去；
+                        // 失败还能改回来。以前是 Delete + Move，原文件已删、新文件未就位时
+                        // 断电会永久丢掉用户文件。
+                        string displaced = path + RestoreTempSuffix + Guid.NewGuid().ToString("N") + ".bak";
+                        File.Move(path, displaced);
+                        try
+                        {
+                            File.Move(tempPath, path);
+                        }
+                        catch (Exception)
+                        {
+                            try
+                            {
+                                if (File.Exists(path))
+                                {
+                                    File.Delete(path);
+                                }
+
+                                File.Move(displaced, path);
+                            }
+                            catch (Exception)
+                            {
+                            }
+
+                            throw;
+                        }
+
+                        TryDelete(displaced);
                     }
                 }
                 else

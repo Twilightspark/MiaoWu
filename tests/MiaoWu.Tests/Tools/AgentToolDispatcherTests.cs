@@ -381,7 +381,9 @@ namespace MiaoWu.Tests.Tools
                 SessionId = sessionId,
                 WorkspaceId = "w1",
                 WorkspaceRoot = Root,
-                Sandbox = new WorkspacePathSandbox(Root, null),
+                Sandbox = new WorkspacePathSandbox(
+                    Root,
+                    new MiaoWu.Infrastructure.Tools.FileSystemPathProbe()),
                 CallId = "call-1",
                 Now = DateTimeOffset.UtcNow
             };

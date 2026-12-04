@@ -5,14 +5,6 @@ using System.Threading.Tasks;
 
 namespace MiaoWu.Core.Agents.Tools
 {
-    /// <summary>提问的生命周期。提问不自动超时，只能被回答、取消或随会话结束作废。</summary>
-    public enum UserQuestionStatus
-    {
-        Pending = 0,
-        Answered = 1,
-        Cancelled = 2
-    }
-
     /// <summary>一个可选项。Id 由工具生成（<c>q1o1</c> 这种稳定短名），Label 展示给用户。</summary>
     public sealed class UserQuestionOption
     {
@@ -181,13 +173,7 @@ namespace MiaoWu.Core.Agents.Tools
 
                 pending = new PendingQuestion(request);
                 _pending.Add(request.RequestId, pending);
-
-                if (cancellationToken.CanBeCanceled)
-                {
-                    pending.HasCancellation = true;
-                    pending.CancellationRegistration = cancellationToken.Register(
-                        () => CancelPending(request.RequestId));
-                }
+                pending.Cancellation.Attach(cancellationToken, () => CancelPending(request.RequestId));
             }
 
             RaiseChanged(new UserQuestionEventArgs(UserQuestionChangeKind.Requested, request));
@@ -220,7 +206,7 @@ namespace MiaoWu.Core.Agents.Tools
                 _pending.Remove(requestId);
             }
 
-            pending.ReleaseCancellation();
+            pending.Cancellation.Release();
 
             var answer = new UserQuestionAnswer
             {
@@ -265,7 +251,7 @@ namespace MiaoWu.Core.Agents.Tools
                 _pending.Remove(requestId);
             }
 
-            pending.ReleaseCancellation();
+            pending.Cancellation.Release();
 
             var answer = new UserQuestionAnswer
             {
@@ -345,7 +331,7 @@ namespace MiaoWu.Core.Agents.Tools
                 _pending.Remove(requestId);
             }
 
-            pending.ReleaseCancellation();
+            pending.Cancellation.Release();
 
             RaiseChanged(new UserQuestionEventArgs(UserQuestionChangeKind.Cancelled, pending.Request));
             pending.Completion.TrySetResult(new UserQuestionAnswer
@@ -472,19 +458,7 @@ namespace MiaoWu.Core.Agents.Tools
 
             public TaskCompletionSource<UserQuestionAnswer> Completion { get; }
 
-            public CancellationTokenRegistration CancellationRegistration { get; set; }
-
-            public bool HasCancellation { get; set; }
-
-            public void ReleaseCancellation()
-            {
-                if (HasCancellation)
-                {
-                    CancellationRegistration.Dispose();
-                    CancellationRegistration = default(CancellationTokenRegistration);
-                    HasCancellation = false;
-                }
-            }
+            public CancellationSlot Cancellation { get; } = new CancellationSlot();
         }
     }
 }

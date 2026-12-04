@@ -756,8 +756,183 @@ namespace MiaoWu.Infrastructure.Conversations
             return builder.ToString();
         }
 
-        private static void AddIfNotEmpty(JsonValue node, string name, string value)
+        /// <summary>
+        /// 一条 <c>turn.changes</c> 的正文：只有路径、类型、行数与两个快照 id，
+        /// 不含 diff 正文与文件内容。
+        /// </summary>
+        public static JsonValue WriteTurnChanges(MiaoWu.Core.Versions.TurnChanges changes)
         {
+            JsonValue node = JsonValue.NewObject();
+            node["turn"] = JsonValue.From(changes.Turn);
+            AddIfNotEmpty(node, "baseline", changes.BaselineSnapshotId);
+            AddIfNotEmpty(node, "after", changes.AfterSnapshotId);
+            node["status"] = JsonValue.From(TurnChangeStatusToText(changes.Status));
+            node["total"] = JsonValue.From(changes.Total);
+            node["added"] = JsonValue.From(changes.Added);
+            node["deleted"] = JsonValue.From(changes.Deleted);
+
+            JsonValue files = JsonValue.NewArray();
+            if (changes.Files != null)
+            {
+                foreach (MiaoWu.Core.Versions.TurnChangedFile file in changes.Files)
+                {
+                    if (file == null || string.IsNullOrEmpty(file.Path))
+                    {
+                        continue;
+                    }
+
+                    JsonValue item = JsonValue.NewObject();
+                    item["path"] = JsonValue.From(file.Path);
+                    item["kind"] = JsonValue.From(ChangeKindToText(file.Kind));
+                    item["added"] = JsonValue.From(file.Added);
+                    item["deleted"] = JsonValue.From(file.Deleted);
+                    if (file.Binary)
+                    {
+                        item["binary"] = JsonValue.From(true);
+                    }
+
+                    if (file.Oversized)
+                    {
+                        item["oversized"] = JsonValue.From(true);
+                    }
+
+                    if (file.CountsSkipped)
+                    {
+                        item["skipped"] = JsonValue.From(true);
+                    }
+
+                    files.Add(item);
+                }
+            }
+
+            node["files"] = files;
+            return node;
+        }
+
+        /// <summary>
+        /// 读一条 <c>turn.changes</c>。坏行 / 缺轮号返回 <c>null</c>，
+        /// 单个文件字段损坏时跳过该文件而不是丢掉整条记录。
+        /// </summary>
+        public static MiaoWu.Core.Versions.TurnChanges ReadTurnChanges(JsonValue node)
+        {
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return null;
+            }
+
+            int turn = GetInt(node, "turn");
+            if (turn <= 0)
+            {
+                return null;
+            }
+
+            var changes = new MiaoWu.Core.Versions.TurnChanges
+            {
+                Turn = turn,
+                BaselineSnapshotId = GetString(node, "baseline"),
+                AfterSnapshotId = GetString(node, "after"),
+                Status = ParseTurnChangeStatus(GetString(node, "status")),
+                Total = GetInt(node, "total"),
+                Added = GetInt(node, "added"),
+                Deleted = GetInt(node, "deleted"),
+                Files = new List<MiaoWu.Core.Versions.TurnChangedFile>()
+            };
+
+            JsonValue files = node.Get("files");
+            if (files != null && files.Kind == JsonKind.Array)
+            {
+                foreach (JsonValue item in files.Items)
+                {
+                    if (item == null || item.Kind != JsonKind.Object)
+                    {
+                        continue;
+                    }
+
+                    string path = GetString(item, "path");
+                    if (string.IsNullOrWhiteSpace(path))
+                    {
+                        continue;
+                    }
+
+                    changes.Files.Add(new MiaoWu.Core.Versions.TurnChangedFile
+                    {
+                        Path = path,
+                        Display = path,
+                        Kind = ParseChangeKind(GetString(item, "kind")),
+                        Added = Math.Max(0, GetInt(item, "added")),
+                        Deleted = Math.Max(0, GetInt(item, "deleted")),
+                        Binary = GetBoolean(item, "binary"),
+                        Oversized = GetBoolean(item, "oversized"),
+                        CountsSkipped = GetBoolean(item, "skipped")
+                    });
+                }
+            }
+
+            if (changes.Total <= 0)
+            {
+                changes.Total = changes.Files.Count;
+            }
+
+            return changes.Files.Count == 0 && changes.Total <= 0 ? null : changes;
+        }
+
+        public static string TurnChangeStatusToText(MiaoWu.Core.Versions.TurnChangeStatus status)
+        {
+            switch (status)
+            {
+                case MiaoWu.Core.Versions.TurnChangeStatus.Cancelled:
+                    return "cancelled";
+                case MiaoWu.Core.Versions.TurnChangeStatus.Failed:
+                    return "failed";
+                case MiaoWu.Core.Versions.TurnChangeStatus.Partial:
+                    return "partial";
+                default:
+                    return "completed";
+            }
+        }
+
+        public static MiaoWu.Core.Versions.TurnChangeStatus ParseTurnChangeStatus(string text)
+        {
+            switch ((text ?? string.Empty).ToLowerInvariant())
+            {
+                case "cancelled":
+                    return MiaoWu.Core.Versions.TurnChangeStatus.Cancelled;
+                case "failed":
+                    return MiaoWu.Core.Versions.TurnChangeStatus.Failed;
+                case "partial":
+                    return MiaoWu.Core.Versions.TurnChangeStatus.Partial;
+                default:
+                    return MiaoWu.Core.Versions.TurnChangeStatus.Completed;
+            }
+        }
+
+        public static string ChangeKindToText(MiaoWu.Core.Versions.VersionChangeKind kind)
+        {
+            switch (kind)
+            {
+                case MiaoWu.Core.Versions.VersionChangeKind.Added:
+                    return "added";
+                case MiaoWu.Core.Versions.VersionChangeKind.Deleted:
+                    return "deleted";
+                default:
+                    return "modified";
+            }
+        }
+
+        public static MiaoWu.Core.Versions.VersionChangeKind ParseChangeKind(string text)
+        {
+            switch ((text ?? string.Empty).ToLowerInvariant())
+            {
+                case "added":
+                    return MiaoWu.Core.Versions.VersionChangeKind.Added;
+                case "deleted":
+                    return MiaoWu.Core.Versions.VersionChangeKind.Deleted;
+                default:
+                    return MiaoWu.Core.Versions.VersionChangeKind.Modified;
+            }
+        }
+
+        private static void AddIfNotEmpty(JsonValue node, string name, string value)        {
             if (!string.IsNullOrEmpty(value))
             {
                 node[name] = JsonValue.From(value);

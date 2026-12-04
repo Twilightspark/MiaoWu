@@ -217,10 +217,14 @@ namespace MiaoWu.Infrastructure.Providers
             body["model"] = JsonValue.From(model.ModelId);
             body["stream"] = JsonValue.From(true);
 
-            int maxTokens = request.MaxOutputTokens ?? model.MaxOutputTokens;
+            // 输出预算统一按窗口推导后再发：以前这里在小于等于 0 时回落写死 4096，
+            // 绕过了 ModelOutputBudget，与 OpenAI 一侧（装配时已夹过）不一致。
+            int maxTokens = ModelOutputBudget.Clamp(
+                request.MaxOutputTokens ?? model.MaxOutputTokens,
+                model.ContextWindow);
             if (maxTokens <= 0)
             {
-                maxTokens = 4096;
+                maxTokens = ModelOutputBudget.ForContext(model.ContextWindow);
             }
 
             body["max_tokens"] = JsonValue.From(maxTokens);

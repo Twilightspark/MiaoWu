@@ -227,12 +227,17 @@ namespace MiaoWu.Infrastructure.Providers
                 return null;
             }
 
+            // 配置里没写输出预算时按窗口推导，不再落回被废弃的 8K：推理模型的思考会把
+            // 8K 吃光，正文一个字都出不来（见 ModelOutputBudget）。
+            int contextWindow = GetInt(node, "contextWindow", ModelOutputBudget.DefaultContextWindow);
+            int? explicitMaxOutput = GetIntOrNull(node, "maxOutputTokens");
+
             return new ModelDefinition
             {
                 Id = id.Trim(),
                 Name = GetString(node, "name"),
-                ContextWindow = GetInt(node, "contextWindow", 128000),
-                MaxOutputTokens = GetInt(node, "maxOutputTokens", 8192),
+                ContextWindow = contextWindow,
+                MaxOutputTokens = explicitMaxOutput ?? ModelOutputBudget.ForContext(contextWindow),
                 SupportsImages = GetBool(node, "supportsImages", false),
                 SupportsReasoning = GetBool(node, "supportsReasoning", false)
             };
@@ -297,6 +302,25 @@ namespace MiaoWu.Infrastructure.Providers
         {
             JsonValue value = parent == null ? null : parent.Get(key);
             return value == null ? fallback : value.AsInt(fallback);
+        }
+
+        /// <summary>读可空整数：字段缺失或不是数字时返回 null，用于“未配置”与“配置成 0”分开处理。</summary>
+        private static int? GetIntOrNull(JsonValue parent, string key)
+        {
+            JsonValue value = parent == null ? null : parent.Get(key);
+            if (value == null || value.Kind == JsonKind.Null)
+            {
+                return null;
+            }
+
+            int parsed;
+            if (value.Kind != JsonKind.Number)
+            {
+                return null;
+            }
+
+            parsed = value.AsInt(int.MinValue);
+            return parsed == int.MinValue ? (int?)null : parsed;
         }
 
         private static bool GetBool(JsonValue parent, string key, bool fallback)

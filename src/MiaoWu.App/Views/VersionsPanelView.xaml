@@ -220,6 +220,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
@@ -253,27 +254,138 @@
                     <ItemsControl ItemsSource="{Binding Changes}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid Height="24">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="44" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0"
-                                               Text="{Binding KindText}"
-                                               Style="{StaticResource Text.Meta}"
-                                               Foreground="{DynamicResource Brush.Text3}" />
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding Path}"
-                                               Style="{StaticResource Text.Meta}"
-                                               Foreground="{DynamicResource Brush.Text2}"
-                                               TextTrimming="CharacterEllipsis" />
-                                </Grid>
+                                <Button Height="24"
+                                        Padding="0"
+                                        HorizontalContentAlignment="Stretch"
+                                        Foreground="{DynamicResource Brush.Text2}"
+                                        Command="{Binding DataContext.SelectChangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        AutomationProperties.Name="{Binding AutomationName}"
+                                        ToolTip="{x:Static res:Strings.VersionsFileDiffHeader}">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderThickness" Value="0" />
+                                            <Setter Property="Cursor" Value="Hand" />
+                                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="Bd"
+                                                                Background="{TemplateBinding Background}"
+                                                                CornerRadius="{StaticResource Radius.Tree}"
+                                                                SnapsToDevicePixels="True">
+                                                            <ContentPresenter Margin="4,0"
+                                                                              HorizontalAlignment="Stretch"
+                                                                              VerticalAlignment="Center"
+                                                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource Brush.Sel}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="44" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding KindText}"
+                                                   Style="{StaticResource Text.Meta}"
+                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding Path}"
+                                                   Style="{StaticResource Text.Meta}"
+                                                   Foreground="{DynamicResource Brush.Text2}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
 
-                <Grid Grid.Row="3" Margin="0,10,0,0">
+                <!-- 选中变更文件后的统一 diff：与改动卡片的悬停预览同一份构建器。 -->
+                <Grid Grid.Row="3"
+                      Margin="0,6,0,0"
+                      Visibility="{Binding ShowDiff, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{x:Static res:Strings.VersionsFileDiffHeader}"
+                                   Style="{StaticResource Text.Group}"
+                                   Foreground="{DynamicResource Brush.Text3}" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{x:Static res:Strings.Loading}"
+                                   Style="{StaticResource Text.Meta}"
+                                   Foreground="{DynamicResource Brush.Text3}"
+                                   Visibility="{Binding IsDiffLoading, Converter={StaticResource BoolToVisibility}}" />
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1"
+                                  MaxHeight="{StaticResource Metric.Versions.Diff.MaxHeight}"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding DiffStatus}"
+                                       Style="{StaticResource Text.Meta}"
+                                       Foreground="{DynamicResource Brush.Text3}"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding HasDiffStatus, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding DiffLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Text}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="FontFamily" Value="{StaticResource Font.Family.Code}" />
+                                                    <Setter Property="FontSize" Value="{StaticResource Font.Code.Size}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+                                                    <Setter Property="TextWrapping" Value="NoWrap" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsAdded}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsRemoved}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsHunk}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.DiffHunk}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsMeta}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <Grid Grid.Row="4" Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />

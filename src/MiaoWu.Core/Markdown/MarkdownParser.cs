@@ -302,25 +302,54 @@ namespace MiaoWu.Core.Markdown
             return line.Substring(contentStart);
         }
 
+        /// <summary>
+        /// 按竖线切分表格单元格。转义竖线（<c>\|</c>）与行内代码里的竖线不算分隔符，
+        /// 否则「<c>a \| b</c>」会把一列拆成两列、整张表退化成段落。
+        /// </summary>
         private static List<string> SplitCells(string line)
         {
-            List<string> cells = new List<string>();
-            string[] parts = line.Split('|');
-            int from = 0;
-            int to = parts.Length;
-            if (to > 0 && parts[0].Trim().Length == 0)
+            var cells = new List<string>();
+            var current = new StringBuilder();
+            bool inCode = false;
+            for (int i = 0; i < line.Length; i++)
             {
-                from = 1;
+                char character = line[i];
+                if (character == '\\' && i + 1 < line.Length)
+                {
+                    // 转义字符整段留给行内解析器还原，这里不参与分列判断。
+                    current.Append(character).Append(line[i + 1]);
+                    i++;
+                    continue;
+                }
+
+                if (character == '`')
+                {
+                    inCode = !inCode;
+                    current.Append(character);
+                    continue;
+                }
+
+                if (character == '|' && !inCode)
+                {
+                    cells.Add(current.ToString().Trim());
+                    current.Length = 0;
+                    continue;
+                }
+
+                current.Append(character);
             }
 
-            if (to > from && parts[to - 1].Trim().Length == 0)
+            cells.Add(current.ToString().Trim());
+
+            // 首尾的竖线只是表格边界，不代表空列。
+            if (cells.Count > 0 && cells[0].Length == 0)
             {
-                to--;
+                cells.RemoveAt(0);
             }
 
-            for (int index = from; index < to; index++)
+            if (cells.Count > 0 && cells[cells.Count - 1].Length == 0)
             {
-                cells.Add(parts[index].Trim());
+                cells.RemoveAt(cells.Count - 1);
             }
 
             return cells;

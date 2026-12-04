@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MiaoWu.Core.Settings
 {
     /// <summary>
-    /// config.json 的 <c>agent.versions</c> 段：工作区版本历史（见 docs/18）。
+    /// config.json 的 <c>agent.versions</c> 段：工作区版本历史（见 docs/01 §11.3）。
     /// 自动保存默认打开；范围越界或旧配置缺段时由 <see cref="Normalize"/> 修复。
     /// </summary>
     public sealed class WorkspaceVersionSettings
@@ -19,6 +19,7 @@ namespace MiaoWu.Core.Settings
             Enabled = true;
             IntervalMinutes = DefaultIntervalMinutes;
             CaptureOnTurnStart = true;
+            CaptureOnTurnEnd = true;
             MaxSnapshots = DefaultMaxSnapshots;
             MaxBytes = DefaultMaxBytes;
             MaxFileBytes = DefaultMaxFileBytes;
@@ -34,6 +35,12 @@ namespace MiaoWu.Core.Settings
 
         /// <summary>每轮提问前是否拍检查点；它是「编辑历史提问」的数据基础。</summary>
         public bool CaptureOnTurnStart { get; set; }
+
+        /// <summary>
+        /// 轮末是否拍 after 快照：每轮改动卡片的主数据来源。关掉后卡片只剩写捕获，
+        /// 看不到 shell 命令造成的改动。
+        /// </summary>
+        public bool CaptureOnTurnEnd { get; set; }
 
         /// <summary>版本总数上限（手动 / 固定版本不参与自动清理）。</summary>
         public int MaxSnapshots { get; set; }
@@ -57,6 +64,7 @@ namespace MiaoWu.Core.Settings
                 Enabled = Enabled,
                 IntervalMinutes = IntervalMinutes,
                 CaptureOnTurnStart = CaptureOnTurnStart,
+                CaptureOnTurnEnd = CaptureOnTurnEnd,
                 MaxSnapshots = MaxSnapshots,
                 MaxBytes = MaxBytes,
                 MaxFileBytes = MaxFileBytes,

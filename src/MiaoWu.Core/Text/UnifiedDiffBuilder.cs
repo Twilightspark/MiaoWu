@@ -47,6 +47,31 @@ namespace MiaoWu.Core.Text
     }
 
     /// <summary>
+    /// 只要行数、不要 diff 文本的结果。<see cref="Truncated"/> 为 true 表示退化成
+    /// 「整段替换」（超过编辑距离或单侧行数上限），此时两侧行数按整段增删计。
+    /// </summary>
+    public readonly struct DiffCounts
+    {
+        public DiffCounts(int added, int removed, bool truncated)
+        {
+            Added = added < 0 ? 0 : added;
+            Removed = removed < 0 ? 0 : removed;
+            Truncated = truncated;
+        }
+
+        public int Added { get; }
+
+        public int Removed { get; }
+
+        public bool Truncated { get; }
+
+        public bool IsEmpty
+        {
+            get { return Added == 0 && Removed == 0; }
+        }
+    }
+
+    /// <summary>
     /// 行级统一 diff 生成器。纯托管、无依赖；输入为文本，输出可被
     /// <see cref="UnifiedDiffParser"/> 原样解析。
     /// </summary>
@@ -144,7 +169,8 @@ namespace MiaoWu.Core.Text
                 prefix,
                 oldMiddleCount,
                 newMiddleCount,
-                options);
+                options,
+                out _);
 
             List<Edit> script = new List<Edit>(oldMiddleCount + newMiddleCount + 2);
             for (int i = 0; i < prefix; i++)
@@ -166,14 +192,90 @@ namespace MiaoWu.Core.Text
             return Render(script, oldLines.Count, newLines.Count, oldLabel, newLabel, options);
         }
 
+        /// <summary>
+        /// 只算增删行数，不拼 diff 文本（每轮改动卡片的行数统计走这里）。
+        /// 先裁公共前后缀再跑 Myers，与 <see cref="Build(string, string, string, UnifiedDiffOptions)"/>
+        /// 同一套语义：末尾换行不产生额外空行；超过编辑距离或单侧行数上限时按整段替换计。
+        /// </summary>
+        public static DiffCounts CountChanges(
+            string oldText,
+            string newText,
+            UnifiedDiffOptions options = null)
+        {
+            options = options ?? new UnifiedDiffOptions();
+
+            if (string.Equals(oldText ?? string.Empty, newText ?? string.Empty, StringComparison.Ordinal))
+            {
+                return new DiffCounts(0, 0, false);
+            }
+
+            List<string> oldLines = SplitLines(oldText);
+            List<string> newLines = SplitLines(newText);
+
+            if (oldLines.Count > options.MaxInputLines || newLines.Count > options.MaxInputLines)
+            {
+                return new DiffCounts(newLines.Count, oldLines.Count, true);
+            }
+
+            int prefix = 0;
+            while (prefix < oldLines.Count
+                   && prefix < newLines.Count
+                   && string.Equals(oldLines[prefix], newLines[prefix], StringComparison.Ordinal))
+            {
+                prefix++;
+            }
+
+            int suffix = 0;
+            while (suffix < oldLines.Count - prefix
+                   && suffix < newLines.Count - prefix
+                   && string.Equals(
+                       oldLines[oldLines.Count - 1 - suffix],
+                       newLines[newLines.Count - 1 - suffix],
+                       StringComparison.Ordinal))
+            {
+                suffix++;
+            }
+
+            int oldMiddleCount = oldLines.Count - prefix - suffix;
+            int newMiddleCount = newLines.Count - prefix - suffix;
+
+            bool degraded;
+            List<Edit> middle = BuildMiddleEdits(
+                oldLines,
+                newLines,
+                prefix,
+                oldMiddleCount,
+                newMiddleCount,
+                options,
+                out degraded);
+
+            int added = 0;
+            int removed = 0;
+            foreach (Edit edit in middle)
+            {
+                if (edit.Kind == EditKind.Insert)
+                {
+                    added++;
+                }
+                else if (edit.Kind == EditKind.Delete)
+                {
+                    removed++;
+                }
+            }
+
+            return new DiffCounts(added, removed, degraded);
+        }
+
         private static List<Edit> BuildMiddleEdits(
             List<string> oldLines,
             List<string> newLines,
             int offset,
             int oldCount,
             int newCount,
-            UnifiedDiffOptions options)
+            UnifiedDiffOptions options,
+            out bool degraded)
         {
+            degraded = false;
             var edits = new List<Edit>();
             if (oldCount == 0 && newCount == 0)
             {
@@ -220,6 +322,7 @@ namespace MiaoWu.Core.Text
             }
 
             // 退化为整段替换：语义仍然是正确的 unified diff，只是不最小。
+            degraded = true;
             for (int i = 0; i < oldCount; i++)
             {
                 edits.Add(new Edit { Kind = EditKind.Delete, Line = a[i] });
@@ -487,40 +590,7 @@ namespace MiaoWu.Core.Text
         /// <summary>按 CRLF / LF / CR 拆行；末尾换行不产生额外的空行。</summary>
         internal static List<string> SplitLines(string text)
         {
-            var lines = new List<string>();
-            if (string.IsNullOrEmpty(text))
-            {
-                return lines;
-            }
-
-            int start = 0;
-            int index = 0;
-            while (index < text.Length)
-            {
-                char current = text[index];
-                if (current == '\r' || current == '\n')
-                {
-                    lines.Add(text.Substring(start, index - start));
-                    if (current == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
-                    {
-                        index++;
-                    }
-
-                    index++;
-                    start = index;
-                }
-                else
-                {
-                    index++;
-                }
-            }
-
-            if (start < text.Length)
-            {
-                lines.Add(text.Substring(start));
-            }
-
-            return lines;
+            return TextLines.Split(text);
         }
     }
 }

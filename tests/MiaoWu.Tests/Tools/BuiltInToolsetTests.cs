@@ -183,6 +183,10 @@ namespace MiaoWu.Tests.Tools
             Assert.Contains(definitions, d => d.Name == ToolNames.Glob && d.ParametersJson.Contains("\"limit\""));
             Assert.Contains(definitions, d => d.Name == ToolNames.Edit && d.ParametersJson.Contains("\"old_string\""));
             Assert.Contains(definitions, d => d.Name == ToolNames.Pwsh && d.ParametersJson.Contains("\"timeoutMs\""));
+            Assert.Contains(
+                definitions,
+                d => d.Name == ToolNames.Pwsh
+                    && d.ParametersJson.Contains("\"required\":[\"description\",\"command\"]"));
             Assert.Contains(definitions, d => d.Name == ToolNames.Skill && d.ParametersJson.Contains("\"name\""));
         }
 

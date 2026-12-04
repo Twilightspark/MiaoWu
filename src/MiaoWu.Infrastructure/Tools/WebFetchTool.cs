@@ -140,7 +140,10 @@ namespace MiaoWu.Infrastructure.Tools
                 truncated);
         }
 
-        /// <summary>挡住本机、回环、私网与链路本地地址（字面量层面，不做 DNS 解析）。</summary>
+        /// <summary>
+        /// 挡住本机、回环、私网与链路本地地址（字面量层面；域名解析后的地址由
+        /// <see cref="WebPageFetcher"/> 在每次请求 / 重定向前复查）。
+        /// </summary>
         internal static bool IsLocalOrPrivate(Uri uri)
         {
             if (uri == null || string.IsNullOrWhiteSpace(uri.Host))
@@ -159,6 +162,17 @@ namespace MiaoWu.Infrastructure.Tools
             if (!IPAddress.TryParse(host, out address))
             {
                 return false;
+            }
+
+            return IsLocalOrPrivateAddress(address);
+        }
+
+        /// <summary>单个地址是否属于回环 / 私网 / 链路本地 / 站点本地段。</summary>
+        internal static bool IsLocalOrPrivateAddress(IPAddress address)
+        {
+            if (address == null)
+            {
+                return true;
             }
 
             if (IPAddress.IsLoopback(address))

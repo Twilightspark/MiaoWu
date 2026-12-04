@@ -59,6 +59,27 @@ namespace MiaoWu.Tests.Versions
         }
 
         [Fact]
+        public void EntryTimestampsRoundTripWithFullTickPrecision()
+        {
+            string id = VersionTestWorkspace.FixedId(9);
+            // 文件时间戳是 100ns tick（≈6.4e17），超过 double 能精确表示的 2^53；
+            // 清单一旦把它写成 JSON 数字，回读就会差几十个 tick，快路径永不命中。
+            var modified = new DateTimeOffset(638000000001234567, TimeSpan.Zero);
+            VersionSnapshot snapshot = VersionTestWorkspace.Snapshot(
+                id,
+                null,
+                "main",
+                VersionTestWorkspace.DefaultClock,
+                VersionTestWorkspace.Entry("a.txt", new string('a', 64), 1, modified));
+
+            _store.Write(snapshot);
+            VersionSnapshot loaded = _store.Read(id);
+
+            Assert.Equal(modified, loaded.Entries[0].ModifiedAt);
+            Assert.Equal(modified.Ticks, loaded.Entries[0].ModifiedAt.UtcTicks);
+        }
+
+        [Fact]
         public void HeaderOnlyReadSkipsEntries()
         {
             string id = VersionTestWorkspace.FixedId(2);

@@ -15,7 +15,19 @@ namespace MiaoWu.Core.Versions
         SessionStart = 3,
         Startup = 4,
         Exit = 5,
-        Edit = 6
+
+        /// <summary>
+        /// 文件编辑触发的快照。当前版本没有产生点（自动保存按 10 分钟 / 45 秒安静期，
+        /// 编辑不单独拍快照），但历史索引里可能存着 <c>"edit"</c>，
+        /// 因此保留这个值与解析分支，不要删除。
+        /// </summary>
+        Edit = 6,
+
+        /// <summary>
+        /// 轮次结束时的快照：每轮改动卡片的数据来源（轮前检查点 → 轮末快照）。
+        /// 与自动保存同样的空版本跳过规则。
+        /// </summary>
+        TurnEnd = 7
     }
 
     /// <summary><see cref="VersionTrigger"/> 与清单 / 索引里的字符串拼写。</summary>
@@ -28,6 +40,7 @@ namespace MiaoWu.Core.Versions
         public const string Startup = "startup";
         public const string Exit = "exit";
         public const string Edit = "edit";
+        public const string TurnEnd = "turnEnd";
 
         public static string ToJson(VersionTrigger trigger)
         {
@@ -45,6 +58,8 @@ namespace MiaoWu.Core.Versions
                     return Exit;
                 case VersionTrigger.Edit:
                     return Edit;
+                case VersionTrigger.TurnEnd:
+                    return TurnEnd;
                 default:
                     return Auto;
             }
@@ -67,6 +82,8 @@ namespace MiaoWu.Core.Versions
                     return VersionTrigger.Exit;
                 case "edit":
                     return VersionTrigger.Edit;
+                case "turnend":
+                    return VersionTrigger.TurnEnd;
                 default:
                     return VersionTrigger.Auto;
             }
@@ -704,33 +721,6 @@ namespace MiaoWu.Core.Versions
             }
 
             return Pattern.IsMatch(value);
-        }
-
-        /// <summary>取一个不与已有分支重名的默认名：<c>分支 N</c>。</summary>
-        public static string Suggest(IEnumerable<string> existing)
-        {
-            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (existing != null)
-            {
-                foreach (string name in existing)
-                {
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        taken.Add(name);
-                    }
-                }
-            }
-
-            for (int index = 1; index < 1000; index++)
-            {
-                string candidate = "branch-" + index.ToString(CultureInfo.InvariantCulture);
-                if (!taken.Contains(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            return "branch-" + Guid.NewGuid().ToString("N").Substring(0, 6);
         }
     }
 }

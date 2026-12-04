@@ -14,6 +14,7 @@ using MiaoWu.Core.Models;
 using MiaoWu.Core.Prompt;
 using MiaoWu.Core.Settings;
 using MiaoWu.Core.Text;
+using MiaoWu.Core.Versions;
 
 namespace MiaoWu.Core.Agents
 {
@@ -107,6 +108,15 @@ namespace MiaoWu.Core.Agents
         private int _modelTitleStarted;
         private int _goalContinuationCount;
         private int _turnIndex;
+        private int _runTurn;
+        private string _runBaselineSnapshotId;
+
+        /// <summary>
+        /// 已统计完的每轮改动（键是轮号）。重放靠它把卡片插回该轮末尾；
+        /// 同一轮重试后再次统计时覆盖旧值。
+        /// </summary>
+        private readonly Dictionary<int, MiaoWu.Core.Versions.TurnChanges> _turnChanges =
+            new Dictionary<int, MiaoWu.Core.Versions.TurnChanges>();
         private AgentCompaction _compaction;
         private bool _compacting;
         private SessionStats _stats = new SessionStats();
@@ -146,6 +156,14 @@ namespace MiaoWu.Core.Agents
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _services = services ?? throw new ArgumentNullException(nameof(services));
+
+            // 错误分支（暂停状态保存、循环崩溃、压缩失败等）都会直接写日志；宿主漏配 Logger
+            // 时会在最不该出错的路径上抛 NRE。统一在这里补一个空实现。
+            if (_services.Logger == null)
+            {
+                _services.Logger = NullAgentLogger.Instance;
+            }
+
             _activitySink = options.ActivitySink;
             _upstreamGate = upstreamGate ?? new SemaphoreSlim(4, 8);
 
@@ -158,7 +176,9 @@ namespace MiaoWu.Core.Agents
             _options.MaxToolCallsPerTurn = _options.MaxToolCallsPerTurn <= 0 ? 8 : _options.MaxToolCallsPerTurn;
             if (_options.MaxParallelToolCalls <= 0)
             {
-                _options.MaxParallelToolCalls = 10;
+                // 与产品默认值（agent.maxParallelTools = 8）保持一致；
+                // 以前这里回落 10，嵌入式宿主和界面读到的并发上限对不上。
+                _options.MaxParallelToolCalls = 8;
             }
 
             if (_options.MaxParallelToolCalls > 16)
@@ -210,7 +230,21 @@ namespace MiaoWu.Core.Agents
                     if (message.Role == AgentMessageRole.User)
                     {
                         _firstMessage = false;
-                        break;
+
+                        // 轮号跨重启必须接着数：turn.checkpoint 与 turn.changes 都按轮号绑定，
+                        // 每一轮提问（含「继续」的空锚点）恰好对应一条用户消息。
+                        _turnIndex++;
+                    }
+                }
+
+                if (transcript.TurnChanges != null)
+                {
+                    foreach (KeyValuePair<int, MiaoWu.Core.Versions.TurnChanges> pair in transcript.TurnChanges)
+                    {
+                        if (pair.Value != null)
+                        {
+                            _turnChanges[pair.Key] = pair.Value;
+                        }
                     }
                 }
 
@@ -345,6 +379,22 @@ namespace MiaoWu.Core.Agents
             }
         }
 
+        /// <summary>
+        /// 已接收、但还没开始执行的用户输入条数（含排队与插话）。
+        /// 运行时的热会话淘汰用它判断“这个会话还有活儿没干完”，
+        /// 避免在入队之后、状态切到 Running 之前把会话淘汰掉、让 Completion 永不兑现。
+        /// </summary>
+        public int PendingCount
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _pendingCount;
+                }
+            }
+        }
+
         public DateTimeOffset LastActivity
         {
             get
@@ -392,9 +442,29 @@ namespace MiaoWu.Core.Agents
                     PlanMode = _planMode,
                     PermissionMode = _permissionMode,
                     Compaction = _compaction == null ? null : _compaction.Clone(),
-                    Meter = meter
+                    Meter = meter,
+                    TurnChanges = BuildTurnChangesUnsafe()
                 };
             }
+        }
+
+        /// <summary>按轮号升序的改动摘要副本；快照是只读投影，调用方不得修改。</summary>
+        private IReadOnlyList<MiaoWu.Core.Versions.TurnChanges> BuildTurnChangesUnsafe()
+        {
+            if (_turnChanges.Count == 0)
+            {
+                return new MiaoWu.Core.Versions.TurnChanges[0];
+            }
+
+            var turns = new List<int>(_turnChanges.Keys);
+            turns.Sort();
+            var copy = new List<MiaoWu.Core.Versions.TurnChanges>(turns.Count);
+            foreach (int turn in turns)
+            {
+                copy.Add(_turnChanges[turn].Clone());
+            }
+
+            return copy;
         }
 
         public Task<AgentRun> SendAsync(
@@ -472,7 +542,7 @@ namespace MiaoWu.Core.Agents
                 RaiseSummary();
             }
 
-            bool steer = mode == AgentSendMode.Steer || mode == AgentSendMode.Inject;
+            bool steer = mode == AgentSendMode.Steer;
             bool activeSteer = false;
             string messageId = string.IsNullOrWhiteSpace(input.ClientMessageId)
                 ? NewId("m")
@@ -550,7 +620,25 @@ namespace MiaoWu.Core.Agents
                 return Task.FromResult(run);
             }
 
-            _inbox.Enqueue(pending);
+            try
+            {
+                _inbox.Enqueue(pending);
+            }
+            catch (InvalidOperationException)
+            {
+                // Dispose 与 SendAsync 的竞态：入队时队列已经关闭。计数必须回滚，
+                // 否则每失败一次就永久吃掉一个排队名额，累计 4 次后所有发送都被拒绝。
+                lock (_gate)
+                {
+                    if (_pendingCount > 0)
+                    {
+                        _pendingCount--;
+                    }
+                }
+
+                throw new AgentRunException(AgentError.Create(AgentErrorKind.Cancelled, "会话已关闭。"));
+            }
+
             PublishQueueChanged();
             EnsureLoop();
             return Task.FromResult(run);
@@ -753,7 +841,7 @@ namespace MiaoWu.Core.Agents
             Publish(new SessionQueueChangedEvent { Items = items });
         }
 
-        public Task CancelAsync(bool clearPending, CancellationToken cancellationToken)
+        public async Task CancelAsync(bool clearPending, CancellationToken cancellationToken)
         {
             CancellationTokenSource cts;
             PendingInput[] drained = null;
@@ -811,7 +899,9 @@ namespace MiaoWu.Core.Agents
 
                 try
                 {
-                    Store.FlushAsync(_options.SessionId, CancellationToken.None);
+                    // 这里是真正的异步落盘：以前丢着 Task 不管，异常只会变成未观察异常，
+                    // 也与后面的队列通知无序（界面可能先看到清空、后看到旧队列）。
+                    await Store.FlushAsync(_options.SessionId, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception)
                 {
@@ -819,8 +909,6 @@ namespace MiaoWu.Core.Agents
 
                 PublishQueueChanged();
             }
-
-            return Task.CompletedTask;
         }
 
         /// <summary>
@@ -937,27 +1025,12 @@ namespace MiaoWu.Core.Agents
             }
 
             bool resumed = false;
-            lock (_gate)
-            {
-                if (_isPaused)
-                {
-                    _isPaused = false;
-                    _pauseReason = null;
-                    _pauseClearedPending = true;
-                    resumed = true;
-                }
-            }
-
-            if (resumed)
-            {
-                Publish(new SessionPausedChangedEvent { Paused = false, Reason = "resume" });
-                RaiseSummary();
-            }
-
             AgentMessage userMessage = null;
             AgentMessage assistant = null;
-            List<AgentMessage> trailingTools = new List<AgentMessage>();
+            List<AgentMessage> trailingMessages = new List<AgentMessage>();
 
+            // 先校验、再改状态：以前先把消息删掉、把排队名额加上，再发现“前面没有用户消息”
+            // 抛异常，会话就停在“消息已删、名额已占”的半截状态。
             lock (_gate)
             {
                 int assistantIndex = _messages.FindIndex(
@@ -977,26 +1050,52 @@ namespace MiaoWu.Core.Agents
                     }
                 }
 
+                if (userMessage == null)
+                {
+                    throw new AgentRunException(AgentError.Create(
+                        AgentErrorKind.InvalidRequest,
+                        "这条回答之前没有用户消息。"));
+                }
+
+                // 只允许重试最后一条回答：中间那条重试会把后续回合的助手 / 工具结果留在历史里，
+                // 形成“有调用、没结果”的孤儿 toolCall，下一次请求必然被端点以 400 拒绝。
                 for (int i = assistantIndex + 1; i < _messages.Count; i++)
                 {
-                    if (_messages[i].Role == AgentMessageRole.ToolResult)
+                    if (_messages[i].Role == AgentMessageRole.User)
                     {
-                        trailingTools.Add(_messages[i]);
+                        throw new AgentRunException(AgentError.Create(
+                            AgentErrorKind.InvalidRequest,
+                            "只能重试最后一条回答。"));
                     }
                 }
 
-                _messages.Remove(assistant);
-                foreach (AgentMessage tool in trailingTools)
+                // 被重试回答之后的内容都是它的产物（工具结果、后续助手步骤），一并删掉再重跑。
+                for (int i = assistantIndex + 1; i < _messages.Count; i++)
                 {
-                    _messages.Remove(tool);
+                    trailingMessages.Add(_messages[i]);
+                }
+
+                _messages.Remove(assistant);
+                foreach (AgentMessage trailing in trailingMessages)
+                {
+                    _messages.Remove(trailing);
                 }
 
                 _pendingCount++;
+
+                if (_isPaused)
+                {
+                    _isPaused = false;
+                    _pauseReason = null;
+                    _pauseClearedPending = true;
+                    resumed = true;
+                }
             }
 
-            if (userMessage == null)
+            if (resumed)
             {
-                throw new AgentRunException(AgentError.Create(AgentErrorKind.InvalidRequest, "这条回答之前没有用户消息。"));
+                Publish(new SessionPausedChangedEvent { Paused = false, Reason = "resume" });
+                RaiseSummary();
             }
 
             await Store.RemoveMessageAsync(
@@ -1005,11 +1104,11 @@ namespace MiaoWu.Core.Agents
                 "retry",
                 CancellationToken.None).ConfigureAwait(false);
 
-            foreach (AgentMessage tool in trailingTools)
+            foreach (AgentMessage trailing in trailingMessages)
             {
                 await Store.RemoveMessageAsync(
                     _options.SessionId,
-                    tool.Id,
+                    trailing.Id,
                     "retry",
                     CancellationToken.None).ConfigureAwait(false);
             }
@@ -1573,6 +1672,19 @@ namespace MiaoWu.Core.Agents
                 _state = AgentSessionState.Disposed;
             }
 
+            // 会话关闭后这一轮的捕获没有意义：留着只会让捕获器无限增长。
+            if (_options.TurnChangeCapture != null)
+            {
+                try
+                {
+                    _options.TurnChangeCapture.Drop(_options.SessionId);
+                }
+                catch (Exception exception)
+                {
+                    _services.Logger.Warn("session.turn-changes", "清理改动捕获失败：" + exception.Message);
+                }
+            }
+
             try
             {
                 _shutdown.Dispose();
@@ -1683,6 +1795,7 @@ namespace MiaoWu.Core.Agents
             bool hasPartial = false;
             bool runCompleted = false;
             Task titleTask = null;
+            TurnChangeStatus turnChangeStatus = TurnChangeStatus.Completed;
 
             try
             {
@@ -1822,23 +1935,36 @@ namespace MiaoWu.Core.Agents
                     {
                         if (_services.Tools == null || _services.SandboxFactory == null || !ToolsEnabled)
                         {
-                            _services.Logger.Warn("session.tools.disabled", "模型请求工具，但工具未启用。");
+                            // 工具不可用时这些调用永远不会执行，也就没有结果。留在历史里会变成
+                            // “有调用、没结果”的非法对话，下一次请求直接被端点 400 拒绝。
+                            // 消息已在 RunOneTurnAsync 里收尾落盘，这里把丢掉调用后的版本再写一次。
+                            int droppedToolCalls = DropPendingToolCalls(assistant);
+                            if (droppedToolCalls > 0)
+                            {
+                                _services.Logger.Warn(
+                                    "session.tools.disabled",
+                                    "模型请求工具，但工具未启用；丢弃 " + droppedToolCalls + " 个没有结果的工具调用。");
+                                await Store.CompleteMessageAsync(
+                                    _options.SessionId,
+                                    assistant,
+                                    CancellationToken.None).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                _services.Logger.Warn("session.tools.disabled", "模型请求工具，但工具未启用。");
+                            }
                         }
                         else
                         {
-                            IReadOnlyList<ToolResult> results = await ExecuteToolCallsAsync(
+                            await ExecuteToolCallsAsync(
                                 calls,
                                 definitions,
                                 runId,
                                 runCts.Token).ConfigureAwait(false);
 
-                            bool allTerminate = results.Count > 0;
-                            foreach (ToolResult result in results)
-                            {
-                                allTerminate &= result.Terminate;
-                            }
-
-                            willContinue = !allTerminate;
+                            // 工具批次结束后总是继续下一步：由模型决定收尾。
+                            // （原先的 ToolResult.Terminate 从未被任何工具置位，等价于「永远继续」。）
+                            willContinue = true;
                         }
                     }
 
@@ -1896,10 +2022,12 @@ namespace MiaoWu.Core.Agents
             }
             catch (OperationCanceledException)
             {
+                turnChangeStatus = TurnChangeStatus.Cancelled;
                 await HandleCancelledAsync(assistantId, ResolveAttemptMessage(assistant), runId).ConfigureAwait(false);
             }
             catch (AgentRunException exception)
             {
+                turnChangeStatus = TurnChangeStatus.Failed;
                 await HandleFailedAsync(
                     assistantId,
                     ResolveAttemptMessage(assistant),
@@ -1909,6 +2037,7 @@ namespace MiaoWu.Core.Agents
             }
             catch (Exception exception)
             {
+                turnChangeStatus = TurnChangeStatus.Failed;
                 AgentError error = _services.ErrorClassifier == null
                     ? AgentError.Create(AgentErrorKind.Unknown, "发生未知错误。")
                     : _services.ErrorClassifier.Classify(exception);
@@ -1964,6 +2093,10 @@ namespace MiaoWu.Core.Agents
 
                 Publish(new StateChangedEvent { State = AgentSessionState.Idle });
                 RaiseSummary();
+
+                // 轮末改动统计放在「回答完成」之后：拍快照、读 blob、算 Myers 不能挡住
+                // 空闲观感。最多等 5 秒，超时后统计仍在后台跑，下一轮拍基线前会等它。
+                await RecordTurnChangesAsync(turnChangeStatus).ConfigureAwait(false);
 
                 // 正常收尾的轮次才考虑目标续跑；取消、失败与“用户刚插话”都不续。
                 // 放在 Idle 之后入队：监听者先看到这一轮结束，再看到自动续跑开始。
@@ -3468,12 +3601,24 @@ namespace MiaoWu.Core.Agents
             }
         }
 
+        /// <summary>当前轮号（0 表示还没有开始过一轮）；工具上下文用它记录写捕获。</summary>
+        private int CurrentTurn
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _runTurn;
+                }
+            }
+        }
+
         private ToolContext CreateToolContext(ToolCall call)
         {
-            WorkspacePathSandbox sandbox = GetSandbox();
-            return new ToolContext
+            WorkspacePathSandbox sandbox = GetSandbox();            return new ToolContext
             {
                 SessionId = _options.SessionId,
+                Turn = CurrentTurn,
                 WorkspaceId = _options.WorkspaceId,
                 WorkspaceRoot = _options.WorkspaceRoot,
                 Sandbox = sandbox,
@@ -3721,22 +3866,26 @@ namespace MiaoWu.Core.Agents
         }
 
         /// <summary>
-        /// 每轮提问前的工作区检查点（docs/18 §5.9 / §7.3）：拍到快照后往会话 JSONL 追加
+        /// 每轮提问前的工作区检查点（docs/01 §11.3）：拍到快照后往会话 JSONL 追加
         /// <c>turn.checkpoint</c>，供「编辑历史提问」回退到当时的现场。
         /// 未开启版本历史或快照失败时只记日志，不阻塞发送。
         /// </summary>
         private async Task CaptureTurnCheckpointAsync()
         {
-            if (_options.TurnCheckpointProvider == null)
-            {
-                return;
-            }
-
+            // 轮号无条件自增：关闭版本历史时也必须往前数，否则轮末改动卡片与
+            // turn.changes 会全部串到第 0 轮。基线快照只在检查点真正拍成时才落定。
             int turn;
             lock (_gate)
             {
                 _turnIndex++;
                 turn = _turnIndex;
+                _runTurn = turn;
+                _runBaselineSnapshotId = null;
+            }
+
+            if (_options.TurnCheckpointProvider == null)
+            {
+                return;
             }
 
             string snapshotId = null;
@@ -3775,6 +3924,15 @@ namespace MiaoWu.Core.Agents
                 return;
             }
 
+            lock (_gate)
+            {
+                // 只有这一轮还是当前轮时才记基线；超时重排后不能把旧快照绑到新轮上。
+                if (_runTurn == turn)
+                {
+                    _runBaselineSnapshotId = snapshotId;
+                }
+            }
+
             try
             {
                 await Store.AppendTurnCheckpointAsync(
@@ -3795,9 +3953,99 @@ namespace MiaoWu.Core.Agents
             }
         }
 
-        /// <summary>目标轮次计数；目标状态不可用或写盘失败都不影响本轮执行。</summary>
-        private void RecordGoalRoundStarted()
+        /// <summary>
+        /// 轮末改动统计：拍 after 快照、与轮前基线求差、合并写捕获，落一条 <c>turn.changes</c>
+        /// 并发布 <see cref="TurnChangesReadyEvent"/>。统计失败只记日志；返回空表示本轮没有改动
+        /// （不插卡片，也不是空卡）。
+        /// </summary>
+        private async Task RecordTurnChangesAsync(TurnChangeStatus status)
         {
+            Func<TurnChangesRequest, CancellationToken, Task<MiaoWu.Core.Versions.TurnChanges>> recorder =
+                _options.TurnChangesRecorder;
+            if (recorder == null)
+            {
+                return;
+            }
+
+            int turn;
+            string baseline;
+            lock (_gate)
+            {
+                turn = _runTurn;
+                baseline = _runBaselineSnapshotId;
+            }
+
+            if (turn <= 0)
+            {
+                return;
+            }
+
+            var request = new TurnChangesRequest
+            {
+                SessionId = _options.SessionId,
+                Turn = turn,
+                BaselineSnapshotId = baseline,
+                Status = status
+            };
+
+            try
+            {
+                Task<MiaoWu.Core.Versions.TurnChanges> work = recorder(request, CancellationToken.None);
+                if (work == null)
+                {
+                    return;
+                }
+
+                // 最多等 5 秒（与检查点一致）：统计超时就让它在后台跑完，
+                // 下一轮拍基线前由 ITurnChangesService.WaitForIdleAsync 兜住。
+                Task finished = await Task
+                    .WhenAny(work, Task.Delay(TimeSpan.FromSeconds(5)))
+                    .ConfigureAwait(false);
+                if (!ReferenceEquals(finished, work))
+                {
+                    _services.Logger.Warn(
+                        "session.turn-changes",
+                        "轮末改动统计超过 5 秒，先放行下一轮。");
+                    return;
+                }
+
+                MiaoWu.Core.Versions.TurnChanges changes = await work.ConfigureAwait(false);
+                if (changes == null || changes.Total <= 0)
+                {
+                    return;
+                }
+
+                lock (_gate)
+                {
+                    _turnChanges[turn] = changes;
+                }
+
+                Publish(new TurnChangesReadyEvent { Changes = changes });
+
+                try
+                {
+                    await Store.AppendTurnChangesAsync(
+                        _options.SessionId,
+                        changes,
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    _services.Logger.Warn(
+                        "session.turn-changes",
+                        "改动摘要落盘失败（卡片仍可见）：" + exception.Message);
+                }
+            }
+            catch (Exception exception)
+            {
+                _services.Logger.Warn(
+                    "session.turn-changes",
+                    "轮末改动统计失败：" + exception.Message);
+            }
+        }
+
+        /// <summary>目标轮次计数；目标状态不可用或写盘失败都不影响本轮执行。</summary>
+        private void RecordGoalRoundStarted()        {
             if (_options.Goals == null)
             {
                 return;

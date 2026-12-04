@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Text;
+using MiaoWu.Core.Workspaces;
 
 namespace MiaoWu.Infrastructure.Tools
 {
@@ -272,19 +273,6 @@ namespace MiaoWu.Infrastructure.Tools
         private const int ScanBudgetMilliseconds = 5000;
         private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
 
-        private static readonly HashSet<string> ExcludedDirectories =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ".git", ".svn", ".hg", "node_modules", "bin", "obj", "packages",
-                ".vs", ".artifacts"
-            };
-
-        private static readonly HashSet<string> ExcludedAgentChildren =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "sessions", "attachments", "cache"
-            };
-
         public string Name
         {
             get { return ToolNames.Grep; }
@@ -474,7 +462,7 @@ namespace MiaoWu.Infrastructure.Tools
 
                     if ((attributes & FileAttributes.Directory) == FileAttributes.Directory)
                     {
-                        if (ShouldSkipDirectory(name, directory))
+                        if (ShouldSkipDirectory(name))
                         {
                             continue;
                         }
@@ -654,26 +642,12 @@ namespace MiaoWu.Infrastructure.Tools
                 wasTruncated);
         }
 
-        private static bool ShouldSkipDirectory(string name, string parentDirectory)
+        private static bool ShouldSkipDirectory(string name)
         {
-            if (ExcludedDirectories.Contains(name))
-            {
-                return true;
-            }
-
-            if (AgentWorkspaceLayout.IsDataDirectoryName(name))
-            {
-                return false;
-            }
-
-            string parentName = Path.GetFileName(parentDirectory.TrimEnd('\\', '/'));
-            if (AgentWorkspaceLayout.IsDataDirectoryName(parentName)
-                && ExcludedAgentChildren.Contains(name))
-            {
-                return true;
-            }
-
-            return false;
+            // 数据目录整个跳过（不再只排 sessions / attachments / cache）：
+            // 否则会递归 versions 的 Deflate blob 与 goals，既烧掉扫描预算，
+            // 也可能把旧版本内容当成工作区文本返回。名单与 glob / 文件索引共用一份。
+            return WorkspaceIgnorePolicy.ShouldSkipDirectory(name);
         }
 
         private static bool MatchesIncludePattern(string fileName, string include)
@@ -725,14 +699,6 @@ namespace MiaoWu.Infrastructure.Tools
         private const int MaxMatches = 20000;
         private const int ScanBudgetMilliseconds = 5000;
         private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
-
-        private static readonly HashSet<string> ExcludedDirectories =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ".git", "bin", "obj", "node_modules",
-                AgentWorkspaceLayout.DirectoryName,
-                AgentWorkspaceLayout.LegacyDirectoryName
-            };
 
         public string Name
         {
@@ -896,13 +862,14 @@ namespace MiaoWu.Infrastructure.Tools
                         continue;
                     }
 
+                    if (WorkspaceIgnorePolicy.ShouldSkipDirectory(name))
+                    {
+                        continue;
+                    }
+
                     if ((attributes & FileAttributes.Directory) == FileAttributes.Directory)
                     {
-                        if (!ExcludedDirectories.Contains(name))
-                        {
-                            pending.Push(child);
-                        }
-
+                        pending.Push(child);
                         continue;
                     }
 

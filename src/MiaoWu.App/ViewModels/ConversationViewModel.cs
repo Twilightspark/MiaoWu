@@ -18,10 +18,13 @@ using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Input;
 using MiaoWu.Core.Models;
+using MiaoWu.Core.Settings;
 using MiaoWu.Core.Text;
+using MiaoWu.Core.Versions;
 using MiaoWu.Core.Workspaces;
 using MiaoWu.Infrastructure.Json;
 using MiaoWu.Infrastructure.Tools;
+using MiaoWu.Infrastructure.Versions;
 using MiaoWu.Infrastructure.Workspaces;
 
 namespace MiaoWu.App.ViewModels
@@ -235,6 +238,10 @@ namespace MiaoWu.App.ViewModels
             new Dictionary<ChatItemViewModel, ProcessGroupViewModel>();
         private readonly Dictionary<AssistantChatItemViewModel, ProcessThinkingViewModel> _thinkingRows =
             new Dictionary<AssistantChatItemViewModel, ProcessThinkingViewModel>();
+
+        /// <summary>按轮号索引的改动卡片：重试 / 快照重放时同一轮只留一张。</summary>
+        private readonly Dictionary<int, TurnChangesChatItemViewModel> _turnChangeCards =
+            new Dictionary<int, TurnChangesChatItemViewModel>();
         private readonly DispatcherTimer _markdownTimer;
         private readonly DispatcherTimer _clockTimer;
 
@@ -426,6 +433,11 @@ namespace MiaoWu.App.ViewModels
 
         /// <summary>请求主窗口对当前会话执行归档；状态与左栏会话行保持一致。</summary>
         public event EventHandler SessionArchiveRequested;
+
+        /// <summary>
+        /// 点改动卡片 / 文件行：请主窗口展开右栏「版本」页并定位到该快照（有路径时定位到文件）。
+        /// </summary>
+        public event EventHandler<TurnChangesOpenRequestedEventArgs> TurnChangesOpenRequested;
 
         public ObservableCollection<ChatItemViewModel> Items { get; }
 
@@ -1450,7 +1462,7 @@ namespace MiaoWu.App.ViewModels
                 }
 
                 _pump = new SessionEventPump(session, _dispatcher, ApplyEvent, ApplySnapshot);
-                _pump.Start();
+                AgentSessionSnapshot snapshot = _pump.Start();
                 _isAttached = true;
 
                 // 已存在的会话保留自己的权限档位；新会话按 options 的默认值创建。
@@ -1464,9 +1476,13 @@ namespace MiaoWu.App.ViewModels
 
                 _pendingPlanMode = false;
 
-                AgentSessionSnapshot snapshot = session.Snapshot();
-                ApplySnapshot(snapshot);
-                SyncModelSelection(snapshot);
+                // Start() 返回的就是它已经应用过的那份快照：这里只补标题 / 模型等附加字段，
+                // 不再 Snapshot() 一次并把全部消息与 Markdown 重建第二遍。
+                if (snapshot != null)
+                {
+                    SyncModelSelection(snapshot);
+                }
+
                 RefreshJobs();
             }
             catch (Exception exception)
@@ -1535,6 +1551,7 @@ namespace MiaoWu.App.ViewModels
             _toolCards.Clear();
             _groupOf.Clear();
             _thinkingRows.Clear();
+            _turnChangeCards.Clear();
             _openGroup = null;
             _turnUser = null;
             IsRunning = false;
@@ -2800,6 +2817,126 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(IsEmpty));
         }
 
+        private static Dictionary<int, TurnChanges> IndexTurnChanges(IReadOnlyList<TurnChanges> source)
+        {
+            var map = new Dictionary<int, TurnChanges>();
+            if (source == null)
+            {
+                return map;
+            }
+
+            foreach (TurnChanges changes in source)
+            {
+                if (changes != null && changes.Turn > 0 && changes.Total > 0)
+                {
+                    map[changes.Turn] = changes;
+                }
+            }
+
+            return map;
+        }
+
+        /// <summary>
+        /// 插一张改动卡片。同一轮已经有卡片时原地替换（重试后会再统计一次），
+        /// 没有时接在消息流末尾。
+        /// </summary>
+        private void AddTurnChangesCard(TurnChanges changes)
+        {
+            if (changes == null || changes.Total <= 0)
+            {
+                return;
+            }
+
+            int index = -1;
+            TurnChangesChatItemViewModel existing;
+            if (_turnChangeCards.TryGetValue(changes.Turn, out existing))
+            {
+                index = Items.IndexOf(existing);
+                existing.OpenRequested -= OnTurnChangeOpenRequested;
+                existing.RevealRequested -= OnTurnChangeRevealRequested;
+                if (index >= 0)
+                {
+                    Items.RemoveAt(index);
+                }
+            }
+
+            TurnChangesChatItemViewModel card = CreateTurnChangesCard(changes);
+            _turnChangeCards[changes.Turn] = card;
+
+            if (index >= 0 && index <= Items.Count)
+            {
+                Items.Insert(index, card);
+            }
+            else
+            {
+                Items.Add(card);
+            }
+
+            OnPropertyChanged(nameof(IsEmpty));
+        }
+
+        private TurnChangesChatItemViewModel CreateTurnChangesCard(TurnChanges changes)
+        {
+            TurnChangesRecorder recorder = _workspace == null
+                ? null
+                : _app.GetTurnChangesRecorder(_workspace);
+
+            DateTimeOffset at = changes.At == default(DateTimeOffset)
+                ? new DateTimeOffset(_clock())
+                : changes.At;
+
+            var card = new TurnChangesChatItemViewModel(
+                changes,
+                recorder == null
+                    ? null
+                    : (Func<TurnChanges, int, CancellationToken, Task<TurnFileDiff>>)recorder.GetFileDiffAsync,
+                () =>
+                {
+                    TurnChangesSettings settings = _app.Settings.Agent.TurnChanges;
+                    return settings == null
+                        ? TurnChangesSettings.DefaultPreviewMaxLines
+                        : settings.PreviewMaxLines;
+                },
+                at);
+
+            card.OpenRequested += OnTurnChangeOpenRequested;
+            card.RevealRequested += OnTurnChangeRevealRequested;
+            return card;
+        }
+
+        private void OnTurnChangeOpenRequested(object sender, TurnChangesOpenRequestedEventArgs e)
+        {
+            EventHandler<TurnChangesOpenRequestedEventArgs> handler = TurnChangesOpenRequested;
+            if (handler != null)
+            {
+                handler(this, e);
+            }
+        }
+
+        /// <summary>右键「在资源管理器中显示」：不阻塞 UI，失败只写日志。</summary>
+        private void OnTurnChangeRevealRequested(object sender, TurnChangesRevealRequestedEventArgs e)
+        {
+            if (_workspace == null || string.IsNullOrWhiteSpace(e.RelativePath))
+            {
+                return;
+            }
+
+            string full = System.IO.Path.Combine(
+                _workspace.Path,
+                e.RelativePath.Replace('/', System.IO.Path.DirectorySeparatorChar));
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + full + "\"")
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception exception)
+            {
+                _app.Logger.Warn("conversation.turn-changes", "打开资源管理器失败：" + exception.Message);
+            }
+        }
+
         private void ApplySnapshot(AgentSessionSnapshot snapshot)
         {
             if (snapshot == null || !string.Equals(snapshot.SessionId, _sessionId, StringComparison.Ordinal))
@@ -2813,6 +2950,7 @@ namespace MiaoWu.App.ViewModels
             _toolCards.Clear();
             _groupOf.Clear();
             _thinkingRows.Clear();
+            _turnChangeCards.Clear();
             _openGroup = null;
             _turnUser = null;
 
@@ -2828,6 +2966,11 @@ namespace MiaoWu.App.ViewModels
                 ? -1
                 : ResolveCompactionBoundary(snapshot.Compaction, snapshotMessages);
 
+            // 改动卡片按轮号插回该轮末尾：第 N 轮提问后的所有消息都渲染完，才轮到第 N+1 条用户消息。
+            Dictionary<int, TurnChanges> changesByTurn = IndexTurnChanges(snapshot.TurnChanges);
+            var placedTurns = new HashSet<int>();
+            int userTurn = 0;
+
             for (int i = 0; i < snapshotMessages.Count; i++)
             {
                 if (compactionBoundary == i)
@@ -2835,7 +2978,36 @@ namespace MiaoWu.App.ViewModels
                     AddCompactionItem(snapshot.Compaction);
                 }
 
-                ApplyMessage(snapshotMessages[i], false);
+                AgentMessage message = snapshotMessages[i];
+                if (message != null && message.Role == AgentMessageRole.User)
+                {
+                    userTurn++;
+                    TurnChanges finished;
+                    if (userTurn > 1
+                        && changesByTurn.TryGetValue(userTurn - 1, out finished)
+                        && placedTurns.Add(userTurn - 1))
+                    {
+                        AddTurnChangesCard(finished);
+                    }
+                }
+
+                ApplyMessage(message, false);
+            }
+
+            // 最后一个还没有下一条用户消息的轮次，以及轮号对不上（消息被裁掉）的旧卡片，补在末尾。
+            var leftovers = new List<int>();
+            foreach (int turn in changesByTurn.Keys)
+            {
+                if (!placedTurns.Contains(turn))
+                {
+                    leftovers.Add(turn);
+                }
+            }
+
+            leftovers.Sort();
+            foreach (int turn in leftovers)
+            {
+                AddTurnChangesCard(changesByTurn[turn]);
             }
 
             // 压缩边界：按“被覆盖的最后一条消息”定位，插在它后面；重启回放也保留同一条分隔行。
@@ -2956,6 +3128,14 @@ namespace MiaoWu.App.ViewModels
                     compacted.Summary,
                     compacted.Timestamp));
                 OnPropertyChanged(nameof(IsEmpty));
+                return;
+            }
+
+            // 轮末改动统计在 RunCompleted 之后才到：这时候过程组已经收起，卡片直接接在轮末。
+            var turnChanges = evt as TurnChangesReadyEvent;
+            if (turnChanges != null)
+            {
+                AddTurnChangesCard(turnChanges.Changes);
                 return;
             }
 
@@ -4280,26 +4460,10 @@ namespace MiaoWu.App.ViewModels
 
         private void FireAndForget(Task task)
         {
-            if (task == null)
-            {
-                return;
-            }
-
-            task.ContinueWith(
-                t =>
-                {
-                    if (t.Exception != null)
-                    {
-                        _dispatcher.BeginInvoke(new Action(() =>
-                            AddNotice("操作失败", t.Exception.GetBaseException().Message, true)));
-                    }
-                },
-                TaskScheduler.Default);
-        }
-
-        public void RefreshModels()
-        {
-            RefreshModelOptions();
+            MiaoWu.App.Mvvm.FireAndForgetHelper.Run(
+                task,
+                _dispatcher,
+                exception => AddNotice("操作失败", exception.Message, true));
         }
     }
 }

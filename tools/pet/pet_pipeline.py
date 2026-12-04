@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gc
 import hashlib
 import json
 import math
@@ -281,11 +282,48 @@ def keep_centre_blob(alpha: np.ndarray, settings: dict | None = None) -> np.ndar
                 kept = kept | extra
 
     # 外扩几像素，把洪水填充之前被门槛切掉的软边补回来。
+    # ``dilate`` 可按来源覆盖：有些视频在角色外缘画了一圈亮绿描边，
+    # 外扩会把那圈重新放回轮廓里，这时要收小（0 表示不外扩）。
+    dilate = max(0, int((settings or {}).get("dilate", DILATE)))
+    if dilate <= 0:
+        return alpha * kept.astype(np.float32)
     grown = np.asarray(
         Image.fromarray((kept * 255).astype(np.uint8), "L")
-        .filter(ImageFilter.MaxFilter(DILATE * 2 + 1))
+        .filter(ImageFilter.MaxFilter(dilate * 2 + 1))
     ) > 128
     return alpha * grown.astype(np.float32)
+
+
+def fill_neighbour_colors(rgb: np.ndarray, known: np.ndarray,
+                          target: np.ndarray, passes: int) -> np.ndarray:
+    """把 ``target`` 区域的颜色从 ``known`` 区域一轮轮往外传。
+
+    每轮用的是**已经填好的颜色**：只从原图取色的话，目标区外圈永远是
+    「主体 + 背景」的混色，缩到 200px 之后就是那圈看得见的亮边。
+    """
+    work = rgb.copy()
+    filled = known.copy()
+    height, width = known.shape
+    for _ in range(max(1, passes)):
+        if filled.all() or not target.any():
+            break
+        pending = target & ~filled
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                ys = slice(max(dy, 0), height + min(dy, 0))
+                yd = slice(max(-dy, 0), height + min(-dy, 0))
+                xs = slice(max(dx, 0), width + min(dx, 0))
+                xd = slice(max(-dx, 0), width + min(-dx, 0))
+                take = filled[ys, xs] & pending[yd, xd]
+                if not take.any():
+                    continue
+                view_rgb = work[yd, xd]
+                view_fill = filled[yd, xd]
+                view_rgb[take] = work[ys, xs][take]
+                view_fill |= take
+    return work
 
 
 def bleed_edge(rgb: np.ndarray, alpha: np.ndarray, passes: int = 6,
@@ -307,33 +345,48 @@ def bleed_edge(rgb: np.ndarray, alpha: np.ndarray, passes: int = 6,
     if not known.any():
         return rgb
 
-    work = rgb.copy()
-    filled = known.copy()
-    height, width = known.shape
-    for _ in range(passes):
-        if filled.all():
-            break
-        pending = ~filled
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dy == 0 and dx == 0:
-                    continue
-                ys = slice(max(dy, 0), height + min(dy, 0))
-                yd = slice(max(-dy, 0), height + min(-dy, 0))
-                xs = slice(max(dx, 0), width + min(dx, 0))
-                xd = slice(max(-dx, 0), width + min(-dx, 0))
-                take = filled[ys, xs] & pending[yd, xd]
-                if not take.any():
-                    continue
-                view_rgb = work[yd, xd]
-                view_fill = filled[yd, xd]
-                view_rgb[take] = work[ys, xs][take]
-                view_fill |= take
-
     fringe = (alpha > 0.02) & (alpha <= ceiling)
     out = rgb.copy()
-    out[fringe] = work[fringe]
+    out[fringe] = fill_neighbour_colors(rgb, known, fringe, passes)[fringe]
     return out
+
+
+def scrub_green_fringe(rgb: np.ndarray, alpha: np.ndarray,
+                       threshold: int = 14, passes: int = 16,
+                       drop: float = 1.0, min_green: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Repaint（或直接削掉）绿占优的像素：视频画在角色外缘的亮绿描边。
+
+    Some sources draw a light green-yellow rim light around the character.  It
+    is opaque, so alpha-based bleed never touches it, and after downscaling it
+    reads as a fluorescent halo.  Real fur and the accessories are never
+    green-dominant (cream/brown have R > G, the bow is blue), so any pixel with
+    ``G >= R - 2`` and ``G - B > threshold`` is treated as fringe: its colour is
+    repainted from the nearest solid interior pixel, and ``drop`` (0–1) can also
+    fade its alpha so the rim disappears instead of becoming a beige halo.
+
+    ``min_green`` 是亮度下限：角色的深色描边往往也带一点绿（G 略高于 R），
+    但它比那圈亮绿光晕暗得多；把阈值抬到 100 以上就只洗光晕、不动黑边。
+    """
+    if threshold <= 0:
+        return rgb, alpha
+
+    r = rgb[:, :, 0]
+    g = rgb[:, :, 1]
+    b = rgb[:, :, 2]
+    greenish = ((alpha > 0.05) & (g >= r - 2) & ((g - b) > threshold)
+                & (g >= min_green))
+    if not greenish.any():
+        return rgb, alpha
+
+    out = rgb
+    known = (alpha > 0.5) & ~greenish
+    if known.any():
+        out = rgb.copy()
+        out[greenish] = fill_neighbour_colors(rgb, known, greenish, passes)[greenish]
+
+    if drop < 1.0:
+        alpha = alpha * np.where(greenish, max(0.0, drop), 1.0)
+    return out, alpha
 
 
 def box_blur(plane: np.ndarray, radius: int) -> np.ndarray:
@@ -407,17 +460,113 @@ def choke_alpha(alpha: np.ndarray, pixels: int) -> np.ndarray:
     return np.asarray(shrunk).astype(np.float32) / 255.0
 
 
+_KEY_MODELS: dict = {}
+
+
+def alpha_cache_dir(path: Path, backend: str) -> Path:
+    """模型 alpha 的磁盘缓存目录（与抽帧缓存同级，按模型名分开）。"""
+    return path.parent.parent / ("alpha-" + backend)
+
+
+def cached_model_alpha(path: Path, backend: str) -> np.ndarray | None:
+    """读缓存；抽帧缓存换过（视频改了）就整目录作废。"""
+    root = alpha_cache_dir(path, backend)
+    stamp = root / "stamp.txt"
+    native = path.parent / "stamp.txt"
+    if not stamp.is_file() or not native.is_file():
+        return None
+    if stamp.read_text(encoding="utf-8") != native.read_text(encoding="utf-8"):
+        return None
+    tile = root / (path.stem + ".npy")
+    if not tile.is_file():
+        return None
+    return np.load(str(tile)).astype(np.float32)
+
+
+def store_model_alpha(path: Path, backend: str, alpha: np.ndarray) -> None:
+    root = alpha_cache_dir(path, backend)
+    native = path.parent / "stamp.txt"
+    key = native.read_text(encoding="utf-8") if native.is_file() else ""
+    if root.is_dir() and (not (root / "stamp.txt").is_file()
+                          or (root / "stamp.txt").read_text(encoding="utf-8") != key):
+        shutil.rmtree(root)
+    root.mkdir(parents=True, exist_ok=True)
+    np.save(str(root / (path.stem + ".npy")), alpha.astype(np.float16))
+    (root / "stamp.txt").write_text(key, encoding="utf-8")
+
+
+def lean_session_options():
+    """内存紧的机器上把 onnxruntime 的 CPU arena 关掉。
+
+    默认的内存池会按最大一次推理预留一大块，峰值能到实际用量的两倍；这台机器
+    长期只剩几百 MB 可用，开着 arena 时 BiRefNet 的 1024² 推理会直接
+    ``bad allocation``。关掉之后每轮重新分配（略慢一点），峰值得以下来；
+    数值结果不变，缓存可以继续用。
+    """
+    import onnxruntime as ort
+    options = ort.SessionOptions()
+    options.enable_cpu_mem_arena = False
+    options.enable_mem_pattern = False
+    return options
+
+
+def model_alpha(path: Path, rgb: np.ndarray, backend: str) -> np.ndarray:
+    """用 rembg 的语义分割模型出 alpha（``key.backend``）。
+
+    rembg / onnxruntime 是**烘焙机上的可选依赖**，不进应用运行时。模型第一次
+    调用才加载并按名字缓存（birefnet-general-lite 约 220 MB，落在
+    ``U2NET_HOME``，默认 ``用户目录\\.u2net``）。
+
+    结果按帧写进 ``.artifacts/pet/<来源>/alpha-<模型>/``：BiRefNet 单帧要几秒，
+    重新烘焙时同一批帧不该再推一遍；换模型或换视频会各自作废旧缓存。
+
+    注意：模型只给 alpha，颜色仍是源帧的颜色 —— 绿幕的溢色、色度下采样渗色
+    还要靠后面的去溢色 / 去混色处理，不要指望它顺手把颜色也洗干净。
+    """
+    cached = cached_model_alpha(path, backend)
+    if cached is not None:
+        return cached
+
+    try:
+        from rembg import new_session, remove
+    except ImportError as error:      # pragma: no cover - 只在没装 rembg 的机器上
+        raise SystemExit(
+            "key.backend = %s 需要 rembg + onnxruntime（pip install rembg 后在"
+            "同一解释器里跑）：%s" % (backend, error))
+
+    session = _KEY_MODELS.get(backend)
+    if session is None:
+        session = new_session(backend, sess_opts=lean_session_options())
+        _KEY_MODELS[backend] = session
+    cut = remove(Image.fromarray(rgb.astype(np.uint8), "RGB"), session=session)
+    alpha = np.asarray(cut, dtype=np.uint8)[:, :, 3].astype(np.float32) / 255.0
+    store_model_alpha(path, backend, alpha)
+    # BiRefNet 在 1024² 上做推理，连续跑几百帧不主动回收会撞到 bad allocation。
+    gc.collect()
+    return alpha
+
+
 def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
-    """Return (straight RGBA uint8, alpha float32) for one source frame."""
+    """Return (straight RGBA uint8, alpha float32) for one source frame.
+
+    ``settings["backend"]`` 留空时走绿幕抠像（逐像素、确定、零依赖）；指定成
+    ``birefnet-general-lite`` 这类 rembg 模型名时改用语义分割出 alpha，颜色
+    仍由同一套去溢色 / 去混色 / 描边处理收尾。
+    """
     rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
     r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
-    green = (g - np.maximum(r, b)) / 255.0
 
-    level = backdrop_greenness(rgb)
-    lo = level * settings.get("low", 0.40)
-    hi = level * settings.get("high", 0.90)
-    alpha = 1.0 - smoothstep(lo, hi, green)
-    alpha = np.clip(alpha, 0.0, 1.0)
+    backend = str(settings.get("backend", "")).strip()
+    if backend:
+        alpha = model_alpha(path, rgb, backend)
+    else:
+        green = (g - np.maximum(r, b)) / 255.0
+
+        level = backdrop_greenness(rgb)
+        lo = level * settings.get("low", 0.40)
+        hi = level * settings.get("high", 0.90)
+        alpha = 1.0 - smoothstep(lo, hi, green)
+        alpha = np.clip(alpha, 0.0, 1.0)
 
     # 去溢色：把 G 超过 max(R,B) 的那部分按比例收回来。奶油白毛色本身
     # G < R，蓝色蝴蝶结是 B > G，都不会被这一步改动。
@@ -427,7 +576,9 @@ def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
 
     # 二次方压一下半透明带：光斑在爪边留下的亮边 alpha 落在 0.5~0.9，
     # 这一下把它们推到 0 附近，代价是软边略薄（用连通域外扩补回来）。
-    alpha = np.clip(np.power(alpha, settings.get("gamma", 2.0)), 0.0, 1.0)
+    # 模型给的 alpha 是它自己的软边，再压一次会把胡须和耳尖压没，所以跳过。
+    if not backend:
+        alpha = np.clip(np.power(alpha, settings.get("gamma", 2.0)), 0.0, 1.0)
 
     rgb = np.dstack([r, g, b])
 
@@ -443,6 +594,15 @@ def key_frame(path: Path, settings: dict) -> tuple[np.ndarray, np.ndarray]:
     # 之后上游颜色已经是毛色，所以只洗最外面这一条尾巴，别把胡须抹平。
     ceiling = float(settings.get("bleedCeiling", 0.20 if decontam > 0 else 0.85))
     rgb = bleed_edge(rgb, alpha, int(settings.get("bleed", 8)), ceiling=ceiling)
+
+    # 有的来源在角色外缘画了一圈亮绿描边（不透明，alpha 洗不掉）；按颜色把
+    # 绿占优的像素从毛色重新涂一遍，否则缩到 200px 后是一圈荧光边。
+    scrub = int(settings.get("scrubGreen", 0))
+    if scrub > 0:
+        rgb, alpha = scrub_green_fringe(
+            rgb, alpha, scrub,
+            drop=float(settings.get("scrubGreenDrop", 1.0)),
+            min_green=int(settings.get("scrubGreenMin", 0)))
 
     # 收 1 个源像素的轮廓：外侧那圈已经不参与合成了，毛边没有落脚处。
     alpha = choke_alpha(alpha, int(settings.get("choke", 1)))
@@ -908,6 +1068,16 @@ def command_pack(config: dict, preview: bool, palette: int, dither: bool = False
         shutil.rmtree(PACK_BUILD_ROOT)
     PACK_BUILD_ROOT.mkdir(parents=True, exist_ok=True)
 
+    # 用了语义分割抠像就把模型名记进 pack.json：换模型 / 换权重会改变 alpha，
+    # 包体哈希跟着变，索引换版本时要能一眼看出是哪个模型烘的。
+    backends = sorted({
+        (source.get("key") or {}).get("backend", "").strip()
+        for source in config["sources"]
+        if ((source.get("key") or {}).get("backend") or "").strip()
+    })
+    if backends:
+        print("key backend: %s\n" % ", ".join(backends))
+
     base = release_base()
     entries = []
     worst = 0
@@ -944,6 +1114,14 @@ def command_pack(config: dict, preview: bool, palette: int, dither: bool = False
             "clips": clips,
             "generatedBy": "tools/pet/pet_pipeline.py",
         }
+        # 只记这个包真正用到的模型：别的包用绿幕抠像，不该跟着写一个无关的模型名。
+        pack_sources = {clip.get("source") for clip in pack.get("clips", [])}
+        pack_backends = sorted({
+            ((source.get("key") or {}).get("backend") or "").strip()
+            for source in config["sources"] if source["file"] in pack_sources
+        } - {""})
+        if pack_backends:
+            pack_manifest["keyBackends"] = pack_backends
         (out_dir / "pack.json").write_text(
             json.dumps(pack_manifest, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
@@ -952,7 +1130,12 @@ def command_pack(config: dict, preview: bool, palette: int, dither: bool = False
         archive_path = PACK_BUILD_ROOT / archive_name
         with zipfile.ZipFile(str(archive_path), "w", zipfile.ZIP_DEFLATED) as bundle:
             for path in sorted(out_dir.iterdir()):
-                bundle.write(str(path), path.name)
+                # 固定条目时间戳：包体按内容寻址（索引里的 SHA-256），
+                # 重新烘焙同一个包不能因为文件 mtime 变了就换一个哈希。
+                entry = zipfile.ZipInfo(path.name, date_time=(1980, 1, 1, 0, 0, 0))
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                entry.external_attr = 0o644 << 16
+                bundle.writestr(entry, path.read_bytes())
 
         blob = archive_path.read_bytes()
         entries.append({
@@ -1051,10 +1234,90 @@ def command_preview(tiles: list[Image.Image], clip_id: str) -> None:
     board.save(preview_root / (clip_id + "-preview.png"))
 
 
+def command_alpha(config: dict, limit: int) -> None:
+    """把 pack 用到的模型 alpha 逐帧算出来放进缓存。
+
+    BiRefNet 在 1024² 上推理，一口气跑几百帧会撞到 onnxruntime 的
+    ``bad allocation``，所以按 ``--limit`` 分批跑：每批一个新进程，内存从零开始，
+    进度落在 ``alpha-<模型>`` 缓存里，中断了重跑接着来。
+    """
+    jobs: list[tuple[Path, dict]] = []
+    seen: set = set()
+
+    for source in config["sources"]:
+        settings = source.get("key") or {}
+        if not settings.get("backend"):
+            continue
+        path = PET_ROOT / source["file"]
+        if not path.is_file():
+            continue
+        info = probe_video(path)
+        frames = extract_frames(path, info)
+        index = min(int(source.get("pivot", 0)), len(frames) - 1)
+        frame = frames[index]
+        if frame not in seen:
+            seen.add(frame)
+            jobs.append((frame, settings))
+
+    packs = load_packs() or []
+    info_by_file: dict[str, dict] = {}
+    frames_by_file: dict[str, list[Path]] = {}
+    for pack in packs:
+        for clip in pack.get("clips", []):
+            name = clip["source"]
+            source = next((s for s in config["sources"] if s["file"] == name), None)
+            if source is None or not (source.get("key") or {}).get("backend"):
+                continue
+            path = PET_ROOT / name
+            if not path.is_file():
+                continue
+            if name not in info_by_file:
+                info_by_file[name] = probe_video(path)
+                frames_by_file[name] = extract_frames(path, info_by_file[name])
+            for index in frames_for_clip(info_by_file[name], clip):
+                frame = frames_by_file[name][index]
+                if frame not in seen:
+                    seen.add(frame)
+                    jobs.append((frame, source.get("key") or {}))
+
+    # 随包自带的动作（sources.json 的 clips）走同一个 build，也要一起预热。
+    for clip in config.get("clips", []):
+        name = clip["source"]
+        source = next((s for s in config["sources"] if s["file"] == name), None)
+        if source is None or not (source.get("key") or {}).get("backend"):
+            continue
+        path = PET_ROOT / name
+        if not path.is_file():
+            continue
+        if name not in info_by_file:
+            info_by_file[name] = probe_video(path)
+            frames_by_file[name] = extract_frames(path, info_by_file[name])
+        for index in frames_for_clip(info_by_file[name], clip):
+            frame = frames_by_file[name][index]
+            if frame not in seen:
+                seen.add(frame)
+                jobs.append((frame, source.get("key") or {}))
+
+    pending = [job for job in jobs if cached_model_alpha(job[0], job[1]["backend"]) is None]
+    print("alpha: %d frame(s) needed, %d cached, %d pending"
+          % (len(jobs), len(jobs) - len(pending), len(pending)))
+    if not pending:
+        return
+
+    batch = pending[:limit] if limit > 0 else pending
+    for frame, settings in batch:
+        rgb = np.asarray(Image.open(frame).convert("RGB")).astype(np.float32)
+        model_alpha(frame, rgb, settings["backend"])
+    print("alpha: %d done this run, %d left"
+          % (len(batch), len(pending) - len(batch)))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["probe", "build", "pack"])
+    parser.add_argument("command", choices=["probe", "build", "pack", "alpha"])
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--limit", type=int, default=40,
+                        help="alpha: frames to key per run (one process per batch)")
     parser.add_argument("--palette", type=int, default=PALETTE_COLORS,
                         help="palette colours per sheet (0 keeps 32-bit RGBA)")
     parser.add_argument("--dither", action="store_true",
@@ -1066,6 +1329,8 @@ def main() -> int:
     config = load_config()
     if args.command == "probe":
         command_probe(config)
+    elif args.command == "alpha":
+        command_alpha(config, args.limit)
     elif args.command == "pack":
         command_pack(config, args.preview, args.palette, args.dither)
     else:

@@ -42,7 +42,7 @@ namespace MiaoWu.Core.Agents.Tools
 
         public ToolRisk Risk { get; set; }
 
-        /// <summary>通知标题，例如“写入文件”。</summary>
+        /// <summary>通知标题：通常是动作名（“写入文件”）；命令类工具可以用模型生成的一句话描述。</summary>
         public string Title { get; set; }
 
         /// <summary>等宽显示的目标：规范化路径或命令行。</summary>
@@ -261,13 +261,7 @@ namespace MiaoWu.Core.Agents.Tools
 
                 pending = new PendingApproval(request);
                 _pending.Add(request.RequestId, pending);
-
-                if (cancellationToken.CanBeCanceled)
-                {
-                    pending.HasCancellation = true;
-                    pending.CancellationRegistration = cancellationToken.Register(
-                        () => CancelPending(request.RequestId));
-                }
+                pending.Cancellation.Attach(cancellationToken, () => CancelPending(request.RequestId));
 
                 requestedEvent = new ToolApprovalEventArgs(
                     ToolApprovalChangeKind.Requested,
@@ -335,7 +329,7 @@ namespace MiaoWu.Core.Agents.Tools
                 _pending.Remove(requestId);
             }
 
-            pending.ReleaseCancellation();
+            pending.Cancellation.Release();
 
             var result = new ToolApprovalResult(
                 ticket.Outcome,
@@ -428,7 +422,7 @@ namespace MiaoWu.Core.Agents.Tools
             for (int i = 0; i < cancelled.Count; i++)
             {
                 PendingApproval pending = cancelled[i];
-                pending.ReleaseCancellation();
+                pending.Cancellation.Release();
                 RaiseChanged(new ToolApprovalEventArgs(ToolApprovalChangeKind.Cancelled, pending.Ticket));
                 pending.Completion.TrySetResult(new ToolApprovalResult(
                     null,
@@ -452,7 +446,7 @@ namespace MiaoWu.Core.Agents.Tools
                 _pending.Remove(requestId);
             }
 
-            pending.ReleaseCancellation();
+            pending.Cancellation.Release();
 
             RaiseChanged(new ToolApprovalEventArgs(ToolApprovalChangeKind.Cancelled, pending.Ticket));
             pending.Completion.TrySetResult(new ToolApprovalResult(
@@ -564,19 +558,7 @@ namespace MiaoWu.Core.Agents.Tools
 
             public TaskCompletionSource<ToolApprovalResult> Completion { get; }
 
-            public CancellationTokenRegistration CancellationRegistration { get; set; }
-
-            public bool HasCancellation { get; set; }
-
-            public void ReleaseCancellation()
-            {
-                if (HasCancellation)
-                {
-                    CancellationRegistration.Dispose();
-                    CancellationRegistration = default(CancellationTokenRegistration);
-                    HasCancellation = false;
-                }
-            }
+            public CancellationSlot Cancellation { get; } = new CancellationSlot();
         }
     }
 }

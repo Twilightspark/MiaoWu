@@ -16,15 +16,11 @@ namespace MiaoWu.App.Resources
 
         public static string WindowMaximize => Get(nameof(WindowMaximize));
 
-        public static string WindowRestore => Get(nameof(WindowRestore));
-
         public static string WindowClose => Get(nameof(WindowClose));
 
         public static string ToggleRightPaneCollapse => Get(nameof(ToggleRightPaneCollapse));
 
         public static string ToggleRightPaneExpand => Get(nameof(ToggleRightPaneExpand));
-
-        public static string ToggleRightPaneHint => Get(nameof(ToggleRightPaneHint));
 
         public static string Workspace => Get(nameof(Workspace));
 
@@ -49,10 +45,6 @@ namespace MiaoWu.App.Resources
         public static string MarketSearchHint => Get(nameof(MarketSearchHint));
 
         public static string MarketImport => Get(nameof(MarketImport));
-
-        public static string MarketOverview => Get(nameof(MarketOverview));
-
-        public static string MarketBody => Get(nameof(MarketBody));
 
         public static string MarketTabsAutomation => Get(nameof(MarketTabsAutomation));
 
@@ -84,10 +76,6 @@ namespace MiaoWu.App.Resources
 
         public static string AddToConversation => Get(nameof(AddToConversation));
 
-        public static string Search => Get(nameof(Search));
-
-        public static string AddWorkspace => Get(nameof(AddWorkspace));
-
         public static string NewWorkspace => Get(nameof(NewWorkspace));
 
         public static string NewWorkspaceTooltip => Get(nameof(NewWorkspaceTooltip));
@@ -111,10 +99,6 @@ namespace MiaoWu.App.Resources
         public static string KnowledgeActions => Get(nameof(KnowledgeActions));
 
         public static string KnowledgeTemplates => Get(nameof(KnowledgeTemplates));
-
-        public static string KnowledgeEmptyTitle => Get(nameof(KnowledgeEmptyTitle));
-
-        public static string KnowledgeEmptyText => Get(nameof(KnowledgeEmptyText));
 
         public static string KnowledgeImportTitle => Get(nameof(KnowledgeImportTitle));
 
@@ -156,10 +140,6 @@ namespace MiaoWu.App.Resources
 
         public static string SchedulesNew => Get(nameof(SchedulesNew));
 
-        public static string SchedulesRunNow => Get(nameof(SchedulesRunNow));
-
-        public static string SchedulesDelete => Get(nameof(SchedulesDelete));
-
         public static string SchedulesOverwrite => Get(nameof(SchedulesOverwrite));
 
         public static string SchedulesReload => Get(nameof(SchedulesReload));
@@ -170,17 +150,9 @@ namespace MiaoWu.App.Resources
 
         public static string SchedulesDiscard => Get(nameof(SchedulesDiscard));
 
-        public static string SchedulesSave => Get(nameof(SchedulesSave));
-
         public static string NewSession => Get(nameof(NewSession));
 
-        public static string More => Get(nameof(More));
-
-        public static string Pin => Get(nameof(Pin));
-
         public static string CloseTab => Get(nameof(CloseTab));
-
-        public static string PendingApproval => Get(nameof(PendingApproval));
 
         public static string LeftPaneAutomation => Get(nameof(LeftPaneAutomation));
 
@@ -192,125 +164,9 @@ namespace MiaoWu.App.Resources
 
         public static string RightSplitterAutomation => Get(nameof(RightSplitterAutomation));
 
-        public static string PlaceholderWorkspaceName => Get(nameof(PlaceholderWorkspaceName));
-
-        public static string PlaceholderSecondaryWorkspace => Get(nameof(PlaceholderSecondaryWorkspace));
-
-        public static string PlaceholderThirdWorkspace => Get(nameof(PlaceholderThirdWorkspace));
-
-        public static string PlaceholderSessionPinned => Get(nameof(PlaceholderSessionPinned));
-
-        public static string PlaceholderSessionPinnedTime => Get(nameof(PlaceholderSessionPinnedTime));
-
-        public static string PlaceholderSession1 => Get(nameof(PlaceholderSession1));
-
-        public static string PlaceholderSession1Time => Get(nameof(PlaceholderSession1Time));
-
-        public static string PlaceholderSession2 => Get(nameof(PlaceholderSession2));
-
-        public static string PlaceholderSession2Time => Get(nameof(PlaceholderSession2Time));
-
-        public static string PlaceholderSession3 => Get(nameof(PlaceholderSession3));
-
-        public static string PlaceholderSession3Time => Get(nameof(PlaceholderSession3Time));
-
-        public static string PlaceholderSession4 => Get(nameof(PlaceholderSession4));
-
-        public static string PlaceholderSession4Time => Get(nameof(PlaceholderSession4Time));
-
-        public static string PlaceholderSession5 => Get(nameof(PlaceholderSession5));
-
-        public static string PlaceholderSession5Time => Get(nameof(PlaceholderSession5Time));
-
-        public static string PlaceholderDocumentTitle => Get(nameof(PlaceholderDocumentTitle));
-
-        public static string PlaceholderDocumentMeta => Get(nameof(PlaceholderDocumentMeta));
-
-        public static string PlaceholderDocumentSubtitle => Get(nameof(PlaceholderDocumentSubtitle));
-
-        public static string PlaceholderDocumentHeading => Get(nameof(PlaceholderDocumentHeading));
-
-        public static string PlaceholderDocumentBullet1 => Get(nameof(PlaceholderDocumentBullet1));
-
-        public static string PlaceholderDocumentBullet2 => Get(nameof(PlaceholderDocumentBullet2));
-
-        public static string PlaceholderDocumentBullet3 => Get(nameof(PlaceholderDocumentBullet3));
-
-        public static string PlaceholderDocumentCodeHeading => Get(nameof(PlaceholderDocumentCodeHeading));
-
-        public static string PlaceholderDocumentCode1 => Get(nameof(PlaceholderDocumentCode1));
-
-        public static string PlaceholderDocumentCode2 => Get(nameof(PlaceholderDocumentCode2));
-
-        public static string PlaceholderDocumentTableHeading => Get(nameof(PlaceholderDocumentTableHeading));
-
-        public static string PlaceholderDocumentTableColumn1 => Get(nameof(PlaceholderDocumentTableColumn1));
-
-        public static string PlaceholderDocumentTableColumn2 => Get(nameof(PlaceholderDocumentTableColumn2));
-
-        public static string PlaceholderDocumentTableRow1 => Get(nameof(PlaceholderDocumentTableRow1));
-
-        public static string PlaceholderDocumentTableRow2 => Get(nameof(PlaceholderDocumentTableRow2));
-
-        public static string PlaceholderDocumentTableRow3 => Get(nameof(PlaceholderDocumentTableRow3));
-
-        public static string PlaceholderDocumentFooter => Get(nameof(PlaceholderDocumentFooter));
-
-        public static string PlaceholderTabDiff => Get(nameof(PlaceholderTabDiff));
-
-        public static string PlaceholderTabCommand => Get(nameof(PlaceholderTabCommand));
-
-        public static string PlaceholderConversationTitle => Get(nameof(PlaceholderConversationTitle));
-
-        public static string PlaceholderMessageUser => Get(nameof(PlaceholderMessageUser));
-
-        public static string PlaceholderMessageAssistant => Get(nameof(PlaceholderMessageAssistant));
-
-        public static string PlaceholderMessageMeta => Get(nameof(PlaceholderMessageMeta));
-
-        public static string PlaceholderModel => Get(nameof(PlaceholderModel));
-
-        public static string PlaceholderUsage => Get(nameof(PlaceholderUsage));
-
-        public static string PlaceholderInput => Get(nameof(PlaceholderInput));
-
-        public static string PlaceholderSendHint => Get(nameof(PlaceholderSendHint));
-
-        public static string AttachFile => Get(nameof(AttachFile));
-
-        public static string AttachImage => Get(nameof(AttachImage));
-
-        public static string Send => Get(nameof(Send));
-
-        public static string PlaceholderConversationEmpty => Get(nameof(PlaceholderConversationEmpty));
-
-        public static string UserInitial => Get(nameof(UserInitial));
-
-        public static string AssistantInitial => Get(nameof(AssistantInitial));
-
-        public static string PlaceholderImageName => Get(nameof(PlaceholderImageName));
-
-        public static string PlaceholderProjectApp => Get(nameof(PlaceholderProjectApp));
-
-        public static string PlaceholderProjectCore => Get(nameof(PlaceholderProjectCore));
-
-        public static string PlaceholderProjectInfrastructure => Get(nameof(PlaceholderProjectInfrastructure));
-
-        public static string PlaceholderSessionAudit => Get(nameof(PlaceholderSessionAudit));
-
-        public static string PlaceholderSessionAuditTime => Get(nameof(PlaceholderSessionAuditTime));
-
-        public static string PlaceholderSessionContext => Get(nameof(PlaceholderSessionContext));
-
-        public static string PlaceholderSessionContextTime => Get(nameof(PlaceholderSessionContextTime));
-
         // ===== P2：左栏导航 =====
 
         public static string AddWorkspaceTooltip => Get(nameof(AddWorkspaceTooltip));
-
-        public static string RemoveWorkspace => Get(nameof(RemoveWorkspace));
-
-        public static string RemoveWorkspaceTooltip => Get(nameof(RemoveWorkspaceTooltip));
 
         public static string RemoveWorkspaceConfirmTitle => Get(nameof(RemoveWorkspaceConfirmTitle));
 
@@ -320,29 +176,13 @@ namespace MiaoWu.App.Resources
 
         public static string Cancel => Get(nameof(Cancel));
 
-        public static string WorkspaceListEmptyTitle => Get(nameof(WorkspaceListEmptyTitle));
-
-        public static string WorkspaceListEmptyBody => Get(nameof(WorkspaceListEmptyBody));
-
-        public static string AddWorkspacePrimary => Get(nameof(AddWorkspacePrimary));
-
         public static string SessionsEmptyHint => Get(nameof(SessionsEmptyHint));
 
-        public static string NewSessionPendingHint => Get(nameof(NewSessionPendingHint));
-
         public static string SearchPendingHint => Get(nameof(SearchPendingHint));
-
-        public static string OpenFileTooltip => Get(nameof(OpenFileTooltip));
 
         public static string OpenFileDialogTitle => Get(nameof(OpenFileDialogTitle));
 
         public static string FilesEmptyHint => Get(nameof(FilesEmptyHint));
-
-        public static string MarketplaceComingSoon => Get(nameof(MarketplaceComingSoon));
-
-        public static string CapabilityMarketPendingTitle => Get(nameof(CapabilityMarketPendingTitle));
-
-        public static string CapabilityMarketPendingBody => Get(nameof(CapabilityMarketPendingBody));
 
         public static string SettingsPendingTitle => Get(nameof(SettingsPendingTitle));
 
@@ -396,12 +236,6 @@ namespace MiaoWu.App.Resources
 
         // ===== P2：中栏画布 =====
 
-        public static string DocumentEmptyTitle => Get(nameof(DocumentEmptyTitle));
-
-        public static string DocumentEmptyBody => Get(nameof(DocumentEmptyBody));
-
-        public static string OpenFilePrimary => Get(nameof(OpenFilePrimary));
-
         public static string AddToConversationPendingHint => Get(nameof(AddToConversationPendingHint));
 
         public static string FindPlaceholder => Get(nameof(FindPlaceholder));
@@ -432,10 +266,6 @@ namespace MiaoWu.App.Resources
 
         public static string CommandOutputTabTitle => Get(nameof(CommandOutputTabTitle));
 
-        public static string ToolTabTitle => Get(nameof(ToolTabTitle));
-
-        public static string DiffEmpty => Get(nameof(DiffEmpty));
-
         public static string CommandPrompt => Get(nameof(CommandPrompt));
 
         public static string SessionsListAutomation => Get(nameof(SessionsListAutomation));
@@ -443,8 +273,6 @@ namespace MiaoWu.App.Resources
         public static string FileTreeAutomation => Get(nameof(FileTreeAutomation));
 
         public static string TabsAutomation => Get(nameof(TabsAutomation));
-
-        public static string CanvasAutomation => Get(nameof(CanvasAutomation));
 
         public static string AddTabTooltip => Get(nameof(AddTabTooltip));
 
@@ -455,8 +283,6 @@ namespace MiaoWu.App.Resources
         public static string StartTitle => Get(nameof(StartTitle));
 
         public static string StartAutomation => Get(nameof(StartAutomation));
-
-        public static string StartHint => Get(nameof(StartHint));
 
         public static string StartOpenFilesTitle => Get(nameof(StartOpenFilesTitle));
 
@@ -498,8 +324,6 @@ namespace MiaoWu.App.Resources
 
         public static string TerminalNoWorkspace => Get(nameof(TerminalNoWorkspace));
 
-        public static string TerminalNeedsSession => Get(nameof(TerminalNeedsSession));
-
         public static string TerminalSandboxedHint => Get(nameof(TerminalSandboxedHint));
 
         public static string TerminalFullAccessHint => Get(nameof(TerminalFullAccessHint));
@@ -538,8 +362,6 @@ namespace MiaoWu.App.Resources
 
         public static string VersionsBusy => Get(nameof(VersionsBusy));
 
-        public static string VersionsDetailFiles => Get(nameof(VersionsDetailFiles));
-
         public static string VersionsChangedFiles => Get(nameof(VersionsChangedFiles));
 
         public static string VersionsAutoPaused => Get(nameof(VersionsAutoPaused));
@@ -563,6 +385,8 @@ namespace MiaoWu.App.Resources
         public static string VersionTriggerExit => Get(nameof(VersionTriggerExit));
 
         public static string VersionTriggerEdit => Get(nameof(VersionTriggerEdit));
+
+        public static string VersionTriggerTurnEnd => Get(nameof(VersionTriggerTurnEnd));
 
         public static string VersionsStatus(string used, string limit, string lastSaved)
         {
@@ -605,6 +429,32 @@ namespace MiaoWu.App.Resources
         {
             return string.Format(Get("DurationFormat"), duration);
         }
+
+        // ---- 每轮改动卡片（docs/PLAN-2026-12-03-turn-changes-card.md §8）----
+
+        public static string TurnChangesOpenToolTip => Get(nameof(TurnChangesOpenToolTip));
+
+        public static string TurnChangesFoldToolTip => Get(nameof(TurnChangesFoldToolTip));
+
+        public static string TurnChangesPreviewLoading => Get(nameof(TurnChangesPreviewLoading));
+
+        public static string TurnChangesReveal => Get(nameof(TurnChangesReveal));
+
+        public static string TurnChangesRowToolTip => Get(nameof(TurnChangesRowToolTip));
+
+        public static string VersionsOpenMissing => Get(nameof(VersionsOpenMissing));
+
+        public static string VersionsDiffMissing => Get(nameof(VersionsDiffMissing));
+
+        public static string VersionsDiffUnavailable => Get(nameof(VersionsDiffUnavailable));
+
+        public static string VersionsDiffBinary => Get(nameof(VersionsDiffBinary));
+
+        public static string VersionsDiffOversized => Get(nameof(VersionsDiffOversized));
+
+        public static string VersionsDiffEmpty => Get(nameof(VersionsDiffEmpty));
+
+        public static string VersionsFileDiffHeader => Get(nameof(VersionsFileDiffHeader));
 
         private static string Get(string key)
         {

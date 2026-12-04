@@ -312,6 +312,7 @@ namespace MiaoWu.App.ViewModels
                 Conversation.SettingsRequested += (sender, args) => ShowSettings();
                 Conversation.SessionPinRequested += OnConversationSessionPinRequested;
                 Conversation.SessionArchiveRequested += OnConversationSessionArchiveRequested;
+                Conversation.TurnChangesOpenRequested += OnConversationTurnChangesOpen;
                 Left.SessionSelectionChanged += OnSessionSelectionChanged;
                 Left.NewSessionRequested += (sender, args) => RequestNewSession();
                 services.Runtime.SessionChanged += OnRuntimeSessionChanged;
@@ -1019,6 +1020,11 @@ namespace MiaoWu.App.ViewModels
                 Schedules.Dispose();
             }
 
+            if (Settings != null)
+            {
+                Settings.Detach();
+            }
+
             if (Market != null)
             {
                 Market.PropertyChanged -= OnPagePropertyChanged;
@@ -1035,6 +1041,7 @@ namespace MiaoWu.App.ViewModels
             {
                 Conversation.SessionPinRequested -= OnConversationSessionPinRequested;
                 Conversation.SessionArchiveRequested -= OnConversationSessionArchiveRequested;
+                Conversation.TurnChangesOpenRequested -= OnConversationTurnChangesOpen;
                 Conversation.Dispose();
             }
 
@@ -1282,6 +1289,30 @@ namespace MiaoWu.App.ViewModels
         private void OnConversationSessionArchiveRequested(object sender, EventArgs e)
         {
             ToggleActiveSessionFlag(true);
+        }
+
+        /// <summary>
+        /// 改动卡片点行：展开右栏并打开「版本」页，定位到该轮 after 快照的目标文件。
+        /// 右栏默认收起，所以这里先把折叠打开再切页。
+        /// </summary>
+        private void OnConversationTurnChangesOpen(object sender, TurnChangesOpenRequestedEventArgs e)
+        {
+            if (e == null || string.IsNullOrEmpty(e.SnapshotId) || Left.ActiveWorkspace == null)
+            {
+                return;
+            }
+
+            if (IsRightPaneCollapsed)
+            {
+                IsRightPaneCollapsed = false;
+            }
+
+            Canvas.OpenVersions();
+            VersionsDocumentViewModel versions = Canvas.FindVersionsDocument();
+            if (versions != null)
+            {
+                _ = versions.OpenFileDiffAsync(e.SnapshotId, e.RelativePath);
+            }
         }
 
         /// <summary>右侧“更多”菜单与左栏会话菜单共用同一组动作；这里只转发到当前会话行。</summary>
@@ -1967,21 +1998,10 @@ namespace MiaoWu.App.ViewModels
 
         private void FireAndForget(System.Threading.Tasks.Task task)
         {
-            if (task == null)
-            {
-                return;
-            }
-
-            task.ContinueWith(
-                t =>
-                {
-                    if (t.Exception != null)
-                    {
-                        Application.Current.Dispatcher.BeginInvoke(new Action(() =>
-                            Overlay.Show("操作失败", t.Exception.GetBaseException().Message)));
-                    }
-                },
-                System.Threading.Tasks.TaskScheduler.Default);
+            MiaoWu.App.Mvvm.FireAndForgetHelper.Run(
+                task,
+                Application.Current == null ? null : Application.Current.Dispatcher,
+                exception => Overlay.Show("操作失败", exception.Message));
         }
 
         private static WorkspaceCollection LoadWorkspaces(IWorkspaceStore store)

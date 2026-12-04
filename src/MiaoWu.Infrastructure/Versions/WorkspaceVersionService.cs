@@ -196,6 +196,44 @@ namespace MiaoWu.Infrastructure.Versions
             }
         }
 
+        public Task<byte[]> ReadBlobAsync(
+            string hash,
+            long maxBytes,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(hash) || !VersionStoreLayout.IsValidHash(hash))
+            {
+                return Task.FromResult<byte[]>(null);
+            }
+
+            // maxBytes <= 0 表示不额外限制，由对象库自己的硬上限兜底。
+            long limit = maxBytes > 0 ? maxBytes : 0;
+            lock (_gate)
+            {
+                try
+                {
+                    byte[] content = _objects.Read(hash, limit);
+                    if (maxBytes > 0 && content.LongLength > maxBytes)
+                    {
+                        return Task.FromResult<byte[]>(null);
+                    }
+
+                    return Task.FromResult(content);
+                }
+                catch (VersionStoreException)
+                {
+                    // 对象已被 GC 或内容损坏：按「不可用」返回，预览显示无法读取。
+                    return Task.FromResult<byte[]>(null);
+                }
+                catch (Exception exception) when (
+                    exception is IOException || exception is UnauthorizedAccessException)
+                {
+                    return Task.FromResult<byte[]>(null);
+                }
+            }
+        }
+
         public Task<VersionDiff> DiffAsync(
             string snapshotId,
             string parentId,
@@ -399,9 +437,19 @@ namespace MiaoWu.Infrastructure.Versions
                                 : restored.Label + "（部分失败）";
                         }
 
-                        _manifests.Write(restored);
-                        long manifestBytes = _manifests.GetManifestBytes(restored.Id);
-                        restored.LibraryBytes = after.Scan.NewBlobBytes + manifestBytes;
+                        // 回退统计要补进同一份清单：先把库体积迭代到不动点，再一次写出。
+                        restored.LibraryBytes = after.Scan.NewBlobBytes;
+                        for (int i = 0; i < 4; i++)
+                        {
+                            long total = after.Scan.NewBlobBytes + _manifests.Measure(restored);
+                            if (total == restored.LibraryBytes)
+                            {
+                                break;
+                            }
+
+                            restored.LibraryBytes = total;
+                        }
+
                         _manifests.Write(restored);
 
                         VersionSnapshot summary = restored.ToSummary();
@@ -1152,9 +1200,21 @@ namespace MiaoWu.Infrastructure.Versions
                 LibraryBytes = outcome.Scan.NewBlobBytes
             };
 
+            // 清单头记录「含清单」的库体积，而清单体积又取决于这个数字的位数：
+            // 先按 blob 体积测一次，再迭代到不动点，最后只写一遍（不靠写两次取大小）。
+            snapshot.LibraryBytes = outcome.Scan.NewBlobBytes;
+            for (int i = 0; i < 4; i++)
+            {
+                long total = outcome.Scan.NewBlobBytes + _manifests.Measure(snapshot);
+                if (total == snapshot.LibraryBytes)
+                {
+                    break;
+                }
+
+                snapshot.LibraryBytes = total;
+            }
+
             long manifestBytes = _manifests.Write(snapshot);
-            snapshot.LibraryBytes += manifestBytes;
-            manifestBytes = _manifests.Write(snapshot);
 
             if (index.Refs == null)
             {

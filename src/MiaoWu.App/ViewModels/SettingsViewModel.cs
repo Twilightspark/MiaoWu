@@ -149,34 +149,6 @@ namespace MiaoWu.App.ViewModels
         public string Title { get; }
     }
 
-    /// <summary>预留的外观选项，写入 ui.theme；当前只保存选择，不切换主题。</summary>
-    public sealed class ThemeChoice
-    {
-        public ThemeChoice(string value, string title)
-        {
-            Value = value;
-            Title = title;
-        }
-
-        public string Value { get; }
-
-        public string Title { get; }
-    }
-
-    /// <summary>预留的语言选项，写入 ui.language；当前只保存选择，不切换语言。</summary>
-    public sealed class LanguageChoice
-    {
-        public LanguageChoice(string value, string title)
-        {
-            Value = value;
-            Title = title;
-        }
-
-        public string Value { get; }
-
-        public string Title { get; }
-    }
-
     /// <summary>添加供应商表单的两种入口。</summary>
     public enum ProviderFormMode
     {
@@ -278,17 +250,6 @@ namespace MiaoWu.App.ViewModels
             };
 
             ProviderEditors = new ObservableCollection<ProviderEditorViewModel>();
-            ThemeOptions = new[]
-            {
-                new ThemeChoice("light", "浅色"),
-                new ThemeChoice("dark", "深色"),
-                new ThemeChoice("system", "跟随系统")
-            };
-            LanguageOptions = new[]
-            {
-                new LanguageChoice("zh-CN", "中文"),
-                new LanguageChoice("en-US", "英文")
-            };
             // 三个出口并列：询问（默认）/ 退出应用 / 后台运行。
             CloseActionOptions = new[]
             {
@@ -325,11 +286,18 @@ namespace MiaoWu.App.ViewModels
             };
             PetSleepOptions = new[]
             {
-                new PetSleepChoice(5, "5 分钟"),
                 new PetSleepChoice(2, "2 分钟"),
+                new PetSleepChoice(5, "5 分钟"),
                 new PetSleepChoice(15, "15 分钟"),
                 new PetSleepChoice(30, "30 分钟"),
                 new PetSleepChoice(0, "不睡")
+            };
+            // 与自动更新共用 AutoUpdateChoice 类型，但实例必须各自一份：
+            // ComboBox 的 SelectedItem 按引用匹配，共用对象会让两个下拉互相串选。
+            PetTopmostOptions = new[]
+            {
+                new AutoUpdateChoice(true, "开"),
+                new AutoUpdateChoice(false, "关")
             };
             PetPacks = new ObservableCollection<PetPackItemViewModel>();
             PetPacksEnabledOptions = new[]
@@ -376,13 +344,22 @@ namespace MiaoWu.App.ViewModels
             ReloadProviders();
         }
 
+        /// <summary>
+        /// 解绑外部事件。设置浮层的生命周期目前与主窗口相同，本来不会泄漏；
+        /// 但订阅了 <see cref="IUpdateCoordinator"/> 就必须有对应的解绑点，
+        /// 以后把设置页换成可重建的实例时不会静默留下旧引用。
+        /// </summary>
+        public void Detach()
+        {
+            if (_updates != null)
+            {
+                _updates.PropertyChanged -= OnUpdateCoordinatorChanged;
+            }
+        }
+
         public ObservableCollection<SettingsNavItem> Pages { get; }
 
         public ObservableCollection<ProviderEditorViewModel> ProviderEditors { get; }
-
-        public IReadOnlyList<ThemeChoice> ThemeOptions { get; }
-
-        public IReadOnlyList<LanguageChoice> LanguageOptions { get; }
 
         public IReadOnlyList<CloseActionChoice> CloseActionOptions { get; }
 
@@ -404,10 +381,7 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<PetSleepChoice> PetSleepOptions { get; }
 
-        public IReadOnlyList<AutoUpdateChoice> PetTopmostOptions
-        {
-            get { return AutoUpdateOptions; }
-        }
+        public IReadOnlyList<AutoUpdateChoice> PetTopmostOptions { get; }
 
         /// <summary>「扩展动作」开关：关掉之后只播安装包里那套基础片段。</summary>
         public IReadOnlyList<AutoUpdateChoice> PetPacksEnabledOptions { get; }
@@ -513,64 +487,6 @@ namespace MiaoWu.App.ViewModels
         public bool IsAboutPage
         {
             get { return _selectedPage != null && _selectedPage.Page == SettingsPage.About; }
-        }
-
-        public ThemeChoice SelectedTheme
-        {
-            get
-            {
-                string current = _app.Settings.Ui.Theme ?? "light";
-                foreach (ThemeChoice choice in ThemeOptions)
-                {
-                    if (string.Equals(choice.Value, current, StringComparison.Ordinal))
-                    {
-                        return choice;
-                    }
-                }
-
-                return ThemeOptions[0];
-            }
-            set
-            {
-                if (value == null
-                    || string.Equals(_app.Settings.Ui.Theme, value.Value, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                _app.Settings.Ui.Theme = value.Value;
-                OnPropertyChanged();
-                SaveSettings();
-            }
-        }
-
-        public LanguageChoice SelectedLanguage
-        {
-            get
-            {
-                string current = _app.Settings.Ui.Language ?? "zh-CN";
-                foreach (LanguageChoice choice in LanguageOptions)
-                {
-                    if (string.Equals(choice.Value, current, StringComparison.Ordinal))
-                    {
-                        return choice;
-                    }
-                }
-
-                return LanguageOptions[0];
-            }
-            set
-            {
-                if (value == null
-                    || string.Equals(_app.Settings.Ui.Language, value.Value, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                _app.Settings.Ui.Language = value.Value;
-                OnPropertyChanged();
-                SaveSettings();
-            }
         }
 
         /// <summary>
@@ -1037,7 +953,7 @@ namespace MiaoWu.App.ViewModels
             get
             {
                 bool current = _app.Settings.Ui.Pet.Topmost;
-                foreach (AutoUpdateChoice choice in AutoUpdateOptions)
+                foreach (AutoUpdateChoice choice in PetTopmostOptions)
                 {
                     if (choice.Enabled == current)
                     {
@@ -1045,7 +961,7 @@ namespace MiaoWu.App.ViewModels
                     }
                 }
 
-                return AutoUpdateOptions[0];
+                return PetTopmostOptions[0];
             }
             set
             {
@@ -2588,21 +2504,10 @@ namespace MiaoWu.App.ViewModels
 
         private void FireAndForget(Task task)
         {
-            if (task == null)
-            {
-                return;
-            }
-
-            task.ContinueWith(
-                t =>
-                {
-                    if (t.Exception != null)
-                    {
-                        _dispatcher.BeginInvoke(new Action(() =>
-                            ProviderFormStatus = "操作失败：" + t.Exception.GetBaseException().Message));
-                    }
-                },
-                TaskScheduler.Default);
+            MiaoWu.App.Mvvm.FireAndForgetHelper.Run(
+                task,
+                _dispatcher,
+                exception => ProviderFormStatus = "操作失败：" + exception.Message);
         }
 
         /// <summary>连接测试要使用表单里刚输入、尚未保存的 Key。</summary>

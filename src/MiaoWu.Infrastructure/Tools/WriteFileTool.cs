@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -23,12 +23,18 @@ namespace MiaoWu.Infrastructure.Tools
         private readonly FileBackupService _backups;
         private readonly IClock _clock;
         private readonly FileMutationQueue _mutations;
+        private readonly MiaoWu.Core.Versions.ITurnChangeCapture _capture;
 
-        public WriteTool(FileBackupService backups, IClock clock, FileMutationQueue mutations = null)
+        public WriteTool(
+            FileBackupService backups,
+            IClock clock,
+            FileMutationQueue mutations = null,
+            MiaoWu.Core.Versions.ITurnChangeCapture capture = null)
         {
             _backups = backups ?? throw new ArgumentNullException(nameof(backups));
             _clock = clock ?? SystemClock.Instance;
             _mutations = mutations ?? FileMutationQueue.Shared;
+            _capture = capture;
         }
 
         public string Name
@@ -249,6 +255,30 @@ namespace MiaoWu.Infrastructure.Tools
                 false,
                 false);
             result.BackupPath = backupPath;
+
+            // 写入并校验成功之后才记改动：失败 / 校验失败 / 回滚的路径文件没有净变化。
+            // 版本扫描排除的目录（node_modules、bin、obj、点号目录）靠这层兜底。
+            if (_capture != null && context.Turn > 0)
+            {
+                try
+                {
+                    _capture.RecordWrite(
+                        context.SessionId,
+                        context.Turn,
+                        plan.NormalizedPath,
+                        plan.Exists,
+                        plan.OldBytes,
+                        plan.NewBytes);
+                }
+                catch (Exception exception) when (
+                    exception is IOException
+                    || exception is ArgumentException
+                    || exception is InvalidOperationException)
+                {
+                    // 捕获是旁路观察：它的失败不能让一次成功的写入变成失败。
+                }
+            }
+
             return result;
         }
 
@@ -457,6 +487,7 @@ namespace MiaoWu.Infrastructure.Tools
                 OldHash = oldHash,
                 LastWriteTicks = lastWriteTicks,
                 NewBytes = newBytes,
+                OldBytes = oldBytes,
                 NewHash = ToolHashing.Sha256Hex(newBytes),
                 AddedCount = diff.AddedCount,
                 RemovedCount = diff.RemovedCount,
@@ -615,6 +646,13 @@ namespace MiaoWu.Infrastructure.Tools
             public bool Exists;
             public string OldHash;
             public long LastWriteTicks;
+
+            /// <summary>
+            /// 覆盖前的原始字节（新文件为空数组）。Prepare 本来就把旧内容读进来算审批 diff，
+            /// 顺手留一份给轮次改动捕获用；旧文件受 2 MB 上限约束，不会额外放大内存。
+            /// </summary>
+            public byte[] OldBytes;
+
             public byte[] NewBytes;
             public string NewHash;
             public int AddedCount;

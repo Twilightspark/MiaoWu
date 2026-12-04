@@ -55,7 +55,6 @@ namespace MiaoWu.Tests.Workspaces
             Assert.True(changed);
             Assert.False(workspaces[0].IsExpanded);
             Assert.True(workspaces[1].IsExpanded);
-            Assert.Same(workspaces[1], WorkspacePolicy.GetExpanded(workspaces));
         }
 
         [Fact]

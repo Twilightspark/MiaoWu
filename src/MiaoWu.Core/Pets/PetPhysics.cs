@@ -207,7 +207,7 @@ namespace MiaoWu.Core.Pets
     }
 
     /// <summary>
-    /// 松手速度采样：取「最近 120ms 的位移」换算成 DIP/s，和 [13 §4.5](../docs/13-desktop-pet.md)
+    /// 松手速度采样：取「最近 120ms 的位移」换算成 DIP/s，和 [01 §11.4](../docs/01-pi-tech-research.md)
     /// 的「速度取最后 120ms 位移」一致。窗口被拖着走时每次移动记一个点，松手时才求速度——
     /// 中途不估算，避免手停住 300ms 再松开还被当成在甩。
     /// </summary>
@@ -295,6 +295,14 @@ namespace MiaoWu.Core.Pets
             }
 
             Sample last = _samples[_samples.Count - 1];
+
+            // 最后一个采样点已经过期：手停住几百毫秒再松手，最后一次位移看起来仍然很快，
+            // 但那时人已经不动了，不该把猫甩出去（与类注释「停住 = 放下」一致）。
+            if (utc - last.Utc > Window)
+            {
+                return false;
+            }
+
             DateTime from = utc - Window;
             int anchorIndex = -1;
             for (int i = 0; i < _samples.Count - 1; i++)
@@ -612,6 +620,14 @@ namespace MiaoWu.Core.Pets
                     step.Surface = PetImpactSurface.Wall;
                     step.ImpactSpeed = impact;
                 }
+            }
+
+            if (!_hasWalls)
+            {
+                // 工作区比猫还窄：没有可反弹的横墙，但也不能让猫飞出工作区——
+                // 坐标会写回 ui.pet.left/top，越界后下次启动桌宠就“消失”了。
+                _velocityX = 0.0;
+                _anchorLeft = (MinLeft + MaxLeft) / 2.0;
             }
 
             if (onFloor)

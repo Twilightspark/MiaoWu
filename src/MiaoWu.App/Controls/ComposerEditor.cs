@@ -703,7 +703,6 @@ namespace MiaoWu.App.Controls
                 return paragraph.ContentEnd;
             }
 
-            remaining -= 0;
             return null;
         }
 

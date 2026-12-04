@@ -60,23 +60,6 @@ namespace MiaoWu.Core.Settings
         }
     }
 
-    /// <summary>工具输出预算。P3 起统一收敛到 2000 行 / 50 KB。</summary>
-    public sealed class ToolOutputSettings
-    {
-        public ToolOutputSettings()
-        {
-            MaxLines = 2000;
-            MaxBytes = 51200;
-            SpillToFile = true;
-        }
-
-        public int MaxLines { get; set; }
-
-        public int MaxBytes { get; set; }
-
-        public bool SpillToFile { get; set; }
-    }
-
     /// <summary>
     /// config.json 的 agent 段。与 Provider/密钥分开，避免把端点与凭据混进界面状态。
     /// </summary>
@@ -100,8 +83,8 @@ namespace MiaoWu.Core.Settings
             MaxToolCallsPerTurn = 8;
             MaxParallelTools = 8;
             ApprovalPolicy = ToolApprovalPolicy.Ask;
-            ToolOutput = new ToolOutputSettings();
             Versions = new WorkspaceVersionSettings();
+            TurnChanges = new TurnChangesSettings();
             Context = new ContextSettings();
             Knowledge = new KnowledgeSettings();
             SkillsEnabled = true;
@@ -162,12 +145,13 @@ namespace MiaoWu.Core.Settings
         /// </summary>
         public ToolApprovalPolicy ApprovalPolicy { get; set; }
 
-        public ToolOutputSettings ToolOutput { get; set; }
-
         /// <summary>工作区版本历史（自动保存 / 每轮提问检查点 / 容量上限）。</summary>
         public WorkspaceVersionSettings Versions { get; set; }
 
-        /// <summary>上下文管理：尾部临时注入、最近内容预算与自动压缩阈值（docs/19）。</summary>
+        /// <summary>每轮改动卡片的文件数、计行字节与预览行数护栏。</summary>
+        public TurnChangesSettings TurnChanges { get; set; }
+
+        /// <summary>上下文管理：尾部临时注入、最近内容预算与自动压缩阈值（docs/01 §11.2）。</summary>
         public ContextSettings Context { get; set; }
 
         /// <summary>个人知识：开关、根目录、自动编译、归档与排除规则（docs/06）。</summary>
@@ -235,15 +219,8 @@ namespace MiaoWu.Core.Settings
                 MaxToolCallsPerTurn = MaxToolCallsPerTurn,
                 MaxParallelTools = MaxParallelTools,
                 ApprovalPolicy = ApprovalPolicy,
-                ToolOutput = ToolOutput == null
-                    ? new ToolOutputSettings()
-                    : new ToolOutputSettings
-                    {
-                        MaxLines = ToolOutput.MaxLines,
-                        MaxBytes = ToolOutput.MaxBytes,
-                        SpillToFile = ToolOutput.SpillToFile
-                    },
                 Versions = Versions == null ? new WorkspaceVersionSettings() : Versions.Clone(),
+                TurnChanges = TurnChanges == null ? new TurnChangesSettings() : TurnChanges.Clone(),
                 Context = Context == null ? new ContextSettings() : Context.Clone(),
                 Knowledge = Knowledge == null ? new KnowledgeSettings() : Knowledge.Clone(),
                 SkillsEnabled = SkillsEnabled,
@@ -292,15 +269,8 @@ namespace MiaoWu.Core.Settings
                 value.ApprovalPolicy = ToolApprovalPolicy.Ask;
             }
 
-            if (value.ToolOutput == null)
-            {
-                value.ToolOutput = new ToolOutputSettings();
-            }
-
-            value.ToolOutput.MaxLines = Clamp(value.ToolOutput.MaxLines, 100, 10000, 2000);
-            value.ToolOutput.MaxBytes = Clamp(value.ToolOutput.MaxBytes, 4096, 1048576, 51200);
-
             value.Versions = WorkspaceVersionSettings.Normalize(value.Versions);
+            value.TurnChanges = TurnChangesSettings.Normalize(value.TurnChanges);
             value.Context = ContextSettings.Normalize(value.Context);
             value.Knowledge = KnowledgeSettings.Normalize(value.Knowledge);
 

@@ -440,7 +440,23 @@ namespace MiaoWu.App.ViewModels
                     _workspaceProvider,
                     GetVersionService,
                     _confirm,
-                    _now));
+                    _now,
+                    _services == null
+                        ? null
+                        : (Func<string, string, string, CancellationToken, Task<TurnFileDiff>>)(
+                            (snapshotId, parentId, path, token) => _services.GetVersionFileDiffAsync(
+                                CurrentWorkspace(),
+                                snapshotId,
+                                parentId,
+                                path,
+                                token))));
+        }
+
+        /// <summary>右栏已经打开的版本页（没有时返回 <c>null</c>）；改动卡片靠它定位文件。</summary>
+        public VersionsDocumentViewModel FindVersionsDocument()
+        {
+            DocumentTabViewModel tab = _tabs.FirstOrDefault(t => t.Kind == DocumentTabKind.Versions);
+            return tab == null ? null : tab.Content as VersionsDocumentViewModel;
         }
 
         /// <summary>
@@ -684,20 +700,8 @@ namespace MiaoWu.App.ViewModels
                     StartLoad(fileTab, model.ScrollOffset);
                     return fileTab;
 
-                case DocumentTabKind.Diff:
-                {
-                    var content = LineDocumentViewModel.FromDiff(SampleDocuments.CreateDiff());
-                    content.ScrollOffset = model.ScrollOffset;
-                    return new DocumentTabViewModel(this, model, content, Strings.DiffTabTitle);
-                }
-
-                case DocumentTabKind.CommandOutput:
-                {
-                    var content = LineDocumentViewModel.FromCommand(SampleDocuments.CreateCommand());
-                    content.ScrollOffset = model.ScrollOffset;
-                    return new DocumentTabViewModel(this, model, content, Strings.CommandOutputTabTitle);
-                }
-
+                // Diff / CommandOutput 是演示样例（只由离屏快照工具打开），不进持久化恢复：
+                // 从旧配置里恢复出来的“假 diff / 假 netstat 输出”会被当成真实内容展示。
                 default:
                     return null;
             }

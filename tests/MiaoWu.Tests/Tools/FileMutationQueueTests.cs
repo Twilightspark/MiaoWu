@@ -40,15 +40,16 @@ namespace MiaoWu.Tests.Tools
 
             using (queue.Enter(Path.Combine(root, "a.txt"), CancellationToken.None))
             {
-                // 另一个文件不该被同一个 writer 挡住。
-                using (queue.Enter(Path.Combine(root, "b.txt"), CancellationToken.None))
-                {
-                }
+                var watch = System.Diagnostics.Stopwatch.StartNew();
 
-                // 路径为空（例如工具没解析出目标）时不排队。
+                // 另一个文件与空路径都不该被同一个 writer 挡住：拿锁必须立刻返回。
+                using (queue.Enter(Path.Combine(root, "b.txt"), CancellationToken.None))
                 using (queue.Enter(null, CancellationToken.None))
                 {
                 }
+
+                watch.Stop();
+                Assert.True(watch.ElapsedMilliseconds < 1000, "不同路径 / 空路径不该排队。");
             }
         }
 

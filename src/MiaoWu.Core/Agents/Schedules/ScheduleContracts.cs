@@ -559,14 +559,73 @@ namespace MiaoWu.Core.Agents.Schedules
                 throw new ScheduleException("invalid_rrule", "DTSTART 缺少时间：`DTSTART:20260101T090000`。");
             }
 
+            string head = line.Substring(0, colon);
             string raw = line.Substring(colon + 1).Trim();
+            string tzid = null;
+            int semicolon = head.IndexOf(';');
+            if (semicolon > 0)
+            {
+                string[] parameters = head.Substring(semicolon + 1).Split(';');
+                for (int i = 0; i < parameters.Length; i++)
+                {
+                    int equals = parameters[i].IndexOf('=');
+                    if (equals <= 0)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(
+                        parameters[i].Substring(0, equals).Trim(),
+                        "TZID",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        tzid = parameters[i].Substring(equals + 1).Trim().Trim('"');
+                    }
+                }
+            }
+
             DateTimeOffset parsed;
             if (!TryParseIcsTime(raw, out parsed))
             {
                 throw new ScheduleException("invalid_rrule", "无法识别 DTSTART 时间：" + raw);
             }
 
-            return parsed.ToLocalTime();
+            bool explicitUtc = raw.EndsWith("Z", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(tzid) || explicitUtc)
+            {
+                return parsed.ToLocalTime();
+            }
+
+            // DTSTART 带 TZID 时按该时区解释墙上时间；以前直接 ToLocalTime() 会把
+            // Asia/Tokyo 的 09:00 当成北京时间 09:00，静默差一小时。
+            TimeZoneInfo zone;
+            try
+            {
+                zone = TimeZoneInfo.FindSystemTimeZoneById(tzid);
+            }
+            catch (Exception exception) when (
+                exception is TimeZoneNotFoundException
+                || exception is InvalidTimeZoneException)
+            {
+                throw new ScheduleException(
+                    "invalid_rrule",
+                    "无法识别时区：" + tzid + "。可以省略 TZID（按本机时区），或改成 UTC（时间末尾加 Z）。");
+            }
+
+            DateTime wall = DateTime.SpecifyKind(parsed.DateTime, DateTimeKind.Unspecified);
+            DateTime utcTime;
+            try
+            {
+                utcTime = TimeZoneInfo.ConvertTimeToUtc(wall, zone);
+            }
+            catch (ArgumentException)
+            {
+                throw new ScheduleException(
+                    "invalid_rrule",
+                    "DTSTART 在 " + tzid + " 里不存在（夏令时跳变）：" + raw);
+            }
+
+            return new DateTimeOffset(utcTime, TimeSpan.Zero).ToLocalTime();
         }
 
         private static bool TryParseIcsTime(string raw, out DateTimeOffset value)

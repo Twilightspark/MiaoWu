@@ -1,9 +1,18 @@
-﻿# 由 docs/16-pet-video-prompts.md 生成 docs/pet-prompts-all.txt
+# 由 docs/16-pet-video-prompts.md 生成 docs/pet-prompts-all.txt
 # 用途：把 A + B + C + D 拼成可直接整段复制的提示词，避免在豆包里手工拼四段。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $docPath = Join-Path $root 'docs\16-pet-video-prompts.md'
 $outPath = Join-Path $root 'docs\pet-prompts-all.txt'
+
+# docs/ 已收敛到 01–06，提示词源文档不再随仓库发布。缺源文件时给出可读的失败，
+# 而不是让 Get-Content 抛一串路径错误。
+if (-not (Test-Path -LiteralPath $docPath)) {
+    Write-Host ("PROMPTS_SOURCE_MISSING " + $docPath)
+    Write-Host "把桌宠提示词源文档放回 docs\16-pet-video-prompts.md 后重试；或直接从 docs/01 §11.4 的素材说明里取用。"
+    exit 2
+}
+
 $lines = Get-Content -LiteralPath $docPath -Encoding UTF8
 
 # 取指定标题后的第一个代码块

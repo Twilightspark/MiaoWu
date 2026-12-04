@@ -1362,13 +1362,13 @@ namespace MiaoWu.App.ViewModels
 
         private void ApplyWeekdays(IList<DayOfWeek> days)
         {
-            _sunday = Contains(days, DayOfWeek.Sunday);
-            _monday = Contains(days, DayOfWeek.Monday);
-            _tuesday = Contains(days, DayOfWeek.Tuesday);
-            _wednesday = Contains(days, DayOfWeek.Wednesday);
-            _thursday = Contains(days, DayOfWeek.Thursday);
-            _friday = Contains(days, DayOfWeek.Friday);
-            _saturday = Contains(days, DayOfWeek.Saturday);
+            _sunday = ScheduleWeekdays.Contains(days, DayOfWeek.Sunday);
+            _monday = ScheduleWeekdays.Contains(days, DayOfWeek.Monday);
+            _tuesday = ScheduleWeekdays.Contains(days, DayOfWeek.Tuesday);
+            _wednesday = ScheduleWeekdays.Contains(days, DayOfWeek.Wednesday);
+            _thursday = ScheduleWeekdays.Contains(days, DayOfWeek.Thursday);
+            _friday = ScheduleWeekdays.Contains(days, DayOfWeek.Friday);
+            _saturday = ScheduleWeekdays.Contains(days, DayOfWeek.Saturday);
 
             if (days == null || days.Count == 0)
             {
@@ -1456,22 +1456,6 @@ namespace MiaoWu.App.ViewModels
             return new string(chars);
         }
 
-        private static bool Contains(IList<DayOfWeek> days, DayOfWeek day)
-        {
-            if (days == null)
-            {
-                return false;
-            }
 
-            for (int i = 0; i < days.Count; i++)
-            {
-                if (days[i] == day)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
     }
 }

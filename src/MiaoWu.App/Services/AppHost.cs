@@ -180,14 +180,25 @@ namespace MiaoWu.App.Services
             }
         }
 
-        public async Task ShutdownAsync()
+        /// <summary>
+        /// 退出收尾。UI 亲和部分在调用线程同步完成，异步收尾不捕获调用方的同步上下文：
+        /// 退出路径（<see cref="Dispose"/> / <see cref="ShutdownSync"/>）是同步等待，
+        /// 只要有一个 await 回到被阻塞的 UI 上下文就会死锁。
+        /// </summary>
+        public Task ShutdownAsync()
         {
             if (_disposed)
             {
-                return;
+                return Task.CompletedTask;
             }
 
             _disposed = true;
+            ShutdownUiAffineParts();
+            return ShutdownCoreAsync();
+        }
+
+        private void ShutdownUiAffineParts()
+        {
             MainViewModel.PrepareExit();
             MainViewModel.Left.PropertyChanged -= OnLeftPaneChanged;
 
@@ -223,11 +234,14 @@ namespace MiaoWu.App.Services
             catch (Exception)
             {
             }
+        }
 
+        private async Task ShutdownCoreAsync()
+        {
             try
             {
-                PauseRunningSessions();
-                await _services.Runtime.ShutdownAsync(TimeSpan.FromSeconds(3));
+                await PauseRunningSessionsAsync().ConfigureAwait(false);
+                await _services.Runtime.ShutdownAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -237,7 +251,7 @@ namespace MiaoWu.App.Services
             {
                 try
                 {
-                    await _versionScheduler.FlushAsync();
+                    await _versionScheduler.FlushAsync().ConfigureAwait(false);
                 }
                 catch (Exception)
                 {
@@ -309,7 +323,7 @@ namespace MiaoWu.App.Services
         /// 退出前把仍在跑（含正在取消）的会话落成“暂停”：正常退出也不会让重启后的
         /// 输入框停在普通发送态，而是给出「继续」。崩溃路径由存储重放兜底。
         /// </summary>
-        private void PauseRunningSessions()
+        private async Task PauseRunningSessionsAsync()
         {
             try
             {
@@ -330,9 +344,9 @@ namespace MiaoWu.App.Services
 
                     // 退出收尾不是用户主动暂停：reason 记成 shutdown，尾轮其实已完成时
                     // 下次打开会自动清掉，不会留下“回答结束了还显示暂停”。
-                    session.PauseAsync(true, "shutdown", System.Threading.CancellationToken.None)
-                        .GetAwaiter()
-                        .GetResult();
+                    await session
+                        .PauseAsync(true, "shutdown", System.Threading.CancellationToken.None)
+                        .ConfigureAwait(false);
                 }
             }
             catch (Exception exception)
@@ -345,6 +359,8 @@ namespace MiaoWu.App.Services
         {
             try
             {
+                // ShutdownCoreAsync 的每个 await 都 ConfigureAwait(false)，所以在这里
+                // 同步等待不会把完成回调排回被阻塞的 UI 队列。
                 ShutdownAsync().Wait(TimeSpan.FromSeconds(5));
             }
             catch (Exception)

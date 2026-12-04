@@ -18,7 +18,7 @@ namespace MiaoWu.Core.Conversations
     /// ├─ sessions\        # index.json + {sessionId}.jsonl
     /// ├─ goals\           # {sessionId}.json：会话目标状态
     /// ├─ attachments\     # 会话附件（P3.5）
-    /// ├─ versions\        # 工作区版本库（内容寻址快照，见 docs/18）
+    /// ├─ versions\        # 工作区版本库（内容寻址快照，见 docs/01 §11.3）
     /// └─ cache\           # 可随时删除的派生缓存
     /// </code>
     /// 本类只计算路径，不创建目录；创建由基础设施层在首次写入时完成。

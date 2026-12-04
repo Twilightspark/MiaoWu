@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using MiaoWu.Core.Agents.Tools;
+using MiaoWu.Core.Text;
 using MiaoWu.Infrastructure.Json;
 
 namespace MiaoWu.Infrastructure.Tools
@@ -49,7 +50,14 @@ namespace MiaoWu.Infrastructure.Tools
                         summary = Join(Read(root, "pattern"), Read(root, "path"));
                         break;
                     case ToolNames.Pwsh:
-                        summary = Read(root, "command");
+                        // 与 DSH 的 pwsh 工具行一致：摘要用模型给的 description（一句话说明这条命令做什么），
+                        // 命令本身留在展开后的输出头（“命令：…”）与审批目标里；旧调用没有 description 时退回命令。
+                        summary = Read(root, "description");
+                        if (string.IsNullOrWhiteSpace(summary))
+                        {
+                            summary = Read(root, "command");
+                        }
+
                         break;
                     case ToolNames.WebFetch:
                         summary = Read(root, "url");
@@ -180,7 +188,8 @@ namespace MiaoWu.Infrastructure.Tools
             }
         }
 
-        private static string TitleOf(string toolName)
+        /// <summary>工具名 → 中文标题；认不出的退回原始名字（空名给“工具调用”）。</summary>
+        public static string TitleOf(string toolName)
         {
             switch ((toolName ?? string.Empty).Trim())
             {
@@ -207,7 +216,87 @@ namespace MiaoWu.Infrastructure.Tools
                 case ToolNames.ScheduleEdit: return "编辑定时任务";
                 case ToolNames.ScheduleList: return "列出定时任务";
                 case ToolNames.ScheduleView: return "查看定时任务";
+                case ToolNames.RequestCompaction: return "压缩上下文";
+                case ToolNames.KnowledgeSearch: return "检索知识";
+                case ToolNames.KnowledgeRead: return "读取知识";
+                case ToolNames.KnowledgeList: return "列出知识";
+                case ToolNames.KnowledgeIngest: return "收录知识";
+                case ToolNames.KnowledgeCompile: return "编译知识";
+                case ToolNames.KnowledgeWrite: return "写入知识";
+                case ToolNames.KnowledgeLint: return "检查知识";
+                case ToolNames.SettingsGet: return "读取设置";
+                case ToolNames.SettingsSet: return "修改设置";
                 default: return string.IsNullOrWhiteSpace(toolName) ? "工具调用" : toolName;
+            }
+        }
+
+        /// <summary>
+        /// 工具名 → 主题图标资源键（<c>Ico.*</c>）。先按工具族归类，认不出的回落到 Sparkle，
+        /// 不给每个工具单独配图标。App 的图标转换器只做资源键解析。
+        /// </summary>
+        public static string IconKeyOf(string toolName)
+        {
+            switch ((toolName ?? string.Empty).Trim())
+            {
+                case ToolNames.Read:
+                case ToolNames.WebFetch:
+                case ToolNames.WorkingDirectory:
+                    return "Ico.Browse";
+                case ToolNames.Grep:
+                case ToolNames.Glob:
+                case ToolNames.WebSearch:
+                case ToolNames.KnowledgeSearch:
+                case ToolNames.KnowledgeList:
+                    return "Ico.SearchStroke";
+                case ToolNames.Edit:
+                case ToolNames.Write:
+                case ToolNames.KnowledgeWrite:
+                case ToolNames.SettingsSet:
+                    return "Ico.EditStroke";
+                case ToolNames.Pwsh:
+                    return "Ico.Api";
+                case ToolNames.JobList:
+                case ToolNames.JobOutput:
+                case ToolNames.JobKill:
+                case ToolNames.ScheduleCreate:
+                case ToolNames.ScheduleEdit:
+                case ToolNames.ScheduleList:
+                case ToolNames.ScheduleView:
+                    return "Ico.Clock";
+                default:
+                    return "Ico.Sparkle";
+            }
+        }
+
+        /// <summary>工具名 → 执行过程摘要用的粗分类（读取 / 搜索 / 写入 / 命令 / 技能 / 其它）。</summary>
+        public static ToolCategory CategoryOf(string toolName)
+        {
+            switch ((toolName ?? string.Empty).Trim())
+            {
+                case ToolNames.Read:
+                case ToolNames.KnowledgeRead:
+                case ToolNames.SettingsGet:
+                    return ToolCategory.Read;
+                case ToolNames.Grep:
+                case ToolNames.Glob:
+                case ToolNames.WebSearch:
+                case ToolNames.WebFetch:
+                case ToolNames.KnowledgeSearch:
+                case ToolNames.KnowledgeList:
+                    return ToolCategory.Search;
+                case ToolNames.Write:
+                case ToolNames.Edit:
+                case ToolNames.KnowledgeWrite:
+                case ToolNames.KnowledgeIngest:
+                case ToolNames.KnowledgeCompile:
+                case ToolNames.SettingsSet:
+                    return ToolCategory.Write;
+                case ToolNames.Pwsh:
+                    return ToolCategory.Command;
+                case ToolNames.Skill:
+                    return ToolCategory.Skill;
+                default:
+                    return ToolCategory.Other;
             }
         }
 
@@ -248,21 +337,7 @@ namespace MiaoWu.Infrastructure.Tools
 
         private static int LineCount(string text)
         {
-            if (string.IsNullOrEmpty(text))
-            {
-                return 0;
-            }
-
-            int lines = 1;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] == '\n')
-                {
-                    lines++;
-                }
-            }
-
-            return lines;
+            return TextLines.Count(text);
         }
 
         private static int CountMatches(string text, string pattern)
@@ -328,5 +403,16 @@ namespace MiaoWu.Infrastructure.Tools
         public string Title { get; set; }
 
         public string Summary { get; set; }
+    }
+
+    /// <summary>工具粗分类：执行过程组的摘要计数用它，新增工具只改一处分组。</summary>
+    public enum ToolCategory
+    {
+        Read,
+        Search,
+        Write,
+        Command,
+        Skill,
+        Other
     }
 }

@@ -48,11 +48,16 @@ namespace MiaoWu.App.Services
             get { return _session; }
         }
 
-        public void Start()
+        /// <summary>
+        /// 订阅并应用当前快照；返回的就是已经应用的那份快照，调用方不必再
+        /// <c>Snapshot()</c> 一次并 <c>ApplySnapshot</c> 第二遍（切会话时会把全部消息
+        /// 与 Markdown 重建两次）。已经启动过时返回 null。
+        /// </summary>
+        public AgentSessionSnapshot Start()
         {
             if (_started)
             {
-                return;
+                return null;
             }
 
             _started = true;
@@ -83,6 +88,7 @@ namespace MiaoWu.App.Services
             }
 
             _timer.Start();
+            return snapshot;
         }
 
         public void OnEvent(AgentEvent evt)
@@ -102,11 +108,6 @@ namespace MiaoWu.App.Services
             }
 
             _queue.TryEnqueue(evt);
-        }
-
-        public void OnOverflow()
-        {
-            _queue.MarkOverflow();
         }
 
         public void Dispose()

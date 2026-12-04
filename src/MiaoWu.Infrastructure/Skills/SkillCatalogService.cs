@@ -546,7 +546,7 @@ namespace MiaoWu.Infrastructure.Skills
                     return skill;
                 }
 
-                skill.LineCount = CountLines(text.Text);
+                skill.LineCount = TextLines.Count(text.Text);
                 FrontMatter front = ParseFrontMatter(text.Text);
                 if (!string.IsNullOrWhiteSpace(front.Name))
                 {
@@ -827,24 +827,6 @@ namespace MiaoWu.Infrastructure.Skills
             }
         }
 
-        private static int CountLines(string text)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return 0;
-            }
-
-            int lines = 1;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (text[i] == '\n')
-                {
-                    lines++;
-                }
-            }
-
-            return lines;
-        }
 
         private sealed class FrontMatter
         {

@@ -6,6 +6,7 @@ using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Errors;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Settings;
+using MiaoWu.Core.Versions;
 
 namespace MiaoWu.Core.Agents
 {
@@ -28,10 +29,7 @@ namespace MiaoWu.Core.Agents
         /// 投到当前轮次的下一步边界（DSH 的 steer）。空闲时退化为 Queue，
         /// 因为不可能插进一个不存在的活动轮次。
         /// </summary>
-        Steer,
-
-        /// <summary>与 <see cref="Steer"/> 相同，但语义上不负责唤醒（空闲时仍按 Queue 处理）。</summary>
-        Inject
+        Steer
     }
 
     /// <summary>
@@ -183,6 +181,18 @@ namespace MiaoWu.Core.Agents
         public Func<string, int, CancellationToken, Task<string>> TurnCheckpointProvider { get; set; }
 
         /// <summary>
+        /// 轮末改动统计：参数是这一轮的轮号、基线快照 id 与收尾状态，返回本轮改动摘要；
+        /// 返回 <c>null</c> 表示没有改动（不出卡片）。为 <c>null</c> 时不统计。
+        /// 统计失败只记日志，不影响这一轮的完成状态。
+        /// </summary>
+        public Func<TurnChangesRequest, CancellationToken, Task<MiaoWu.Core.Versions.TurnChanges>>
+            TurnChangesRecorder { get; set; }
+        /// <summary>
+        /// 写工具侧的改动捕获（版本扫描排除的路径靠它兜底）。为 <c>null</c> 时只靠快照。
+        /// </summary>
+        public ITurnChangeCapture TurnChangeCapture { get; set; }
+
+        /// <summary>
         /// 会话事件的旁路观察者（桌宠等）。不进入 <see cref="IAgentSession.Subscribe"/>
         /// 的订阅表，所以不影响热会话淘汰；为 <c>null</c> 时只是多一次判空。
         /// </summary>
@@ -249,6 +259,12 @@ namespace MiaoWu.Core.Agents
 
         /// <summary>输入框下方三个读数的快照：会话统计、Token 用量、上下文占用。</summary>
         public SessionMeter Meter { get; set; }
+
+        /// <summary>
+        /// 已统计完的每轮改动（按轮号升序）。重放时 UI 用它把卡片插回该轮末尾；
+        /// 它不占消息计数，也不进模型请求。
+        /// </summary>
+        public IReadOnlyList<MiaoWu.Core.Versions.TurnChanges> TurnChanges { get; set; }
     }
 
     public sealed class AgentRun

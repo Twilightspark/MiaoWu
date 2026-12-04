@@ -1008,6 +1008,8 @@ namespace MiaoWu.App.ViewModels
     {
         private string _statusText;
         private string _summary;
+        private readonly string _callSummary;
+        private readonly bool _keepsCallSummary;
         private string _output;
         private string _errorText;
         private string _fullOutputPath;
@@ -1037,6 +1039,9 @@ namespace MiaoWu.App.ViewModels
             Summary = string.IsNullOrWhiteSpace(presentation.Summary)
                 ? BuildArgumentsSummary(ToolName, ArgumentsJson)
                 : presentation.Summary;
+            _callSummary = Summary;
+            _keepsCallSummary = string.Equals(ToolName, ToolNames.Pwsh, StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(presentation.Summary);
             StatusText = "准备中";
             _isPending = true;
 
@@ -1054,39 +1059,13 @@ namespace MiaoWu.App.ViewModels
         /// <summary>
         /// 工具行的中文标题。DSH 的工具行读起来是动作名而不是工具 ID，
         /// 认不出的工具退回原始名字，避免出现空标题。
+        /// 词表只在 <see cref="ToolPresentationBuilder.TitleOf"/> 维护一份。
         /// </summary>
         public string DisplayName { get; }
 
-        private static readonly System.Collections.Generic.Dictionary<string, string> ToolTitles =
-            new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "read", "读取文件" },
-                { "grep", "搜索文件" },
-                { "glob", "查找文件" },
-                { "edit", "编辑文件" },
-                { "write", "写入文件" },
-                { "pwsh", "执行命令" },
-                { "skill", "加载技能" },
-                { "web_fetch", "抓取网页" },
-                { "working_directory", "工作目录" },
-                { "job_list", "后台任务" },
-                { "job_output", "读取后台输出" },
-                { "job_kill", "终止后台任务" },
-                { "present", "交付文件" },
-                { "create_goal", "建立目标" },
-                { "get_goal", "读取目标" },
-                { "update_goal", "更新目标" }
-            };
-
         public static string GetDisplayName(string toolName)
         {
-            if (string.IsNullOrWhiteSpace(toolName))
-            {
-                return "工具调用";
-            }
-
-            string title;
-            return ToolTitles.TryGetValue(toolName, out title) ? title : toolName;
+            return ToolPresentationBuilder.TitleOf(toolName);
         }
 
         public string ArgumentsJson { get; }
@@ -1110,7 +1089,7 @@ namespace MiaoWu.App.ViewModels
             {
                 if (SetProperty(ref _canUndo, value))
                 {
-                    OnPropertyChanged(nameof(CanUndo));
+                    // SetProperty 已经发过 PropertyChanged，这里只需要让命令重新求值。
                     System.Windows.Input.CommandManager.InvalidateRequerySuggested();
                 }
             }
@@ -1266,9 +1245,14 @@ namespace MiaoWu.App.ViewModels
             Output = ToolFailureGuidance.Strip(result.Content).TrimEnd();
             ErrorText = result.ErrorMessage;
             StatusText = StatusToText(result.Status);
-            Summary = string.IsNullOrWhiteSpace(result.Summary)
-                ? ToolPresentationBuilder.ProjectResult(ToolName, result)
-                : result.Summary;
+
+            // pwsh 行在完成后仍显示 description（与 DSH 的 terminal 行一致）：
+            // 退出码与耗时在展开体的输出头里，行内只靠状态点 / 状态文字表达成败。
+            Summary = _keepsCallSummary
+                ? _callSummary
+                : (string.IsNullOrWhiteSpace(result.Summary)
+                    ? ToolPresentationBuilder.ProjectResult(ToolName, result)
+                    : result.Summary);
         }
 
         public void ApplyMessage(AgentMessage message)
@@ -1712,14 +1696,22 @@ namespace MiaoWu.App.ViewModels
             if (hours > 0)
             {
                 text.Append(hours).Append("小时");
+                if (minutes > 0)
+                {
+                    text.Append(minutes).Append("分");
+                }
             }
-
-            if (total >= 60)
+            else if (minutes > 0)
             {
                 text.Append(minutes).Append("分");
             }
 
-            text.Append(seconds).Append("秒");
+            // 整分 / 整小时不补「0秒」：文档样例是「12秒」「1分5秒」「1小时2分3秒」。
+            if (seconds > 0 || text.Length == 0)
+            {
+                text.Append(seconds).Append("秒");
+            }
+
             return text.ToString();
         }
 
@@ -1800,30 +1792,28 @@ namespace MiaoWu.App.ViewModels
                     continue;
                 }
 
-                string name = tool.ToolName ?? string.Empty;
-                if (name == "read")
+                // 分类词表只在 ToolPresentationBuilder.CategoryOf 维护一份：
+                // 以前这里按工具名字面量判断，新增工具容易漏改。
+                switch (ToolPresentationBuilder.CategoryOf(tool.ToolName))
                 {
-                    read++;
-                }
-                else if (name == "grep" || name == "glob")
-                {
-                    search++;
-                }
-                else if (name == "write" || name == "edit")
-                {
-                    write++;
-                }
-                else if (name == "pwsh")
-                {
-                    command++;
-                }
-                else if (name == "skill")
-                {
-                    skill++;
-                }
-                else
-                {
-                    other++;
+                    case ToolCategory.Read:
+                        read++;
+                        break;
+                    case ToolCategory.Search:
+                        search++;
+                        break;
+                    case ToolCategory.Write:
+                        write++;
+                        break;
+                    case ToolCategory.Command:
+                        command++;
+                        break;
+                    case ToolCategory.Skill:
+                        skill++;
+                        break;
+                    default:
+                        other++;
+                        break;
                 }
             }
 

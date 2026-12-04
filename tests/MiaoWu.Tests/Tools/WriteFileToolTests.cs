@@ -335,6 +335,66 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal("file_too_large", result.ErrorCode);
         }
 
+        [Fact]
+        public void SuccessfulWriteIsCapturedForTheTurn()
+        {
+            var capture = new MiaoWu.Infrastructure.Versions.TurnChangeCapture();
+            var tool = new WriteTool(_backupService, _clock, null, capture);
+            var context = new ToolContext
+            {
+                SessionId = "s1",
+                Turn = 3,
+                WorkspaceRoot = _workspace,
+                Sandbox = new WorkspacePathSandbox(_workspace, FileSystemPathProbe.Instance),
+                Now = _clock.UtcNow
+            };
+
+            ToolCall call = Call("captured.txt", "hello\n");
+            context.ApprovalPreview = tool.Describe(call, context);
+            ToolResult result = tool.ExecuteAsync(call, context, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+
+            Assert.True(result.IsSuccess, result.Content);
+            var taken = capture.Take("s1", 3);
+            Assert.Single(taken);
+            Assert.False(taken[0].Existed);
+            Assert.Empty(taken[0].Before);
+            Assert.Equal("hello\n", Encoding.UTF8.GetString(taken[0].After));
+
+            // 捕获被取走后不再重复上报。
+            Assert.Empty(capture.Take("s1", 3));
+        }
+
+        [Fact]
+        public void RejectedWriteIsNotCaptured()
+        {
+            var capture = new MiaoWu.Infrastructure.Versions.TurnChangeCapture();
+            var tool = new WriteTool(_backupService, _clock, null, capture);
+            string path = Path.Combine(_workspace, "guarded.txt");
+            File.WriteAllText(path, "original", new UTF8Encoding(false));
+
+            var context = new ToolContext
+            {
+                SessionId = "s1",
+                Turn = 1,
+                WorkspaceRoot = _workspace,
+                Sandbox = new WorkspacePathSandbox(_workspace, FileSystemPathProbe.Instance),
+                Now = _clock.UtcNow
+            };
+
+            ToolCall call = Call("guarded.txt", "replacement");
+            context.ApprovalPreview = tool.Describe(call, context);
+            File.WriteAllText(path, "changed by someone else", new UTF8Encoding(false));
+
+            ToolResult result = tool.ExecuteAsync(call, context, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+
+            Assert.Equal("file_changed", result.ErrorCode);
+            Assert.Empty(capture.Take("s1", 1));
+        }
+
         private ToolResult Write(string path, string content)
         {
             ToolApprovalPreview ignored;

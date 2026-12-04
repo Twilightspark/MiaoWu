@@ -37,29 +37,7 @@ namespace MiaoWu.Infrastructure.Storage
                     stream.Flush(true);
                 }
 
-                if (File.Exists(path))
-                {
-                    string backupPath = path + ".bak";
-                    try
-                    {
-                        File.Replace(tempPath, path, backupPath, true);
-                    }
-                    catch (IOException)
-                    {
-                        // 某些文件系统（或目标被占用）不支持 Replace，退回删除后移动。
-                        File.Delete(path);
-                        File.Move(tempPath, path);
-                    }
-                    catch (PlatformNotSupportedException)
-                    {
-                        File.Delete(path);
-                        File.Move(tempPath, path);
-                    }
-                }
-                else
-                {
-                    File.Move(tempPath, path);
-                }
+                Commit(tempPath, path);
             }
             finally
             {
@@ -98,31 +76,67 @@ namespace MiaoWu.Infrastructure.Storage
                     stream.Flush(true);
                 }
 
-                if (File.Exists(path))
-                {
-                    try
-                    {
-                        File.Replace(tempPath, path, path + ".bak", true);
-                    }
-                    catch (IOException)
-                    {
-                        File.Delete(path);
-                        File.Move(tempPath, path);
-                    }
-                    catch (PlatformNotSupportedException)
-                    {
-                        File.Delete(path);
-                        File.Move(tempPath, path);
-                    }
-                }
-                else
-                {
-                    File.Move(tempPath, path);
-                }
+                Commit(tempPath, path);
             }
             finally
             {
                 TryDelete(tempPath);
+            }
+        }
+
+        /// <summary>
+        /// 把临时文件换到目标位置。优先 <see cref="File.Replace(string,string,string,bool)"/>（保留
+        /// <c>.bak</c>）；文件系统不支持时改为“先把原文件改名成 <c>.bak</c>，再把新文件 Move 到位”，
+        /// 失败还能把原文件改回来。以前这条退路是 Delete + Move：原文件已删、新文件未就位时
+        /// 断电 / 崩溃会永久丢文件，而且不产生 <c>.bak</c>。
+        /// </summary>
+        private static void Commit(string tempPath, string path)
+        {
+            if (!File.Exists(path))
+            {
+                File.Move(tempPath, path);
+                return;
+            }
+
+            string backupPath = path + ".bak";
+            try
+            {
+                File.Replace(tempPath, path, backupPath, true);
+                return;
+            }
+            catch (IOException)
+            {
+            }
+            catch (PlatformNotSupportedException)
+            {
+            }
+
+            if (File.Exists(backupPath))
+            {
+                TryDelete(backupPath);
+            }
+
+            File.Move(path, backupPath);
+            try
+            {
+                File.Move(tempPath, path);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
+
+                    File.Move(backupPath, path);
+                }
+                catch (Exception)
+                {
+                }
+
+                throw;
             }
         }
 

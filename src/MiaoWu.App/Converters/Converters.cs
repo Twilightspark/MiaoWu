@@ -136,40 +136,16 @@ namespace MiaoWu.App.Converters
     }
 
     /// <summary>
-    /// 工具名 → 16 网格描边图标几何（DSH 的工具族词表，见 docs/06 §9.5）。
-    /// 先按工具族归类，认不出的回落到 sparkle，不给每个工具单独配图标。
+    /// 工具名 → 16 网格描边图标几何。工具族词表在
+    /// <see cref="MiaoWu.Infrastructure.Tools.ToolPresentationBuilder.IconKeyOf"/> 维护一份，
+    /// 这里只把资源键解析成几何，不给每个工具单独配图标。
     /// </summary>
     public sealed class ToolIconConverter : IValueConverter
     {
-        private static readonly Dictionary<string, string> Icons =
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "read", "Ico.Browse" },
-                { "grep", "Ico.SearchStroke" },
-                { "glob", "Ico.SearchStroke" },
-                { "edit", "Ico.EditStroke" },
-                { "write", "Ico.EditStroke" },
-                { "pwsh", "Ico.Api" },
-                { "skill", "Ico.Sparkle" },
-                { "web_fetch", "Ico.Browse" },
-                { "working_directory", "Ico.Browse" },
-                { "job_list", "Ico.Clock" },
-                { "job_output", "Ico.Clock" },
-                { "job_kill", "Ico.Clock" },
-                { "present", "Ico.Sparkle" },
-                { "create_goal", "Ico.Sparkle" },
-                { "get_goal", "Ico.Sparkle" },
-                { "update_goal", "Ico.Sparkle" }
-            };
-
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            string name = value as string ?? string.Empty;
-            string key;
-            if (!Icons.TryGetValue(name, out key))
-            {
-                key = "Ico.Sparkle";
-            }
+            string key = MiaoWu.Infrastructure.Tools.ToolPresentationBuilder.IconKeyOf(
+                value as string ?? string.Empty);
 
             Application app = Application.Current;
             return app == null ? null : app.TryFindResource(key);

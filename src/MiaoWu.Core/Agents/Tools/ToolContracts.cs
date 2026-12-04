@@ -202,9 +202,6 @@ namespace MiaoWu.Core.Agents.Tools
         /// <summary>截断明细，供 UI 显示“已截断”与“查看完整输出”。</summary>
         public ToolOutputTruncation Truncation { get; set; }
 
-        /// <summary>建议结束本 run；整批工具都为 true 时才生效。</summary>
-        public bool Terminate { get; set; }
-
         public bool IsSuccess
         {
             get { return Status == ToolResultStatus.Succeeded; }
@@ -253,7 +250,7 @@ namespace MiaoWu.Core.Agents.Tools
     /// </summary>
     public sealed class ToolApprovalPreview
     {
-        /// <summary>通知标题，例如“写入文件”或“执行命令”。</summary>
+        /// <summary>通知标题：通常是动作名（“写入文件”“执行命令”）；命令类工具可以用模型生成的一句话描述。</summary>
         public string Title { get; set; }
 
         /// <summary>等宽显示的目标：规范化路径或命令行。</summary>
@@ -288,6 +285,12 @@ namespace MiaoWu.Core.Agents.Tools
     public sealed class ToolContext
     {
         public string SessionId { get; set; }
+
+        /// <summary>
+        /// 当前轮号（会话级递增）。写工具用它把改动记进这一轮的捕获；
+        /// 不在轮次内（例如终端面板）时为 0。
+        /// </summary>
+        public int Turn { get; set; }
 
         public string WorkspaceId { get; set; }
 
@@ -582,27 +585,6 @@ namespace MiaoWu.Core.Agents.Tools
         public bool IsIdempotent { get; set; }
 
         public bool IsOpenWorld { get; set; }
-    }
-
-    /// <summary>
-    /// 工具的可选能力。拆成独立接口而不是往 IAgentTool 加成员，
-    /// 避免破坏已实现的工具与测试。
-    /// </summary>
-    public interface IToolSchemaProvider
-    {
-        /// <summary>JSON Schema 对象文本；直接嵌入请求，不做二次序列化。</summary>
-        string ParametersJson { get; }
-
-        /// <summary>系统提示里的一行，例如“Read file contents”。</summary>
-        string PromptSnippet { get; }
-
-        /// <summary>系统提示规则条目，必须自带工具名。</summary>
-        IReadOnlyList<string> PromptGuidelines { get; }
-    }
-
-    public interface IToolAnnotationsProvider
-    {
-        ToolAnnotations Annotations { get; }
     }
 
     /// <summary>运行时看到的不可变工具声明；从注册表构建，按会话缓存。</summary>

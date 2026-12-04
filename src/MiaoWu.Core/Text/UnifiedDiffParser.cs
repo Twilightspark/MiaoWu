@@ -226,35 +226,7 @@ namespace MiaoWu.Core.Text
         /// </summary>
         private static List<string> SplitLines(string text)
         {
-            List<string> result = new List<string>();
-            int start = 0;
-            int index = 0;
-            while (index < text.Length)
-            {
-                char current = text[index];
-                if (current == '\r' || current == '\n')
-                {
-                    result.Add(text.Substring(start, index - start));
-                    if (current == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
-                    {
-                        index++;
-                    }
-
-                    index++;
-                    start = index;
-                }
-                else
-                {
-                    index++;
-                }
-            }
-
-            if (start < text.Length)
-            {
-                result.Add(text.Substring(start));
-            }
-
-            return result;
+            return TextLines.Split(text);
         }
 
         /// <summary>解析 "@@ -a,b +c,d @@" 里的两个起始行；容忍缺省的行数。</summary>

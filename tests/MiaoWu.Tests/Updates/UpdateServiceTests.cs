@@ -33,6 +33,11 @@ namespace MiaoWu.Tests.Updates
             // 预发布版同数字版本时排在正式版之前。
             Assert.True(UpdateVersions.Compare("0.8.0-beta.1", "0.8.0") < 0);
             Assert.True(UpdateVersions.Compare("0.8.0", "0.8.0-rc.1") > 0);
+            // 预发布段按数字比：beta.10 比 beta.9 新（整串按字符串比会反过来）。
+            Assert.True(UpdateVersions.Compare("0.8.0-beta.10", "0.8.0-beta.9") > 0);
+            Assert.True(UpdateVersions.Compare("0.8.0-rc.2", "0.8.0-rc.10") < 0);
+            // 数字段优先于字母段。
+            Assert.True(UpdateVersions.Compare("0.8.0-beta.1", "0.8.0-beta.alpha") < 0);
             // 镜像里的非版本标签不参与「最新版本」比较。
             Assert.True(UpdateVersions.IsNumericVersion("v0.10.0"));
             Assert.True(UpdateVersions.IsNumericVersion("0.10"));

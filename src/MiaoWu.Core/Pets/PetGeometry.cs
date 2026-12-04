@@ -245,7 +245,11 @@ namespace MiaoWu.Core.Pets
             top = Math.Min(Math.Max(top, minTop), maxTop);
         }
 
-        /// <summary>缩放范围：太小看不清、太大挡住工作区。</summary>
+        /// <summary>
+        /// 缩放范围：太小看不清、太大挡住工作区。上下限只保留
+        /// <see cref="MiaoWu.Core.Settings.PetSettings.MinScale"/> / <c>MaxScale</c> 一处，
+        /// 避免这里 0.5–2.0、设置页 0.6–1.6 两套权威区间。
+        /// </summary>
         public static double NormalizeScale(double scale)
         {
             if (double.IsNaN(scale) || double.IsInfinity(scale))
@@ -253,12 +257,14 @@ namespace MiaoWu.Core.Pets
                 return 1.0;
             }
 
-            if (scale < 0.5)
+            if (scale < MiaoWu.Core.Settings.PetSettings.MinScale)
             {
-                return 0.5;
+                return MiaoWu.Core.Settings.PetSettings.MinScale;
             }
 
-            return scale > 2.0 ? 2.0 : scale;
+            return scale > MiaoWu.Core.Settings.PetSettings.MaxScale
+                ? MiaoWu.Core.Settings.PetSettings.MaxScale
+                : scale;
         }
     }
 }

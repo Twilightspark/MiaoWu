@@ -54,6 +54,12 @@ namespace MiaoWu.App.Pet
         private double _teaserBodyHeight;
         private DateTime _teaserNextHopUtc = DateTime.MinValue;
         private int _teaserFacing = 1;
+
+        /// <summary>进场那一拍正在播「发现逗猫棒」：播完之前猫不跟着逗猫棒跑。</summary>
+        private bool _teaserIntro;
+
+        /// <summary>进场片段的兜底截止时间：扩展包把这条写成循环时也不能把逗猫模式卡死。</summary>
+        private DateTime _teaserIntroUntilUtc = DateTime.MinValue;
         private bool _applied;
         private bool _disposed;
 
@@ -958,6 +964,8 @@ namespace MiaoWu.App.Pet
             _teaserNextHopUtc = DateTime.MinValue;
             _teaserFacing = 0;
             _teaserPhase = PetTeaserPhase.Idle;
+            _teaserIntro = false;
+            _teaserIntroUntilUtc = DateTime.MinValue;
 
             _teaserChase = new PetTeaserChase(minAnchor, maxAnchor, halfWidth);
             _teaserChase.Begin(DateTime.UtcNow, anchorLeft);
@@ -979,6 +987,7 @@ namespace MiaoWu.App.Pet
             _teaserTimer.Start();
 
             PlayTeaserPhase(PetTeaserPhase.Idle);
+            BeginTeaserIntro();
             _services.Logger.Info("pet.teaser", "进入逗猫模式。");
         }
 
@@ -1018,6 +1027,20 @@ namespace MiaoWu.App.Pet
 
             DateTime nowUtc = DateTime.UtcNow;
 
+            // 进场先「发现逗猫棒」：这一两秒里猫只转头看，不追；播完再交给追逐。
+            if (_teaserIntro)
+            {
+                UpdateTeaserFacing(_teaserWandX >= chase.AnchorLeft ? 1 : 0);
+                if (nowUtc < _teaserIntroUntilUtc)
+                {
+                    return;
+                }
+
+                // 兜底：扩展包把这条写成循环时，播完事件永远不会来，不能把模式卡在进场。
+                _teaserIntro = false;
+                PlayTeaserPhase(_teaserPhase);
+            }
+
             // 鼠标停下后没人再喂坐标：超过 140ms 没有新移动就按「静止」算，猫才会收势。
             double speed = (nowUtc - _teaserWandMovedUtc).TotalMilliseconds <= 140
                 ? _teaserWandSpeed
@@ -1029,10 +1052,9 @@ namespace MiaoWu.App.Pet
                 PlaceAtTeaserAnchor();
             }
 
-            if (chase.Phase != PetTeaserPhase.Idle && chase.Facing != _teaserFacing)
+            if (chase.Phase != PetTeaserPhase.Idle)
             {
-                _teaserFacing = chase.Facing;
-                _window.SetFacing(_teaserFacing);
+                UpdateTeaserFacing(chase.Facing);
             }
 
             if (chase.Phase != _teaserPhase)
@@ -1044,11 +1066,53 @@ namespace MiaoWu.App.Pet
             // 逗猫棒举得太高：猫在原地够不着，隔一会儿跳一下。
             if (_teaserPhase == PetTeaserPhase.Pouncing
                 && nowUtc >= _teaserNextHopUtc
-                && _teaserWandY < _teaserGroundTop - _teaserBodyHeight - 24)
+                && _teaserWandY < _teaserGroundTop - _teaserBodyHeight - 24
+                && !IsPlaying(PetSlots.Hop))
             {
                 _teaserNextHopUtc = nowUtc.AddSeconds(1.6);
-                SafeHop();
+                PlayTeaserHop();
             }
+        }
+
+        /// <summary>把朝向翻到 <paramref name="facing"/>（1 = 水平镜像，朝右）。</summary>
+        private void UpdateTeaserFacing(int facing)
+        {
+            if (_window == null || facing == _teaserFacing)
+            {
+                return;
+            }
+
+            _teaserFacing = facing;
+            _window.SetFacing(facing);
+        }
+
+        /// <summary>
+        /// 进模式的第一拍：有「发现逗猫棒」片段就先播一次，播完再让追逐接管。
+        /// 没有这条（没装扩展包）就直接进待机，行为和以前一样。
+        /// </summary>
+        private void BeginTeaserIntro()
+        {
+            PetClip intro = _manifest == null ? null : _manifest.FindBySlot(PetSlots.Spotted);
+            if (intro == null || _player == null || _teaserChase == null)
+            {
+                _teaserIntro = false;
+                return;
+            }
+
+            _teaserIntro = true;
+            _teaserIntroUntilUtc = DateTime.UtcNow
+                + TimeSpan.FromMilliseconds(intro.Frames * intro.FrameInterval.TotalMilliseconds + 600);
+            _player.Play(intro, true);
+            _player.Resume();
+            _window.SetRunBob(false);
+            UpdateTeaserFacing(_teaserWandX >= _teaserChase.AnchorLeft ? 1 : 0);
+        }
+
+        private bool IsPlaying(string slot)
+        {
+            return _player != null
+                && _player.CurrentClip != null
+                && string.Equals(_player.CurrentClip.Slot, slot, StringComparison.Ordinal);
         }
 
         private void PlaceAtTeaserAnchor()
@@ -1082,9 +1146,17 @@ namespace MiaoWu.App.Pet
 
             if (phase == PetTeaserPhase.Chasing)
             {
-                _player.Play(SlotOrIdle(PetSlots.Run), true);
-                _player.Resume();
-                _window.SetRunBob(!SlotExists(PetSlots.Run));
+                // 每次从静止起跑先播一次冲刺，再进跑动循环；没这条就直接跑。
+                PetClip dash = _manifest.FindBySlot(PetSlots.Dash);
+                if (dash != null)
+                {
+                    _player.Play(dash, true);
+                    _player.Resume();
+                    _window.SetRunBob(false);
+                    return;
+                }
+
+                PlayTeaserRun();
                 return;
             }
 
@@ -1097,6 +1169,37 @@ namespace MiaoWu.App.Pet
             }
 
             _player.Play(_manifest.FindBySlot(PetSlots.Idle), true);
+            _player.Resume();
+            _window.SetRunBob(false);
+        }
+
+        /// <summary>跑动循环；没有这条就用待机加轻颠表示在移动。</summary>
+        private void PlayTeaserRun()
+        {
+            if (_player == null)
+            {
+                return;
+            }
+
+            _player.Play(SlotOrIdle(PetSlots.Run), true);
+            _player.Resume();
+            _window.SetRunBob(!SlotExists(PetSlots.Run));
+        }
+
+        /// <summary>够不着时起跳：有扑空片段就播它，没有就让窗口自己跳一下。</summary>
+        private void PlayTeaserHop()
+        {
+            PetClip hop = _manifest == null ? null : _manifest.FindBySlot(PetSlots.Hop);
+            if (hop == null || _player == null)
+            {
+                SafeHop();
+                return;
+            }
+
+            // 落地后再留一段停顿：扑空片段本身约 4 秒，紧跟着再跳会变成连跳。
+            _teaserNextHopUtc = DateTime.UtcNow
+                + TimeSpan.FromMilliseconds(hop.Frames * hop.FrameInterval.TotalMilliseconds + 1200);
+            _player.Play(hop, true);
             _player.Resume();
             _window.SetRunBob(false);
         }
@@ -1125,6 +1228,8 @@ namespace MiaoWu.App.Pet
             _teaserChase = null;
             _teaserPhase = PetTeaserPhase.Idle;
             _teaserFacing = 1;
+            _teaserIntro = false;
+            _teaserIntroUntilUtc = DateTime.MinValue;
 
             PetWandWindow overlay = _teaserWindow;
             _teaserWindow = null;
@@ -1188,6 +1293,37 @@ namespace MiaoWu.App.Pet
             if (_behavior.State == PetState.Teasing)
             {
                 // 跑 / 扑抓是循环片段；真拿到一次性素材也不该由播完事件退出逗猫模式。
+                // 一次性片段各自收尾：发现 → 待机，冲刺 → 跑，扑空 → 扑抓。
+                PetClip clip = _player == null ? null : _player.CurrentClip;
+                string slot = clip == null ? null : clip.Slot;
+
+                if (string.Equals(slot, PetSlots.Spotted, StringComparison.Ordinal))
+                {
+                    _teaserIntro = false;
+                    PlayTeaserPhase(_teaserPhase);
+                    return;
+                }
+
+                if (string.Equals(slot, PetSlots.Dash, StringComparison.Ordinal))
+                {
+                    if (_teaserPhase == PetTeaserPhase.Chasing)
+                    {
+                        PlayTeaserRun();
+                    }
+
+                    return;
+                }
+
+                if (string.Equals(slot, PetSlots.Hop, StringComparison.Ordinal))
+                {
+                    if (_teaserPhase == PetTeaserPhase.Pouncing)
+                    {
+                        PlayTeaserPhase(PetTeaserPhase.Pouncing);
+                    }
+
+                    return;
+                }
+
                 return;
             }
 

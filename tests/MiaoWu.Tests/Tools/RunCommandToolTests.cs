@@ -130,10 +130,13 @@ namespace MiaoWu.Tests.Tools
             ToolApprovalPreview preview = _tool.Describe(call, _context);
 
             Assert.NotNull(preview);
-            Assert.Equal("执行命令", preview.Title);
-            Assert.Contains("验证描述进入审批", preview.Summary);
+            Assert.Equal("验证描述进入审批", preview.Title);
             Assert.Contains("PowerShell", preview.Summary);
+            Assert.DoesNotContain("验证描述进入审批", preview.Summary);
             Assert.False(preview.CanApproveForSession);
+
+            // 旧调用 / 模型没给 description 时仍退回动作名，审批卡不会空标题。
+            Assert.Equal("执行命令", _tool.Describe(Call("Write-Output 1"), _context).Title);
         }
 
         [Fact]

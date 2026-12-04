@@ -90,32 +90,9 @@ namespace MiaoWu.App.Views
                 return;
             }
 
-            List<UIElement> focusable = CollectFocusable(this);
-            if (focusable.Count == 0)
-            {
-                return;
-            }
-
-            UIElement focused = Keyboard.FocusedElement as UIElement;
-            int index = focused == null ? -1 : focusable.IndexOf(focused);
-            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-
-            if (index < 0)
+            if (FocusTrap.MoveFocus(this, (Keyboard.Modifiers & ModifierKeys.Shift) != 0))
             {
                 e.Handled = true;
-                focusable[shift ? focusable.Count - 1 : 0].Focus();
-                return;
-            }
-
-            if (!shift && index == focusable.Count - 1)
-            {
-                e.Handled = true;
-                focusable[0].Focus();
-            }
-            else if (shift && index == 0)
-            {
-                e.Handled = true;
-                focusable[focusable.Count - 1].Focus();
             }
         }
 
@@ -124,37 +101,6 @@ namespace MiaoWu.App.Views
             if (_viewModel != null)
             {
                 _viewModel.CancelCommand.Execute(null);
-            }
-        }
-
-        private static List<UIElement> CollectFocusable(DependencyObject root)
-        {
-            var result = new List<UIElement>();
-            Collect(root, result);
-            return result;
-        }
-
-        private static void Collect(DependencyObject parent, List<UIElement> result)
-        {
-            int count = VisualTreeHelper.GetChildrenCount(parent);
-            for (int i = 0; i < count; i++)
-            {
-                DependencyObject child = VisualTreeHelper.GetChild(parent, i);
-                var element = child as UIElement;
-                if (element != null)
-                {
-                    var control = element as Control;
-                    bool focusable = element.Focusable
-                        && element.IsVisible
-                        && element.IsEnabled
-                        && (control == null || control.IsTabStop);
-                    if (focusable)
-                    {
-                        result.Add(element);
-                    }
-                }
-
-                Collect(child, result);
             }
         }
     }

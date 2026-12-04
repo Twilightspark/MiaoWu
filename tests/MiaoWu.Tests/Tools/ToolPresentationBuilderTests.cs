@@ -45,6 +45,19 @@ namespace MiaoWu.Tests.Tools
         }
 
         [Fact]
+        public void PwshSummaryPrefersTheModelDescription()
+        {
+            // 与 DSH 的 pwsh 工具行一致：摘要用 description（这条命令做什么），
+            // 旧调用没有 description 时退回命令原文。
+            Assert.Equal("列出当前目录文件", ToolPresentationBuilder.ProjectCall(
+                ToolNames.Pwsh,
+                "{\"description\":\"列出当前目录文件\",\"command\":\"Get-ChildItem\"}").Summary);
+            Assert.Equal("Get-ChildItem", ToolPresentationBuilder.ProjectCall(
+                ToolNames.Pwsh,
+                "{\"command\":\"Get-ChildItem\"}").Summary);
+        }
+
+        [Fact]
         public void ResultSummariesDescribeWhatHappened()
         {
             Assert.Equal("已读取 3 行", ToolPresentationBuilder.ProjectResult(

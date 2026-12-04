@@ -40,16 +40,6 @@ namespace MiaoWu.Core.Versions
             return Path.Combine(GetRoot(workspacePath), ObjectsDirectoryName);
         }
 
-        public static string GetSnapshotsDirectory(string workspacePath)
-        {
-            return Path.Combine(GetRoot(workspacePath), SnapshotsDirectoryName);
-        }
-
-        public static string GetTempDirectory(string workspacePath)
-        {
-            return Path.Combine(GetRoot(workspacePath), TempDirectoryName);
-        }
-
         public static string GetTrashDirectory(string workspacePath)
         {
             return Path.Combine(GetRoot(workspacePath), TrashDirectoryName);
@@ -58,11 +48,6 @@ namespace MiaoWu.Core.Versions
         public static string GetIndexFilePath(string workspacePath)
         {
             return Path.Combine(GetRoot(workspacePath), IndexFileName);
-        }
-
-        public static string GetReadmeFilePath(string workspacePath)
-        {
-            return Path.Combine(GetRoot(workspacePath), ReadmeFileName);
         }
 
         /// <summary>某个版本清单的完整路径；非法 id 抛 <see cref="ArgumentException"/>。</summary>
@@ -74,6 +59,11 @@ namespace MiaoWu.Core.Versions
             }
 
             return Path.Combine(GetSnapshotsDirectory(workspacePath), snapshotId + ManifestExtension);
+        }
+
+        private static string GetSnapshotsDirectory(string workspacePath)
+        {
+            return Path.Combine(GetRoot(workspacePath), SnapshotsDirectoryName);
         }
 
         /// <summary>blob 路径：<c>objects\ab\&lt;hash&gt;</c>，前两位分桶。</summary>
@@ -88,16 +78,6 @@ namespace MiaoWu.Core.Versions
                 GetObjectsDirectory(workspacePath),
                 hash.Substring(0, 2),
                 hash);
-        }
-
-        public static string GetObjectBucketDirectory(string workspacePath, string hash)
-        {
-            if (!IsValidHash(hash))
-            {
-                throw new ArgumentException("对象哈希必须是 64 位小写十六进制。", nameof(hash));
-            }
-
-            return Path.Combine(GetObjectsDirectory(workspacePath), hash.Substring(0, 2));
         }
 
         /// <summary>「精确还原」移出的文件落到 <c>trash\&lt;版本 id&gt;\&lt;相对路径&gt;</c>。</summary>
@@ -138,19 +118,6 @@ namespace MiaoWu.Core.Versions
             }
 
             return true;
-        }
-
-        /// <summary>需要创建的全部目录，父目录在前。</summary>
-        public static string[] GetManagedDirectories(string workspacePath)
-        {
-            return new[]
-            {
-                GetRoot(workspacePath),
-                GetObjectsDirectory(workspacePath),
-                GetSnapshotsDirectory(workspacePath),
-                GetTempDirectory(workspacePath),
-                GetTrashDirectory(workspacePath)
-            };
         }
     }
 }

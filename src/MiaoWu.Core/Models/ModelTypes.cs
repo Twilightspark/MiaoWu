@@ -3,19 +3,6 @@ using System.Collections.Generic;
 
 namespace MiaoWu.Core.Models
 {
-    /// <summary>指向某个 Provider 下的某个模型。</summary>
-    public sealed class ModelRef
-    {
-        public string ProviderId { get; set; }
-
-        public string ModelId { get; set; }
-
-        public override string ToString()
-        {
-            return (ProviderId ?? string.Empty) + "/" + (ModelId ?? string.Empty);
-        }
-    }
-
     /// <summary>
     /// 不可变模型目录项。配置变更时整体重建注册表，不原地修改，
     /// 避免一个请求在旧配置下开始、在新配置下结束。

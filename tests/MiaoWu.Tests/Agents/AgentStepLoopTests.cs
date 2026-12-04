@@ -1559,9 +1559,6 @@ namespace MiaoWu.Tests.Agents
                 }
             }
 
-            public void OnOverflow()
-            {
-            }
         }
 
         private sealed class MemoryCredentialStore : ICredentialStore

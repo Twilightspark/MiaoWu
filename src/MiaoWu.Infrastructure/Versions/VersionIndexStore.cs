@@ -6,6 +6,7 @@ using System.Text;
 using MiaoWu.Core.Versions;
 using MiaoWu.Infrastructure.Json;
 using MiaoWu.Infrastructure.Storage;
+using static MiaoWu.Infrastructure.Versions.VersionJson;
 
 namespace MiaoWu.Infrastructure.Versions
 {
@@ -489,57 +490,5 @@ namespace MiaoWu.Infrastructure.Versions
             }
         }
 
-        private static JsonValue StringValue(string value)
-        {
-            return value == null ? JsonValue.Null : JsonValue.From(value);
-        }
-
-        private static string GetString(JsonValue node, string name)
-        {
-            JsonValue value = node == null ? null : node.Get(name);
-            return value == null || value.Kind != JsonKind.String ? null : value.AsString();
-        }
-
-        private static int GetInt(JsonValue node, string name, int fallback)
-        {
-            JsonValue value = node == null ? null : node.Get(name);
-            return value == null || value.Kind != JsonKind.Number ? fallback : value.AsInt(fallback);
-        }
-
-        private static long GetLong(JsonValue node, string name, long fallback)
-        {
-            JsonValue value = node == null ? null : node.Get(name);
-            return value == null || value.Kind != JsonKind.Number ? fallback : value.AsLong(fallback);
-        }
-
-        private static bool GetBoolean(JsonValue node, string name, bool fallback)
-        {
-            JsonValue value = node == null ? null : node.Get(name);
-            return value == null || value.Kind != JsonKind.Boolean ? fallback : value.AsBoolean(fallback);
-        }
-
-        private static DateTimeOffset ParseTimestamp(JsonValue node, DateTimeOffset fallback)
-        {
-            if (node == null || node.Kind != JsonKind.String)
-            {
-                return fallback;
-            }
-
-            DateTimeOffset parsed;
-            return DateTimeOffset.TryParse(
-                node.AsString(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out parsed)
-                ? parsed
-                : fallback;
-        }
-
-        private static string FormatTimestamp(DateTimeOffset value)
-        {
-            return value.ToUniversalTime().ToString(
-                "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
-                CultureInfo.InvariantCulture);
-        }
     }
 }

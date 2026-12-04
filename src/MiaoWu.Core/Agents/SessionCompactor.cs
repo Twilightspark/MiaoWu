@@ -6,7 +6,7 @@ using MiaoWu.Core.Models;
 namespace MiaoWu.Core.Agents
 {
     /// <summary>
-    /// 上下文压缩的提示词与摘要归一化（docs/19 v1）。
+    /// 上下文压缩的提示词与摘要归一化（docs/01 §11.2）。
     ///
     /// 摘要固定七段：目标 / 硬约束 / 决策 / 失败与坑 / 产物 / 未决问题 / 下一步。
     /// 只压增量：第一次压缩取切点之前的全部消息；之后每次把旧摘要作为“已知事实”，
@@ -33,7 +33,7 @@ namespace MiaoWu.Core.Agents
         public const int MinSummaryChars = 24;
 
         /// <summary>
-        /// 独立压缩请求的兜底系统提示。正常路径复用会话主系统提示（docs/19 §6.3），
+        /// 独立压缩请求的兜底系统提示。正常路径复用会话主系统提示（docs/01 §11.2），
         /// 只有测试或没有主提示时才用它。
         /// </summary>
         public const string SystemPrompt =

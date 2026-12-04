@@ -409,7 +409,9 @@ namespace MiaoWu.App.ViewModels
         {
             JsonValue root = JsonValue.NewObject();
             root["command"] = JsonValue.From(command);
-            root["description"] = JsonValue.From("终端命令");
+
+            // 终端面板是用户手输命令，没有模型生成的一句话描述：不写 description，
+            // 审批标题与工具行会退回「执行命令」/命令原文，避免显示成泛泛的“终端命令”。
             return JsonWriter.Write(root);
         }
     }

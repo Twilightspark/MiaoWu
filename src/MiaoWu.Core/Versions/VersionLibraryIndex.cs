@@ -144,12 +144,31 @@ namespace MiaoWu.Core.Versions
             if (string.Equals(HeadSnapshotId, snapshotId, StringComparison.Ordinal))
             {
                 HeadSnapshotId = null;
-                if (!string.IsNullOrEmpty(HeadBranch)
-                    && !Refs.ContainsKey(HeadBranch)
-                    && Refs.ContainsKey(VersionBranchNames.Main))
+            }
+
+            // 删掉的可能正好是当前分支的最新版本：分支引用被移除后，HeadBranch 不能继续
+            // 指向一个不存在的分支（分支列表会没有任何 IsCurrent，下一次快照还会把旧分支名
+            // “复活”）。回落到 main，没有 main 时取剩下的第一个分支。
+            if (!string.IsNullOrEmpty(HeadBranch) && (Refs == null || !Refs.ContainsKey(HeadBranch)))
+            {
+                HeadBranch = null;
+                if (Refs != null && Refs.Count > 0)
                 {
-                    HeadBranch = VersionBranchNames.Main;
+                    if (Refs.ContainsKey(VersionBranchNames.Main))
+                    {
+                        HeadBranch = VersionBranchNames.Main;
+                    }
+                    else
+                    {
+                        foreach (string name in Refs.Keys)
+                        {
+                            HeadBranch = name;
+                            break;
+                        }
+                    }
                 }
+
+                HeadSnapshotId = HeadBranch == null ? null : Refs[HeadBranch];
             }
         }
     }

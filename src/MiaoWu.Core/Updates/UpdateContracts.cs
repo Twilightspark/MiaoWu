@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MiaoWu.Core.Workspaces;
 
 namespace MiaoWu.Core.Updates
 {
@@ -98,13 +99,6 @@ namespace MiaoWu.Core.Updates
         private const int MaxFileNameLength = 120;
         private const string FallbackSuffix = "-setup.exe";
 
-        private static readonly string[] ReservedNames =
-        {
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
-        };
-
         /// <summary>
         /// 资产优先级：3 = 日常安装包，2 = 离线全量包，1 = 其它 exe，0 = 不是安装包。
         /// 卸载程序（unins*）与 zip / 校验文件不参与。
@@ -147,7 +141,7 @@ namespace MiaoWu.Core.Updates
             var builder = new StringBuilder(name.Length);
             foreach (char c in name)
             {
-                builder.Append(IsInvalidFileNameChar(c) ? '_' : c);
+                builder.Append(FileNameRules.IsInvalidChar(c) ? '_' : c);
             }
 
             string value = builder.ToString().Trim().TrimEnd('.', ' ');
@@ -169,7 +163,7 @@ namespace MiaoWu.Core.Updates
             }
 
             string stem = Path.GetFileNameWithoutExtension(value);
-            if (IsReservedName(stem))
+            if (FileNameRules.IsReservedName(stem))
             {
                 value = "_" + value;
             }
@@ -190,35 +184,6 @@ namespace MiaoWu.Core.Updates
 
             string safeVersion = builder.Length == 0 ? "update" : builder.ToString();
             return "MiaoWu-" + safeVersion + FallbackSuffix;
-        }
-
-        private static bool IsInvalidFileNameChar(char c)
-        {
-            if (c < 32)
-            {
-                return true;
-            }
-
-            return c == '<' || c == '>' || c == ':' || c == '"'
-                || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*';
-        }
-
-        private static bool IsReservedName(string stem)
-        {
-            if (string.IsNullOrEmpty(stem))
-            {
-                return false;
-            }
-
-            foreach (string reserved in ReservedNames)
-            {
-                if (string.Equals(stem, reserved, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
     }
 
@@ -291,10 +256,73 @@ namespace MiaoWu.Core.Updates
                     return preA ? -1 : 1;
                 }
 
-                return string.Compare(suffixA, suffixB, StringComparison.OrdinalIgnoreCase);
+                return ComparePrerelease(suffixA, suffixB);
             }
 
             return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 预发布后缀按 `.` 拆段比较：纯数字段按整数比（beta.10 &gt; beta.9），
+        /// 数字段优先于字母段（语义化版本），其余按序数比较；段数少的更旧。
+        /// 整串按字符串比会把 beta.10 判成比 beta.9 旧。
+        /// </summary>
+        private static int ComparePrerelease(string left, string right)
+        {
+            string[] a = (left ?? string.Empty).TrimStart('-', '+').Split('.');
+            string[] b = (right ?? string.Empty).TrimStart('-', '+').Split('.');
+            int count = Math.Max(a.Length, b.Length);
+            for (int i = 0; i < count; i++)
+            {
+                string x = i < a.Length ? a[i] : null;
+                string y = i < b.Length ? b[i] : null;
+                if (x == null)
+                {
+                    return y == null ? 0 : -1;
+                }
+
+                if (y == null)
+                {
+                    return 1;
+                }
+
+                int numericX;
+                int numericY;
+                bool isNumericX = int.TryParse(
+                    x,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out numericX);
+                bool isNumericY = int.TryParse(
+                    y,
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out numericY);
+
+                if (isNumericX && isNumericY)
+                {
+                    int numeric = numericX.CompareTo(numericY);
+                    if (numeric != 0)
+                    {
+                        return numeric;
+                    }
+
+                    continue;
+                }
+
+                if (isNumericX != isNumericY)
+                {
+                    return isNumericX ? -1 : 1;
+                }
+
+                int ordinal = string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
+                if (ordinal != 0)
+                {
+                    return ordinal;
+                }
+            }
+
+            return 0;
         }
 
         /// <summary>

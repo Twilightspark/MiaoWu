@@ -48,6 +48,24 @@ namespace MiaoWu.Core.Pets
         /// <summary>逗猫模式：追上逗猫棒后站着连续扑抓（循环）。没有就退回待机。</summary>
         public const string Pounce = "pounce";
 
+        /// <summary>
+        /// 逗猫模式：刚进模式时发现逗猫棒、起身（单次，播完回待机）。
+        /// 没有这条就直接进待机，等逗猫棒晃起来再追。
+        /// </summary>
+        public const string Spotted = "spotted";
+
+        /// <summary>
+        /// 逗猫模式：每次从静止开始追时的起跑冲刺（单次，播完接 <see cref="Run"/>）。
+        /// 没有这条就直接播跑动片段。
+        /// </summary>
+        public const string Dash = "dash";
+
+        /// <summary>
+        /// 逗猫模式：逗猫棒举得太高、够不着时的起跳扑空（单次，播完回 <see cref="Pounce"/>）。
+        /// 没有这条就让窗口自己跳一下。
+        /// </summary>
+        public const string Hop = "hop";
+
         public static bool IsKnown(string slot)
         {
             return string.Equals(slot, Idle, StringComparison.Ordinal)
@@ -61,7 +79,10 @@ namespace MiaoWu.Core.Pets
                 || string.Equals(slot, Done, StringComparison.Ordinal)
                 || string.Equals(slot, Error, StringComparison.Ordinal)
                 || string.Equals(slot, Run, StringComparison.Ordinal)
-                || string.Equals(slot, Pounce, StringComparison.Ordinal);
+                || string.Equals(slot, Pounce, StringComparison.Ordinal)
+                || string.Equals(slot, Spotted, StringComparison.Ordinal)
+                || string.Equals(slot, Dash, StringComparison.Ordinal)
+                || string.Equals(slot, Hop, StringComparison.Ordinal);
         }
     }
 
@@ -294,6 +315,12 @@ namespace MiaoWu.Core.Pets
             }
         }
 
+        /// <summary>
+        /// 缺帧数据时的兜底占用格。共享一份常量：以前每次调用都 new 20×15 的布尔数组，
+        /// 鼠标移动时逐帧调用会持续分配。
+        /// </summary>
+        private static readonly PetFrameMask FallbackMask = PetFrameMask.Everything(20, 15);
+
         /// <summary>取第 index 帧的占用格；缺数据时退回整块画布。</summary>
         public PetFrameMask MaskAt(int index)
         {
@@ -302,7 +329,7 @@ namespace MiaoWu.Core.Pets
                 return Masks[index];
             }
 
-            return PetFrameMask.Everything(20, 15);
+            return FallbackMask;
         }
     }
 
@@ -377,27 +404,6 @@ namespace MiaoWu.Core.Pets
                 && height == CanvasHeight
                 && Math.Abs(anchorX - AnchorX) <= 0.75
                 && Math.Abs(anchorY - AnchorY) <= 0.75;
-        }
-
-        /// <summary>同一个 slot 有几条片段：扩展包会给待机 / 点击这类槽位加变体。</summary>
-        public int CountBySlot(string slot)
-        {
-            if (Clips == null || string.IsNullOrEmpty(slot))
-            {
-                return 0;
-            }
-
-            int count = 0;
-            foreach (PetClip clip in Clips)
-            {
-                if (clip != null && clip.Frames > 0
-                    && string.Equals(clip.Slot, slot, StringComparison.Ordinal))
-                {
-                    count++;
-                }
-            }
-
-            return count;
         }
 
         /// <summary>

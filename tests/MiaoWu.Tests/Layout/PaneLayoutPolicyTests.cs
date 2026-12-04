@@ -40,17 +40,6 @@ namespace MiaoWu.Tests.Layout
         }
 
         [Fact]
-        public void MiddleHitsMinimumAt1152()
-        {
-            PaneLayout layout = _policy.Compute(1152, false);
-
-            Assert.Equal(280, layout.Left, 3);
-            Assert.Equal(480, layout.Middle, 3);
-            Assert.Equal(384, layout.Right, 3);
-            Assert.False(layout.Degraded);
-        }
-
-        [Fact]
         public void MinimumWindowSizeComesFromPaneContent()
         {
             Assert.Equal(1152, _policy.MinimumWindowWidth, 3);

@@ -211,6 +211,31 @@ namespace MiaoWu.Tests.Versions
         }
 
         [Fact]
+        public void DeletingTheBranchHeadFallsBackToAnExistingBranch()
+        {
+            _workspace.WriteFile("a.txt", "one");
+            VersionSnapshot first = Snapshot(VersionTrigger.Manual);
+            _service.CreateBranchAsync("experiment", first.Id, None).GetAwaiter().GetResult();
+
+            _workspace.Clock.Advance(TimeSpan.FromMinutes(1));
+            _workspace.WriteFile("a.txt", "two");
+            VersionSnapshot second = Snapshot(VersionTrigger.Auto);
+            Assert.Equal("main", _service.GetStatusAsync(None).Result.HeadBranch);
+
+            // 删掉 main 的最新版本（也是当前分支头）：main 的 ref 会被移除，
+            // HeadBranch 必须回落到仍然存在的分支，而不是悬空。
+            _service.SetPinnedAsync(second.Id, true, None).GetAwaiter().GetResult();
+            _service.DeleteAsync(second.Id, None).GetAwaiter().GetResult();
+
+            VersionsStatus status = _service.GetStatusAsync(None).Result;
+            Assert.Equal("experiment", status.HeadBranch);
+            Assert.Equal(first.Id, status.HeadSnapshotId);
+            Assert.Contains(
+                _service.ListBranchesAsync(None).Result,
+                branch => branch.IsCurrent);
+        }
+
+        [Fact]
         public void IndexIsRebuiltWhenMissing()
         {
             _workspace.WriteFile("a.txt", "one");

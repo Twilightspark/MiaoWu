@@ -49,9 +49,10 @@ namespace MiaoWu.Infrastructure.Tools
         {
             get
             {
-                return "在工作区内执行 PowerShell 命令（Windows PowerShell，无 profile）。参数：command（必填）、"
-                    + "description（可选，一句话说明这条命令做什么）、timeoutMs（默认 120000，最大 600000）、"
+                return "在工作区内执行 PowerShell 命令（Windows PowerShell，无 profile）。参数：description（必填，主动语态一句话说明这条命令做什么，"
+                    + "5–10 个词，会显示在工具行与审批标题上）、command（必填）、timeoutMs（默认 120000，最大 600000）、"
                     + "workdir（相对工作区根或会话工作目录）、run_in_background（后台执行，返回 job id）。"
+                    + "先写 description 再写 command。"
                     + "输出上限 1 MB；命令默认需要审批（“完全权限”档会跳过，“默认权限”档在沙箱可用时自动执行）；"
                     + "沙箱内只能写工作区，写到工作区外会被系统拒绝；取消或超时会终止整个进程树；"
                     + "非零退出码会以 [exit code: N] 结尾。";
@@ -102,17 +103,23 @@ namespace MiaoWu.Infrastructure.Tools
         {
             CommandPlan plan = Prepare(call, context);
 
-            string summary = string.IsNullOrWhiteSpace(plan.DescriptionText)
-                ? "PowerShell · 目录：" + plan.WorkingDirectoryDisplay
-                : plan.DescriptionText + " · PowerShell · 目录：" + plan.WorkingDirectoryDisplay;
+            // 与 DSH 的 pwsh 行一致：审批标题用 description（这条命令做什么），
+            // 命令本身仍是等宽目标；没有 description 的旧调用退回“执行命令”。
+            string description = (plan.DescriptionText ?? string.Empty)
+                .Replace("\r", " ")
+                .Replace("\n", " ")
+                .Trim();
+            string summary = "PowerShell · 目录：" + plan.WorkingDirectoryDisplay
+                + " · 超时：" + (plan.TimeoutMs / 1000).ToString(CultureInfo.InvariantCulture)
+                + " 秒 · 输出上限 1 MB · 命令不可撤销";
 
             return new ToolApprovalPreview
             {
-                Title = "执行命令",
+                Title = string.IsNullOrWhiteSpace(description)
+                    ? "执行命令"
+                    : Shorten(description, 80),
                 Target = plan.Command,
-                Summary = summary
-                    + " · 超时：" + (plan.TimeoutMs / 1000).ToString(CultureInfo.InvariantCulture)
-                    + " 秒 · 输出上限 1 MB · 命令不可撤销",
+                Summary = summary,
                 CanApproveForSession = false,
                 CanShowDiff = false,
                 ScopeKey = null,

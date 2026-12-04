@@ -770,6 +770,45 @@ namespace MiaoWu.Infrastructure.Conversations
         }
 
         /// <summary>
+        /// 追加一条轮次改动摘要（<c>turn.changes</c>）。与检查点一样不影响消息计数，
+        /// 只顺带把会话更新时间往前推；同一轮重复统计时重放以最后一条为准。
+        /// </summary>
+        public Task AppendTurnChangesAsync(
+            string sessionId,
+            MiaoWu.Core.Versions.TurnChanges changes,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(sessionId);
+            if (changes == null)
+            {
+                throw new ArgumentNullException(nameof(changes));
+            }
+
+            string path = RequireSessionFile(sessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
+            lock (GetSessionGate(sessionId))
+            {
+                JsonValue body = ConversationJson.WriteTurnChanges(changes);
+                AppendEvent(sessionId, path, now, "turn.changes", body);
+
+                lock (_indexGate)
+                {
+                    ConversationIndex index = GetIndexUnsafe();
+                    ConversationIndexEntry entry = FindEntry(index, sessionId);
+                    if (entry != null)
+                    {
+                        entry.UpdatedAt = now;
+                        MarkIndexDirty(index, persist: true);
+                    }
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
         /// 从一条用户提问处把会话分叉成新文件：只复制这条提问之前的消息前缀，
         /// 新会话首行带 <c>fork</c> 元数据；原会话完全不受影响。
         /// </summary>
@@ -971,7 +1010,7 @@ namespace MiaoWu.Infrastructure.Conversations
         }
 
         /// <summary>
-        /// 删除会话；如果它是某个分支的父会话，会连同整棵子树一起删除（docs/18 §7.4）。
+        /// 删除会话；如果它是某个分支的父会话，会连同整棵子树一起删除（docs/01 §11.3）。
         /// 运行中的分支由调用方（运行时 / 左栏）先拒绝，存储层不做静默取消。
         /// </summary>
         public Task DeleteAsync(string sessionId, CancellationToken cancellationToken)
@@ -1258,6 +1297,24 @@ namespace MiaoWu.Infrastructure.Conversations
                                 if (MiaoWu.Core.Versions.VersionIds.IsValid(checkpointSnapshot))
                                 {
                                     pendingCheckpoints.Enqueue(checkpointSnapshot);
+                                }
+
+                                break;
+                            }
+
+                        case "turn.changes":
+                            {
+                                MiaoWu.Core.Versions.TurnChanges recorded =
+                                    ConversationJson.ReadTurnChanges(evt);
+                                if (recorded != null)
+                                {
+                                    if (recorded.At == default(DateTimeOffset))
+                                    {
+                                        recorded.At = timestamp;
+                                    }
+
+                                    // 同一轮重试后会再记一条：后写的覆盖先写的。
+                                    transcript.TurnChanges[recorded.Turn] = recorded;
                                 }
 
                                 break;

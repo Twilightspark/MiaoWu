@@ -37,7 +37,7 @@ namespace MiaoWu.Core.Agents
     }
 
     /// <summary>
-    /// 消息内容块。P3 只使用 text / thinking；image 与 toolCall 为 P3.5 / P4 预留，
+    /// 消息内容块。text / thinking / image / toolCall 都是活跃路径（图片附件、工具回合都会用到），
     /// 序列化时保留未知字段，避免旧版本读写新版本会话时丢数据。
     /// </summary>
     public sealed class AgentContentBlock

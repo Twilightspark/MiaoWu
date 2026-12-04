@@ -127,6 +127,9 @@ namespace MiaoWu.Tests.Tools
             var writer = new ToolAuditLogWriter(file);
 
             writer.Write(Entry(DateTimeOffset.UtcNow, "read", ToolRisk.Low, "auto"));
+
+            // 目标路径其实是文件：写入失败必须被吞掉（不抛），且原有内容不受影响。
+            Assert.Equal("x", File.ReadAllText(file));
         }
 
         [Fact]

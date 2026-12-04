@@ -76,14 +76,6 @@ namespace MiaoWu.Core.Agents
             }
         }
 
-        public void MarkOverflow()
-        {
-            lock (_gate)
-            {
-                _overflow = true;
-            }
-        }
-
         public void Clear()
         {
             lock (_gate)

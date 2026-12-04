@@ -94,11 +94,7 @@ namespace MiaoWu.Infrastructure.Storage
                     "windowPlacementSaved",
                     ui.Get("windowWidth") != null && ui.Get("windowHeight") != null);
                 value.WindowMaximized = GetBool(ui, "windowMaximized", false);
-                value.LeftPaneWidth = GetDouble(ui, "leftPaneWidth", value.LeftPaneWidth);
                 value.RightPaneWidth = GetDouble(ui, "rightPaneWidth", value.RightPaneWidth);
-                value.IsRightPaneCollapsed = GetBool(ui, "rightPaneCollapsed", false);
-                value.Theme = GetString(ui, "theme") ?? value.Theme;
-                value.Language = GetString(ui, "language") ?? value.Language;
                 value.ActiveWorkspaceId = GetString(ui, "activeWorkspaceId");
                 value.ActiveSessionId = GetString(ui, "activeSessionId");
                 value.ActiveFilePath = GetString(ui, "activeFilePath");
@@ -214,14 +210,6 @@ namespace MiaoWu.Infrastructure.Storage
                 value.MaxOutputTokens = maxOutput.AsInt(value.MaxOutputTokens ?? 0);
             }
 
-            JsonValue toolOutput = node.Get("toolOutput");
-            if (toolOutput != null && toolOutput.Kind == JsonKind.Object)
-            {
-                value.ToolOutput.MaxLines = GetInt(toolOutput, "maxLines", value.ToolOutput.MaxLines);
-                value.ToolOutput.MaxBytes = GetInt(toolOutput, "maxBytes", value.ToolOutput.MaxBytes);
-                value.ToolOutput.SpillToFile = GetBool(toolOutput, "spillToFile", value.ToolOutput.SpillToFile);
-            }
-
             JsonValue versions = node.Get("versions");
             if (versions != null && versions.Kind == JsonKind.Object)
             {
@@ -234,6 +222,10 @@ namespace MiaoWu.Infrastructure.Storage
                     versions,
                     "captureOnTurnStart",
                     value.Versions.CaptureOnTurnStart);
+                value.Versions.CaptureOnTurnEnd = GetBool(
+                    versions,
+                    "captureOnTurnEnd",
+                    value.Versions.CaptureOnTurnEnd);
                 value.Versions.MaxSnapshots = GetInt(
                     versions,
                     "maxSnapshots",
@@ -265,6 +257,23 @@ namespace MiaoWu.Infrastructure.Storage
                         }
                     }
                 }
+            }
+
+            JsonValue turnChanges = node.Get("turnChanges");
+            if (turnChanges != null && turnChanges.Kind == JsonKind.Object)
+            {
+                value.TurnChanges.MaxFiles = GetInt(
+                    turnChanges,
+                    "maxFiles",
+                    value.TurnChanges.MaxFiles);
+                value.TurnChanges.MaxFileBytes = GetInt(
+                    turnChanges,
+                    "maxFileBytes",
+                    value.TurnChanges.MaxFileBytes);
+                value.TurnChanges.PreviewMaxLines = GetInt(
+                    turnChanges,
+                    "previewMaxLines",
+                    value.TurnChanges.PreviewMaxLines);
             }
 
             JsonValue context = node.Get("context");
@@ -408,11 +417,7 @@ namespace MiaoWu.Infrastructure.Storage
             ui["windowHeight"] = JsonValue.From(value.WindowHeight);
             ui["windowPlacementSaved"] = JsonValue.From(value.WindowPlacementSaved);
             ui["windowMaximized"] = JsonValue.From(value.WindowMaximized);
-            ui["leftPaneWidth"] = JsonValue.From(value.LeftPaneWidth);
             ui["rightPaneWidth"] = JsonValue.From(value.RightPaneWidth);
-            ui["rightPaneCollapsed"] = JsonValue.From(value.IsRightPaneCollapsed);
-            ui["theme"] = StringValue(value.Theme);
-            ui["language"] = StringValue(value.Language);
             ui["activeWorkspaceId"] = StringValue(value.ActiveWorkspaceId);
             ui["activeSessionId"] = StringValue(value.ActiveSessionId);
             ui["activeFilePath"] = StringValue(value.ActiveFilePath);
@@ -505,16 +510,11 @@ namespace MiaoWu.Infrastructure.Storage
             agent["updateUrl"] = StringValue(agentValue.UpdateUrl);
             agent["mirrorUrl"] = StringValue(agentValue.MirrorUrl);
 
-            JsonValue toolOutput = JsonValue.NewObject();
-            toolOutput["maxLines"] = JsonValue.From(agentValue.ToolOutput.MaxLines);
-            toolOutput["maxBytes"] = JsonValue.From(agentValue.ToolOutput.MaxBytes);
-            toolOutput["spillToFile"] = JsonValue.From(agentValue.ToolOutput.SpillToFile);
-            agent["toolOutput"] = toolOutput;
-
             JsonValue versions = JsonValue.NewObject();
             versions["enabled"] = JsonValue.From(agentValue.Versions.Enabled);
             versions["intervalMinutes"] = JsonValue.From(agentValue.Versions.IntervalMinutes);
             versions["captureOnTurnStart"] = JsonValue.From(agentValue.Versions.CaptureOnTurnStart);
+            versions["captureOnTurnEnd"] = JsonValue.From(agentValue.Versions.CaptureOnTurnEnd);
             versions["maxSnapshots"] = JsonValue.From(agentValue.Versions.MaxSnapshots);
             versions["maxBytes"] = JsonValue.From(agentValue.Versions.MaxBytes);
             versions["maxFileBytes"] = JsonValue.From(agentValue.Versions.MaxFileBytes);
@@ -531,6 +531,13 @@ namespace MiaoWu.Infrastructure.Storage
 
             versions["excludes"] = excludes;
             agent["versions"] = versions;
+
+            TurnChangesSettings turnChangesValue = TurnChangesSettings.Normalize(agentValue.TurnChanges);
+            JsonValue turnChanges = JsonValue.NewObject();
+            turnChanges["maxFiles"] = JsonValue.From(turnChangesValue.MaxFiles);
+            turnChanges["maxFileBytes"] = JsonValue.From(turnChangesValue.MaxFileBytes);
+            turnChanges["previewMaxLines"] = JsonValue.From(turnChangesValue.PreviewMaxLines);
+            agent["turnChanges"] = turnChanges;
 
             ContextSettings contextValue = ContextSettings.Normalize(agentValue.Context);
             JsonValue context = JsonValue.NewObject();

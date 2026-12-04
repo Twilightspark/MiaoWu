@@ -670,6 +670,63 @@
             <Setter Property="Margin" Value="0" />
         </Style>
 
+        <!-- 每轮改动卡片：头部 60 与文件行 24 都可点，悬停给浅底；行内左路径、右缘统计。 -->
+        <Style x:Key="Chat.TurnChangesButton" TargetType="Button" BasedOn="{StaticResource Chat.Row}">
+            <Setter Property="Height" Value="{StaticResource Metric.TurnChanges.Row}" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Chat.TurnChangesHeader"
+               TargetType="Button"
+               BasedOn="{StaticResource Chat.TurnChangesButton}">
+            <Setter Property="Height" Value="{StaticResource Metric.TurnChanges.Header}" />
+            <Setter Property="Padding" Value="10,0" />
+        </Style>
+
+        <!-- diff 预览行：新增绿、删除红、hunk 蓝，文件头用 tertiary。 -->
+        <Style x:Key="Chat.DiffLine" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Font.Family.Code}" />
+            <Setter Property="FontSize" Value="{StaticResource Font.Code.Size}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsAdded}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsRemoved}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsHunk}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.DiffHunk}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMeta}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- 过程行的左侧开关：收起时是原始图标；悬停 / 键盘焦点把图标换成展开箭头；
              展开后一直保持收起箭头，行尾不再重复一个箭头。 -->
         <Style x:Key="Chat.ToolGlyph" TargetType="Path" BasedOn="{StaticResource Chat.Icon}">
@@ -849,6 +906,223 @@
                            TextWrapping="Wrap"
                            Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
+        </DataTemplate>
+
+        <!-- 每轮改动卡片：轮末出现一次，默认 4 行、可展开；点行在右栏版本页定位该文件，
+             悬停 500ms 弹 diff 预览。数字用千分位（+1,022 / -341）。 -->
+        <DataTemplate DataType="{x:Type vm:TurnChangesChatItemViewModel}">
+            <Border Margin="0,4,0,0"
+                    Background="{DynamicResource Brush.Canvas}"
+                    BorderBrush="{DynamicResource Brush.Line}"
+                    BorderThickness="0.5"
+                    CornerRadius="{StaticResource Radius.Card}"
+                    ClipToBounds="True"
+                    AutomationProperties.Name="{Binding AutomationName}">
+                <StackPanel>
+                    <Button Style="{StaticResource Chat.TurnChangesHeader}"
+                            Command="{Binding OpenReviewCommand}"
+                            ToolTip="{x:Static res:Strings.TurnChangesOpenToolTip}"
+                            AutomationProperties.Name="{Binding AutomationName}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Width="{StaticResource Metric.TurnChanges.Tile}"
+                                    Height="{StaticResource Metric.TurnChanges.Tile}"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource Brush.Sel2}"
+                                    CornerRadius="{StaticResource Radius.Button}">
+                                <Path Width="16"
+                                      Height="16"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Style="{StaticResource Icon.Stroke.Exact}"
+                                      Stroke="{DynamicResource Brush.Text2}"
+                                      Data="{StaticResource Ico.Edit}" />
+                            </Border>
+
+                            <StackPanel Grid.Column="1"
+                                        Margin="10,0,8,0"
+                                        VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}"
+                                           Style="{StaticResource Text.H3}"
+                                           Foreground="{DynamicResource Brush.Text}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Margin="0,1,0,0"
+                                           Style="{StaticResource Text.Meta}"
+                                           Foreground="{DynamicResource Brush.Text3}">
+                                    <Run Text="第 " />
+                                    <Run Text="{Binding Turn, Mode=OneWay}" />
+                                    <Run Text=" 轮 · " />
+                                    <Run Text="{Binding TimeText, Mode=OneWay}" />
+                                </TextBlock>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal">
+                                <TextBlock Text="{Binding AddedText}"
+                                           FontFamily="{StaticResource Font.Family.Code}"
+                                           FontSize="{StaticResource Font.Code.Size}"
+                                           Foreground="{DynamicResource Brush.Success}" />
+                                <TextBlock Margin="8,0,0,0"
+                                           Text="{Binding DeletedText}"
+                                           FontFamily="{StaticResource Font.Family.Code}"
+                                           FontSize="{StaticResource Font.Code.Size}"
+                                           Foreground="{DynamicResource Brush.Danger}" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+
+                    <Border Height="1" Background="{DynamicResource Brush.Line}" />
+
+                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding Files}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Button Style="{StaticResource Chat.TurnChangesButton}"
+                                            Command="{Binding OpenCommand}"
+                                            ToolTip="{x:Static res:Strings.TurnChangesRowToolTip}"
+                                            AutomationProperties.Name="{Binding AutomationName}"
+                                            Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}"
+                                            MouseEnter="OnTurnChangeRowEnter"
+                                            MouseLeave="OnTurnChangeRowLeave">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="{x:Static res:Strings.TurnChangesReveal}"
+                                                          Command="{Binding RevealCommand}" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock Grid.Column="0"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding Display}"
+                                                       Style="{StaticResource Text.Meta}"
+                                                       Foreground="{DynamicResource Brush.Text3}"
+                                                       TextTrimming="CharacterEllipsis" />
+
+                                            <TextBlock Grid.Column="1"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding AddedText}"
+                                                       FontFamily="{StaticResource Font.Family.Code}"
+                                                       FontSize="{StaticResource Font.Code.Size}"
+                                                       Foreground="{DynamicResource Brush.Success}"
+                                                       Visibility="{Binding HasCounts, Converter={StaticResource BoolToVisibility}}" />
+
+                                            <TextBlock Grid.Column="2"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding DeletedText}"
+                                                       FontFamily="{StaticResource Font.Family.Code}"
+                                                       FontSize="{StaticResource Font.Code.Size}"
+                                                       Foreground="{DynamicResource Brush.Danger}"
+                                                       Visibility="{Binding HasCounts, Converter={StaticResource BoolToVisibility}}" />
+
+                                            <TextBlock Grid.Column="3"
+                                                       Margin="8,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding StatusText}"
+                                                       Style="{StaticResource Text.Meta}"
+                                                       Foreground="{DynamicResource Brush.Text3}"
+                                                       Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                                        </Grid>
+                                    </Button>
+
+                                    <!-- 悬停 500ms 的 diff 预览：不抢焦点、不吞鼠标，离开行即关。 -->
+                                    <Popup IsOpen="{Binding IsPreviewOpen, Mode=TwoWay}"
+                                           Placement="Mouse"
+                                           HorizontalOffset="14"
+                                           VerticalOffset="12"
+                                           AllowsTransparency="True"
+                                           StaysOpen="True"
+                                           Focusable="False"
+                                           IsHitTestVisible="False">
+                                        <Border Width="480"
+                                                MaxHeight="{StaticResource Metric.TurnChanges.PreviewMaxHeight}"
+                                                Padding="10,8"
+                                                Background="{DynamicResource Brush.Tab}"
+                                                BorderBrush="{DynamicResource Brush.Line}"
+                                                BorderThickness="1"
+                                                CornerRadius="{StaticResource Radius.Card}">
+                                            <Grid>
+                                                <TextBlock Text="{x:Static res:Strings.TurnChangesPreviewLoading}"
+                                                           Style="{StaticResource Text.Meta}"
+                                                           Foreground="{DynamicResource Brush.Text3}"
+                                                           Visibility="{Binding IsPreviewLoading, Converter={StaticResource BoolToVisibility}}" />
+
+                                                <TextBlock Text="{Binding PreviewStatus}"
+                                                           Style="{StaticResource Text.Meta}"
+                                                           Foreground="{DynamicResource Brush.Text3}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding ShowPreviewStatus, Converter={StaticResource BoolToVisibility}}" />
+
+                                                <ScrollViewer MaxHeight="280"
+                                                              HorizontalScrollBarVisibility="Auto"
+                                                              VerticalScrollBarVisibility="Auto"
+                                                              Visibility="{Binding HasPreviewLines, Converter={StaticResource BoolToVisibility}}">
+                                                    <ItemsControl ItemsSource="{Binding PreviewLines}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Text}"
+                                                                           Style="{StaticResource Chat.DiffLine}" />
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </Grid>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Button Height="{StaticResource Metric.TurnChanges.Toggle}"
+                            Padding="10,0"
+                            Command="{Binding ToggleCommand}"
+                            ToolTip="{x:Static res:Strings.TurnChangesFoldToolTip}"
+                            AutomationProperties.Name="{Binding FoldText}"
+                            Visibility="{Binding CanFold, Converter={StaticResource BoolToVisibility}}"
+                            Style="{StaticResource Chat.TurnChangesButton}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock VerticalAlignment="Center"
+                                       Text="{Binding FoldText}"
+                                       Style="{StaticResource Text.Meta}"
+                                       Foreground="{DynamicResource Brush.Text3}" />
+                            <Path Width="12"
+                                  Height="12"
+                                  Margin="4,0,0,0"
+                                  VerticalAlignment="Center">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource Chat.Icon}">
+                                        <Setter Property="Data" Value="{StaticResource Ico.ChevronStrokeDown}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                <Setter Property="LayoutTransform">
+                                                    <Setter.Value>
+                                                        <RotateTransform Angle="180" />
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
         </DataTemplate>
 
         <!-- 用户消息：右对齐气泡，宽度上限为内容列的 70%，与助手正文左右对照；

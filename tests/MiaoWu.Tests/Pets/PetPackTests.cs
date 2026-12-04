@@ -57,7 +57,6 @@ namespace MiaoWu.Tests.Pets
 
             Assert.Equal(3, manifest.Clips.Count);
             Assert.NotNull(manifest.FindById("react-sit"));
-            Assert.Equal(2, manifest.CountBySlot(PetSlots.React));
             // 同名 id 不会被后来的包顶掉：基础片段永远优先。
             Assert.Same(manifest.Clips[1], manifest.FindById("react"));
         }

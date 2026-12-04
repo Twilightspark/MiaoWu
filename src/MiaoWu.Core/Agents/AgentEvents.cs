@@ -185,17 +185,21 @@ namespace MiaoWu.Core.Agents
     }
 
     /// <summary>
+    /// 一轮改动统计完成。UI 据此在轮次尾部插入改动卡片；事件不进模型请求，
+    /// 也不改变消息计数。
+    /// </summary>
+    public sealed class TurnChangesReadyEvent : AgentEvent
+    {
+        public MiaoWu.Core.Versions.TurnChanges Changes { get; set; }
+    }
+
+    /// <summary>
     /// 排队区变化（加入 / 撤回 / 插话 / 被循环取走）。UI 用它重绘输入卡上方的队列条；
     /// 事件只给当前快照，不做增量运算。
     /// </summary>
     public sealed class SessionQueueChangedEvent : AgentEvent
     {
         public IReadOnlyList<AgentQueuedInput> Items { get; set; }
-    }
-
-    public sealed class SnapshotRequiredEvent : AgentEvent
-    {
-        public string Reason { get; set; }
     }
 
     // ---- 步骤事件（对齐 DSH 的 step/*）----
@@ -267,26 +271,13 @@ namespace MiaoWu.Core.Agents
         public ToolExecution Execution { get; set; }
     }
 
-    public sealed class ToolApprovalRequestedEvent : AgentEvent
-    {
-        public ToolApprovalRequest Request { get; set; }
-    }
-
-    public sealed class ToolApprovalResolvedEvent : AgentEvent
-    {
-        public string RequestId { get; set; }
-
-        public ToolApprovalStatus Status { get; set; }
-
-        public ToolApprovalOutcome? Outcome { get; set; }
-    }
-
     /// <summary>会话事件订阅者。发布线程同步调用，实现方不得阻塞。</summary>
+    /// <remarks>
+    /// 队列溢出由 <see cref="AgentEventQueue"/> 自己记标记，订阅者用 Snapshot() 重同步；
+    /// 早期契约里那条「推送溢出通知」的回调没有任何调用点，已删除。
+    /// </remarks>
     public interface IAgentEventSink
     {
         void OnEvent(AgentEvent evt);
-
-        /// <summary>队列溢出，订阅者应调用 Snapshot() 重同步。</summary>
-        void OnOverflow();
     }
 }

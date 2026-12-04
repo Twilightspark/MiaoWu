@@ -69,6 +69,22 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Theory]
+        [InlineData(PetSlots.Spotted)]
+        [InlineData(PetSlots.Dash)]
+        [InlineData(PetSlots.Hop)]
+        public void TeaserOneShotSlotsSurviveNormalize(string slot)
+        {
+            // 逗猫模式的一次性片段靠 slot 找；漏注册会被 Normalize 改成 id，
+            // 从而永远播不到（扩展包里的片段看起来装了却没用）。
+            var manifest = new PetManifest { CanvasWidth = 10, CanvasHeight = 10 };
+            manifest.Clips.Add(new PetClip { Id = "teaser-clip", Slot = slot, Frames = 3 });
+
+            manifest.Normalize();
+
+            Assert.Equal(slot, manifest.Clips[0].Slot);
+        }
+
+        [Theory]
         [InlineData(0, 0, false)]
         [InlineData(0.99, 0.99, false)]
         [InlineData(0.3, 0.1, true)]
@@ -234,8 +250,8 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Theory]
-        [InlineData(0.1, 0.5)]
-        [InlineData(9.0, 2.0)]
+        [InlineData(0.1, 0.6)]
+        [InlineData(9.0, 1.6)]
         [InlineData(double.NaN, 1.0)]
         public void ScaleIsClampedToUsableRange(double input, double expected)
         {

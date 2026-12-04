@@ -1042,13 +1042,21 @@ namespace MiaoWu.App.ViewModels
             _drafts.Remove(editor.Id);
             _isNewDraft = false;
             ClearEditor();
-            if (_schedules.Delete(editor.Id))
+            try
             {
-                StatusMessage = "已删除「" + title + "」。";
+                if (_schedules.Delete(editor.Id))
+                {
+                    StatusMessage = "已删除「" + title + "」。";
+                }
+                else
+                {
+                    StatusMessage = "这条任务已经被删除。";
+                }
             }
-            else
+            catch (ScheduleException exception)
             {
-                StatusMessage = "这条任务已经被删除。";
+                // 磁盘没写成功时内存已回滚到磁盘版本，别让“已删除”留在界面上。
+                StatusMessage = "未保存：" + exception.Message;
             }
 
             Reload();
@@ -1102,14 +1110,21 @@ namespace MiaoWu.App.ViewModels
             }
 
             string id = editor.Id;
-            if (_schedules.RunNow(id))
+            try
             {
-                StatusMessage = "已排进会话；下一次运行时间不变。";
-                Reload(id);
+                if (_schedules.RunNow(id))
+                {
+                    StatusMessage = "已排进会话；下一次运行时间不变。";
+                    Reload(id);
+                }
+                else
+                {
+                    editor.SetError("立即执行失败：任务不存在。");
+                }
             }
-            else
+            catch (ScheduleException exception)
             {
-                editor.SetError("立即执行失败：任务不存在。");
+                editor.SetError("未保存运行记录：" + exception.Message);
             }
         }
 

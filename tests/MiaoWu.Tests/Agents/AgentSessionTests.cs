@@ -590,6 +590,30 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
+        public async Task RetryOfAnEarlierAnswerIsRejectedWithoutTouchingHistory()
+        {
+            _api.EnqueueText("第一版回答");
+            IAgentSession session = await CreateSessionAsync("s4b");
+            AgentRun first = await session.SendAsync(TextInput("问题一"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(first.Completion);
+            await WaitIdleAsync(session);
+
+            string firstAssistantId = session.Snapshot().Messages.Last().Id;
+
+            _api.EnqueueText("第二条回答");
+            AgentRun second = await session.SendAsync(TextInput("问题二"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(second.Completion);
+            await WaitIdleAsync(session);
+
+            int before = session.Snapshot().Messages.Count;
+            await Assert.ThrowsAsync<MiaoWu.Core.Errors.AgentRunException>(
+                () => session.RetryAsync(firstAssistantId, CancellationToken.None));
+
+            // 非末条重试会把后续回合留在历史里（有调用、没结果）：应当直接拒绝，且不改任何状态。
+            Assert.Equal(before, session.Snapshot().Messages.Count);
+        }
+
+        [Fact]
         public async Task CancelMarksAssistantInterrupted()
         {
             var slow = new SlowModelApi();
@@ -1074,9 +1098,6 @@ namespace MiaoWu.Tests.Agents
                 }
             }
 
-            public void OnOverflow()
-            {
-            }
         }
 
         /// <summary>
@@ -1101,9 +1122,6 @@ namespace MiaoWu.Tests.Agents
                 }
             }
 
-            public void OnOverflow()
-            {
-            }
         }
 
         private sealed class MemoryCredentialStore : ICredentialStore

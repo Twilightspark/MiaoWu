@@ -16,6 +16,7 @@ namespace MiaoWu.Core.Conversations
         {
             Messages = new List<AgentMessage>();
             TurnSnapshots = new Dictionary<string, string>(StringComparer.Ordinal);
+            TurnChanges = new Dictionary<int, MiaoWu.Core.Versions.TurnChanges>();
             RuntimeContexts = new List<MiaoWu.Core.Context.RuntimeContextSnapshot>();
         }
 
@@ -35,6 +36,12 @@ namespace MiaoWu.Core.Conversations
         /// 得到「消息 id → 提问前的快照 id」。编辑历史提问时用它查目标。
         /// </summary>
         public Dictionary<string, string> TurnSnapshots { get; private set; }
+
+        /// <summary>
+        /// 每轮改动摘要（<c>turn.changes</c> 事件），键是轮号。重放时按轮号插回消息流末尾；
+        /// 旧会话没有该事件时为空，不影响加载。
+        /// </summary>
+        public Dictionary<int, MiaoWu.Core.Versions.TurnChanges> TurnChanges { get; private set; }
 
         public string ProviderId { get; set; }
 
@@ -320,6 +327,15 @@ namespace MiaoWu.Core.Conversations
             System.Threading.CancellationToken cancellationToken);
 
         /// <summary>
+        /// 追加一条轮次改动摘要（<c>turn.changes</c>）：只存路径、类型与两个快照 id，
+        /// 不存 diff 正文与文件内容。同一轮重复统计时以最后一条为准。
+        /// </summary>
+        System.Threading.Tasks.Task AppendTurnChangesAsync(
+            string sessionId,
+            MiaoWu.Core.Versions.TurnChanges changes,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
         /// 从某条用户提问处分叉出一个新会话：复制这条提问之前的消息前缀，
         /// 新文件首行带 <c>fork</c> 元数据。返回新会话 id；找不到目标消息时返回 <c>null</c>。
         /// </summary>
@@ -330,7 +346,7 @@ namespace MiaoWu.Core.Conversations
             System.Threading.CancellationToken cancellationToken);
 
         /// <summary>
-        /// 删除会话。如果它是某个分支的父会话，会连同整棵子树一起删除（见 docs/18 §7.4）。
+        /// 删除会话。如果它是某个分支的父会话，会连同整棵子树一起删除（见 docs/01 §11.3）。
         /// </summary>
         System.Threading.Tasks.Task DeleteAsync(
             string sessionId,

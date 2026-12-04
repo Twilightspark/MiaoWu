@@ -110,10 +110,8 @@
     <!-- 字体 -->
     <FontFamily x:Key="Font.Family">Microsoft YaHei, SimSun</FontFamily>
     <FontFamily x:Key="Font.Family.Code">Consolas</FontFamily>
-    <FontWeight x:Key="Font.Weight.Normal">Normal</FontWeight>
     <FontWeight x:Key="Font.Weight.Medium">Medium</FontWeight>
     <FontWeight x:Key="Font.Weight.SemiBold">SemiBold</FontWeight>
-    <FontWeight x:Key="Font.Weight.Bold">Bold</FontWeight>
 
     <!-- 字号 -->
     <sys:Double x:Key="Font.AppName.Size">16.5</sys:Double>
@@ -165,7 +163,6 @@
     <sys:Double x:Key="Font.Group.Line">16</sys:Double>
     <sys:Double x:Key="Font.Meta.Line">16</sys:Double>
     <sys:Double x:Key="Font.Code.Line">19</sys:Double>
-    <sys:Double x:Key="Font.Button.Line">20</sys:Double>
     <sys:Double x:Key="Font.Chip.Line">20</sys:Double>
     <sys:Double x:Key="Font.Dock.Line">20</sys:Double>
     <!-- 读数 pill 的行高：BlockLineHeight 会把字压到行盒下半，20 的行盒里 12px 汉字
@@ -187,20 +184,12 @@
     <sys:Double x:Key="Metric.TopBar.Height">44</sys:Double>
     <sys:Double x:Key="Metric.Pane.ToggleSize">28</sys:Double>
     <sys:Double x:Key="Metric.WindowButton.Size">44</sys:Double>
-    <sys:Double x:Key="Metric.WindowButtons.Total">132</sys:Double>
-    <sys:Double x:Key="Metric.Left.Width">280</sys:Double>
     <sys:Double x:Key="Metric.Left.Section.Height">32</sys:Double>
     <sys:Double x:Key="Metric.Middle.Min">480</sys:Double>
-    <sys:Double x:Key="Metric.Right.Width">580</sys:Double>
     <sys:Double x:Key="Metric.Right.Min">384</sys:Double>
-    <sys:Double x:Key="Metric.Right.Max">640</sys:Double>
-    <sys:Double x:Key="Metric.Splitter">4</sys:Double>
     <sys:Double x:Key="Metric.SplitterHit">7</sys:Double>
-    <sys:Double x:Key="Metric.Middle.Baseline">580</sys:Double>
     <!-- 中栏会话头与右栏标签行共用同一条标题行高度，保证两栏标题在同一水平线上。 -->
     <sys:Double x:Key="Metric.PaneHeader.Height">40</sys:Double>
-    <sys:Double x:Key="Metric.Avatar">22</sys:Double>
-    <sys:Double x:Key="Metric.Message.Gap">17</sys:Double>
 
     <!-- 会话消息流：用户右气泡 / 助手左正文 / 24 高过程行 -->
     <sys:Double x:Key="Metric.Chat.Row">24</sys:Double>
@@ -209,9 +198,6 @@
     <sys:Double x:Key="Metric.Chat.Icon">14</sys:Double>
     <sys:Double x:Key="Metric.Chat.Chevron">12</sys:Double>
     <sys:Double x:Key="Metric.Chat.StatusDot">6</sys:Double>
-    <sys:Double x:Key="Metric.Input.AttachmentRow">21</sys:Double>
-    <sys:Double x:Key="Metric.Input.BodyRow">20</sys:Double>
-    <sys:Double x:Key="Metric.Input.ToolsRow">28</sys:Double>
     <!-- 读数行：28 高（pill 内容 16 + 上下各 6），给异步落地的读数预留高度，
          避免输入卡跳动；pill 有 28 的悬停命中区，图标与文字才有上下呼吸。 -->
     <sys:Double x:Key="Metric.Dock.Height">28</sys:Double>
@@ -220,8 +206,6 @@
     <sys:Double x:Key="Metric.Queue.RowHeight">34</sys:Double>
     <sys:Double x:Key="Metric.Queue.ActionSize">24</sys:Double>
     <sys:Double x:Key="Metric.Queue.Thumb">24</sys:Double>
-    <sys:Double x:Key="Metric.Doc.CodeRadius">6</sys:Double>
-    <sys:Double x:Key="Metric.Doc.BulletIndent">16</sys:Double>
     <sys:Double x:Key="Metric.Window.Min.Width">1152</sys:Double>
     <sys:Double x:Key="Metric.Window.Min.Height">760</sys:Double>
     <sys:Double x:Key="Metric.Window.CornerRadius">8</sys:Double>
@@ -237,7 +221,6 @@
     <sys:Double x:Key="Metric.Field.Height">36</sys:Double>
     <sys:Double x:Key="Metric.Hit.Min">24</sys:Double>
     <sys:Double x:Key="Metric.FocusRadius.Button">8</sys:Double>
-    <sys:Double x:Key="Metric.FocusRadius.Row">9</sys:Double>
     <sys:Double x:Key="Metric.FocusRadius.Card">10</sys:Double>
 
     <!-- 行与控件 -->
@@ -246,20 +229,12 @@
     <sys:Double x:Key="Metric.Row.Tree">25</sys:Double>
     <sys:Double x:Key="Metric.Row.Group">26</sys:Double>
     <sys:Double x:Key="Metric.Segment.Height">24</sys:Double>
-    <sys:Double x:Key="Metric.Tab.Width">168</sys:Double>
     <sys:Double x:Key="Metric.Tab.Height">28</sys:Double>
-    <sys:Double x:Key="Metric.Tab.Gap">6</sys:Double>
     <sys:Double x:Key="Metric.ActionBar.Height">32</sys:Double>
-    <sys:Double x:Key="Metric.ToolbarButton.Height">24</sys:Double>
     <sys:Double x:Key="Metric.FindBar.Height">32</sys:Double>
-    <sys:Double x:Key="Metric.Tree.Indent">13</sys:Double>
     <sys:Double x:Key="Metric.Diff.NumberWidth">38</sys:Double>
-    <sys:Double x:Key="Metric.Markdown.ListIndent">16</sys:Double>
     <sys:Double x:Key="Metric.Image.MaxWidth">720</sys:Double>
     <sys:Double x:Key="Metric.Left.InlineError.Height">26</sys:Double>
-    <sys:Double x:Key="Metric.Line.Height">19</sys:Double>
-    <sys:Double x:Key="Metric.Doc.PadTop">28</sys:Double>
-    <sys:Double x:Key="Metric.Doc.PadX">44</sys:Double>
     <sys:Double x:Key="Metric.Doc.Width">648</sys:Double>
     <sys:Double x:Key="Metric.Input.Height">132</sys:Double>
     <sys:Double x:Key="Metric.ModelPicker.Width">248</sys:Double>
@@ -296,7 +271,6 @@
     <sys:Double x:Key="Metric.Knowledge.Import.Width">480</sys:Double>
     <sys:Double x:Key="Metric.Knowledge.Chip.Height">28</sys:Double>
     <sys:Double x:Key="Metric.Knowledge.Body.MaxWidth">720</sys:Double>
-    <sys:Double x:Key="Metric.Notification.Gap">9</sys:Double>
     <!-- 待处理弹窗（审批 / 提问）覆盖输入卡：卡片宽度跟内容列，最大高度约等于输入卡的 3 倍，
          超过后整栈滚动，而不是把正文截断。 -->
     <sys:Double x:Key="Metric.Notification.StackMaxHeight">440</sys:Double>
@@ -319,13 +293,20 @@
     <!-- 右栏功能页：统一的页内工具行 40、版本行 44、终端输入 32 -->
     <sys:Double x:Key="Metric.Function.Toolbar.Height">40</sys:Double>
     <sys:Double x:Key="Metric.Versions.Row.Height">44</sys:Double>
-    <sys:Double x:Key="Metric.Versions.Detail.MaxHeight">236</sys:Double>
+    <sys:Double x:Key="Metric.Versions.Detail.MaxHeight">360</sys:Double>
+    <sys:Double x:Key="Metric.Versions.Diff.MaxHeight">200</sys:Double>
+
+    <!-- 每轮改动卡片：头 60、文件行 24、图标块 40、折叠行 32、悬停预览最高 320 -->
+    <sys:Double x:Key="Metric.TurnChanges.Header">60</sys:Double>
+    <sys:Double x:Key="Metric.TurnChanges.Row">24</sys:Double>
+    <sys:Double x:Key="Metric.TurnChanges.Tile">40</sys:Double>
+    <sys:Double x:Key="Metric.TurnChanges.Toggle">32</sys:Double>
+    <sys:Double x:Key="Metric.TurnChanges.PreviewMaxHeight">320</sys:Double>
     <sys:Double x:Key="Metric.Terminal.Input.Height">32</sys:Double>
     <!-- 右栏开始页：入口卡片 520×96、图标 20，外层标记 64 -->
     <sys:Double x:Key="Metric.Start.Card.Width">520</sys:Double>
     <sys:Double x:Key="Metric.Start.Card.Height">96</sys:Double>
     <sys:Double x:Key="Metric.Start.Card.Icon">20</sys:Double>
-    <sys:Double x:Key="Metric.Start.Card.Gap">14</sys:Double>
     <sys:Double x:Key="Metric.Start.Mark">64</sys:Double>
     <sys:Double x:Key="Metric.Start.Mark.Stroke">1.8</sys:Double>
 
@@ -370,7 +351,6 @@
     <Thickness x:Key="Margin.Pane.Right">0,8,8,8</Thickness>
     <Thickness x:Key="Pad.WorkspaceRow">10,0,10,0</Thickness>
     <Thickness x:Key="Pad.SessionRow">9,0,9,0</Thickness>
-    <Thickness x:Key="Pad.Tab">9,0,9,0</Thickness>
     <Thickness x:Key="Pad.ActionBar">10,0,10,0</Thickness>
     <!-- 左栏标题与其他功能入口共用同一条图标列：12（内容边距）+ 9（按钮内边距） -->
     <Thickness x:Key="Pad.LeftHeader">21,0,12,0</Thickness>
@@ -385,12 +365,9 @@
     <Thickness x:Key="Pad.MarkdownCode">12,8,12,10</Thickness>
     <Thickness x:Key="Pad.Quote">12,4,0,4</Thickness>
     <Thickness x:Key="Pad.FindBar">10,0,10,0</Thickness>
-    <Thickness x:Key="Pad.Overlay">24,0,24,24</Thickness>
     <Thickness x:Key="Pad.Document">44,28,44,28</Thickness>
     <!-- 右栏功能页：工具行、版本列表与版本详情、终端输入的统一内衬 -->
     <Thickness x:Key="Pad.Function.Toolbar">14,0,10,0</Thickness>
-    <Thickness x:Key="Pad.Function.Body">14,10,14,10</Thickness>
-    <Thickness x:Key="Pad.Versions.Row">12,0,12,0</Thickness>
     <Thickness x:Key="Pad.Versions.Detail">14,12,14,12</Thickness>
     <Thickness x:Key="Pad.Terminal.Input">10,8,10,10</Thickness>
     <!-- 右栏开始页：卡片左右内衬，以及卡片 / 分组 / 提示 / 标记的间距 -->
@@ -429,7 +406,6 @@
     <Thickness x:Key="Pad.Schedules.Page">24,18,24,16</Thickness>
     <Thickness x:Key="Pad.Schedules.Row">10,8,10,8</Thickness>
     <Thickness x:Key="Pad.Schedules.Detail">20,0,0,0</Thickness>
-    <Thickness x:Key="Margin.Schedules.Field">0,0,0,12</Thickness>
     <!-- 表单：分组行内衬、字段内衬、分组标题与底栏间距 -->
     <Thickness x:Key="Pad.Schedules.FormRow">14,0</Thickness>
     <Thickness x:Key="Pad.Schedules.Field">2</Thickness>
@@ -449,7 +425,6 @@
     <Thickness x:Key="Pad.Market.Empty">24</Thickness>
     <Thickness x:Key="Margin.Market.Empty">0,18,0,0</Thickness>
     <Thickness x:Key="Pad.Knowledge.Row">10,8,10,8</Thickness>
-    <Thickness x:Key="Margin.Knowledge.Detail">20,0,0,0</Thickness>
     <Thickness x:Key="Margin.Knowledge.Section">2,22,0,8</Thickness>
 
     <!-- 会话消息流：内容列与输入卡同宽（`Margin.ContentColumn` 28 + `Metric.Composer.MaxWidth` 720），
@@ -469,14 +444,11 @@
     <Thickness x:Key="Margin.Chat.BottomGap">0,0,0,12</Thickness>
     <Thickness x:Key="Pad.Bubble">9,12</Thickness>
     <Thickness x:Key="Pad.Chat.Body">10,8</Thickness>
-    <Thickness x:Key="Pad.Chat.Reasoning">10,0,0,0</Thickness>
     <!-- 审批 / 提问覆盖输入卡：底边贴输入卡底边；读数行可见时抬高整条读数行的高度
          （`Margin.Dock` 的 2 + 28 + 8 = 38），否则卡片会压住读数条。 -->
     <Thickness x:Key="Margin.PendingPrompt">0,0,0,0</Thickness>
     <Thickness x:Key="Margin.PendingPromptDocked">0,0,0,38</Thickness>
     <Thickness x:Key="Pad.NotificationCard">14,12</Thickness>
-    <Thickness x:Key="Pad.Code">12,10</Thickness>
-    <Thickness x:Key="Margin.H2">0,20,0,8</Thickness>
     <Thickness x:Key="Margin.Focus">-2</Thickness>
     <Thickness x:Key="Margin.Focus.Inset">2</Thickness>
     <Thickness x:Key="Thickness.Focus">1.5</Thickness>
@@ -498,11 +470,6 @@
 
     <!-- 动效 -->
     <sys:Double x:Key="Motion.PanelMs">180</sys:Double>
-    <Duration x:Key="Motion.PanelDuration">0:0:0.180</Duration>
     <Duration x:Key="Motion.HoverDuration">0:0:0.100</Duration>
-    <Duration x:Key="Motion.NoticeInDuration">0:0:0.160</Duration>
-    <Duration x:Key="Motion.NoticeOutDuration">0:0:0.120</Duration>
-    <QuadraticEase x:Key="Ease.Panel" EasingMode="EaseOut" />
-    <CubicEase x:Key="Ease.Notice" EasingMode="EaseOut" />
 
 </ResourceDictionary>

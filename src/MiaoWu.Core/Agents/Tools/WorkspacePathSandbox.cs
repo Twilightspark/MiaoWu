@@ -134,7 +134,9 @@ namespace MiaoWu.Core.Agents.Tools
             }
 
             RootPath = TrimTrailingSeparators(fullRoot);
-            _probe = probe;
+            // 没有探测器的沙箱会把所有非根路径静默判成 NotFound（见 Ask 里的 _probe == null），
+            // 这种“看着能用、其实什么都不让访问”的实例必须在构造时就拒绝。
+            _probe = probe ?? throw new ArgumentNullException(nameof(probe));
         }
 
         /// <summary>规范化后的工作区根（不带末尾分隔符，盘符根除外）。</summary>

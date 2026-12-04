@@ -31,7 +31,6 @@ namespace MiaoWu.Tests.Storage
 
             Assert.Equal(_root, paths.DataDirectory);
             Assert.Equal(Path.Combine(_root, "config.json"), paths.SettingsFilePath);
-            Assert.Equal(Path.Combine(_root, "workspaces.json"), Path.Combine(paths.DataDirectory, "workspaces.json"));
             Assert.Equal(Path.Combine(_root, "providers.json"), paths.ProvidersFilePath);
             Assert.Equal(Path.Combine(_root, "secrets.dat"), paths.SecretsFilePath);
         }

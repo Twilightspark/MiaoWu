@@ -708,44 +708,6 @@
                                                     <ColumnDefinition Width="76" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="外观颜色" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding ThemeOptions}"
-                                                          SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                                                          AutomationProperties.Name="外观颜色" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="系统语言" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding LanguageOptions}"
-                                                          SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                                                          AutomationProperties.Name="系统语言" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
                                                 <TextBlock Text="系统关闭" Style="{StaticResource SettingsRowLabel}" />
                                                 <ComboBox Grid.Column="1"
                                                           HorizontalAlignment="Right"

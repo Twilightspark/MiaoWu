@@ -403,6 +403,9 @@ namespace MiaoWu.Tests.Agents
 
                 await Task.Delay(10);
             }
+
+            // 轮询超时必须让用例失败：以前静默返回，会话卡住时后续断言会读到中间态。
+            Assert.Fail("会话在 2 秒内没有回到 Idle。");
         }
 
         private sealed class CollectingSink : IAgentEventSink
@@ -429,9 +432,7 @@ namespace MiaoWu.Tests.Agents
                 }
             }
 
-            public void OnOverflow()
-            {
-            }
+
         }
 
         private sealed class MemoryCredentialStore : ICredentialStore

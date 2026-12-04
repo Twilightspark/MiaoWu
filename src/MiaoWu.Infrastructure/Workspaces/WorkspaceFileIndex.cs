@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Input;
+using MiaoWu.Core.Workspaces;
 
 namespace MiaoWu.Infrastructure.Workspaces
 {
@@ -23,16 +24,6 @@ namespace MiaoWu.Infrastructure.Workspaces
 
         /// <summary>索引过期时间；过期后下一次查询在后台重建。</summary>
         public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(45);
-
-        private static readonly HashSet<string> ExcludedDirectories = new HashSet<string>(
-            new[]
-            {
-                AgentWorkspaceLayout.DirectoryName,
-                AgentWorkspaceLayout.LegacyDirectoryName,
-                ".artifacts", ".git", ".svn", ".vs", "node_modules", "packages", "bin", "obj",
-                "TestResults"
-            },
-            StringComparer.OrdinalIgnoreCase);
 
         private readonly string _root;
         private readonly object _gate = new object();
@@ -255,7 +246,7 @@ namespace MiaoWu.Infrastructure.Workspaces
                         continue;
                     }
 
-                    if (isDirectory && ExcludedDirectories.Contains(child.Name))
+                    if (isDirectory && WorkspaceIgnorePolicy.ShouldSkipDirectory(child.Name))
                     {
                         continue;
                     }

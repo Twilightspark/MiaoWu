@@ -23,35 +23,48 @@ namespace MiaoWu.App.ViewModels
         private readonly Func<string, string, string, string, bool, bool> _confirm;
         private readonly Func<DateTimeOffset> _now;
 
+        /// <summary>按文件对比（快照 id, parent id, 相对路径）→ diff 文本；为空时退化为只读列表。</summary>
+        private readonly Func<string, string, string, System.Threading.CancellationToken, System.Threading.Tasks.Task<TurnFileDiff>>
+            _diffProvider;
+
         private string _loadedWorkspacePath;
         private VersionRowViewModel _selectedVersion;
+        private VersionChangeRowViewModel _selectedChange;
         private string _branchText = "main";
         private string _statusText = string.Empty;
         private string _errorText = string.Empty;
         private string _detailTitle = string.Empty;
         private string _detailMeta = string.Empty;
+        private string _diffStatus = string.Empty;
         private bool _isBusy;
         private bool _isDetailLoading;
+        private bool _isDiffLoading;
         private bool _hasWorkspace;
         private bool _loaded;
+        private System.Threading.Tasks.Task _detailTask;
 
         public VersionsDocumentViewModel(
             Func<Workspace> workspaceProvider,
             Func<IWorkspaceVersionService> serviceProvider,
             Func<string, string, string, string, bool, bool> confirm,
-            Func<DateTimeOffset> now)
+            Func<DateTimeOffset> now,
+            Func<string, string, string, System.Threading.CancellationToken, System.Threading.Tasks.Task<TurnFileDiff>> diffProvider = null)
         {
             _workspaceProvider = workspaceProvider;
             _serviceProvider = serviceProvider;
             _confirm = confirm;
             _now = now ?? (() => DateTimeOffset.Now);
+            _diffProvider = diffProvider;
 
             Versions = new ObservableCollection<VersionRowViewModel>();
             Changes = new ObservableCollection<VersionChangeRowViewModel>();
+            DiffLines = new ObservableCollection<DiffLineViewModel>();
 
             RefreshCommand = new RelayCommand(() => _ = RefreshAsync());
             SaveCommand = new RelayCommand(() => _ = SaveAsync(), () => CanRunCommand);
             RestoreCommand = new RelayCommand(() => _ = RestoreAsync(), () => CanRestore);
+            SelectChangeCommand = new RelayCommand(
+                parameter => SelectedChange = parameter as VersionChangeRowViewModel);
             MetaText = Strings.VersionsTitle;
         }
 
@@ -59,11 +72,17 @@ namespace MiaoWu.App.ViewModels
 
         public ObservableCollection<VersionChangeRowViewModel> Changes { get; }
 
+        /// <summary>选中变更文件的统一 diff 行（空表示没有可显示的改动）。</summary>
+        public ObservableCollection<DiffLineViewModel> DiffLines { get; }
+
         public RelayCommand RefreshCommand { get; }
 
         public RelayCommand SaveCommand { get; }
 
         public RelayCommand RestoreCommand { get; }
+
+        /// <summary>点变更行：加载该文件的统一 diff（参数是 <see cref="VersionChangeRowViewModel"/>）。</summary>
+        public RelayCommand SelectChangeCommand { get; }
 
         public VersionRowViewModel SelectedVersion
         {
@@ -86,12 +105,153 @@ namespace MiaoWu.App.ViewModels
                     DetailTitle = string.Empty;
                     DetailMeta = string.Empty;
                     Changes.Clear();
+                    SelectedChange = null;
                     IsDetailLoading = false;
                     return;
                 }
 
-                _ = LoadDetailAsync(value);
+                SelectedChange = null;
+                _detailTask = LoadDetailAsync(value);
             }
+        }
+
+        /// <summary>详情里选中的变更文件；选中即加载该文件的统一 diff。</summary>
+        public VersionChangeRowViewModel SelectedChange
+        {
+            get { return _selectedChange; }
+            set
+            {
+                if (ReferenceEquals(_selectedChange, value))
+                {
+                    return;
+                }
+
+                if (_selectedChange != null)
+                {
+                    _selectedChange.IsSelected = false;
+                }
+
+                _selectedChange = value;
+                if (_selectedChange != null)
+                {
+                    _selectedChange.IsSelected = true;
+                }
+
+                OnPropertyChanged();
+                DiffLines.Clear();
+                DiffStatus = string.Empty;
+                if (value != null)
+                {
+                    _ = LoadChangeDiffAsync(value);
+                }
+
+                OnPropertyChanged(nameof(HasDiff));
+                OnPropertyChanged(nameof(ShowDiff));
+            }
+        }
+
+        public bool HasDiff
+        {
+            get { return DiffLines.Count > 0; }
+        }
+
+        public bool ShowDiff
+        {
+            get { return _selectedChange != null; }
+        }
+
+        public bool IsDiffLoading
+        {
+            get { return _isDiffLoading; }
+            private set
+            {
+                if (SetProperty(ref _isDiffLoading, value))
+                {
+                    OnPropertyChanged(nameof(HasDiffStatus));
+                }
+            }
+        }
+
+        /// <summary>diff 不可用时的说明（二进制 / 过大 / 已不可用）。</summary>
+        public string DiffStatus
+        {
+            get { return _diffStatus; }
+            private set
+            {
+                if (SetProperty(ref _diffStatus, value))
+                {
+                    OnPropertyChanged(nameof(HasDiffStatus));
+                }
+            }
+        }
+
+        public bool HasDiffStatus
+        {
+            get { return !string.IsNullOrEmpty(_diffStatus) && !_isDiffLoading; }
+        }
+
+        /// <summary>
+        /// 从改动卡片跳进来：刷新列表（轮末快照可能刚产生）→ 选中该版本 →
+        /// 等详情加载完 → 选中并展开目标文件的 diff。
+        /// </summary>
+        public async System.Threading.Tasks.Task OpenFileDiffAsync(string snapshotId, string relativePath)
+        {
+            if (string.IsNullOrEmpty(snapshotId))
+            {
+                return;
+            }
+
+            if (!_isBusy)
+            {
+                await RefreshAsync().ConfigureAwait(true);
+            }
+
+            VersionRowViewModel row = null;
+            foreach (VersionRowViewModel candidate in Versions)
+            {
+                if (string.Equals(candidate.Id, snapshotId, StringComparison.Ordinal))
+                {
+                    row = candidate;
+                    break;
+                }
+            }
+
+            if (row == null)
+            {
+                ErrorText = Strings.VersionsOpenMissing;
+                return;
+            }
+
+            ErrorText = string.Empty;
+            SelectedVersion = row;
+            System.Threading.Tasks.Task detail = _detailTask;
+            if (detail != null)
+            {
+                try
+                {
+                    await detail.ConfigureAwait(true);
+                }
+                catch (Exception)
+                {
+                    // 详情失败已经在 ErrorText 里说明，定位到此为止。
+                }
+            }
+
+            if (string.IsNullOrEmpty(relativePath))
+            {
+                return;
+            }
+
+            foreach (VersionChangeRowViewModel change in Changes)
+            {
+                if (string.Equals(change.Path, relativePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    SelectedChange = change;
+                    return;
+                }
+            }
+
+            DiffStatus = Strings.VersionsDiffMissing;
         }
 
         public bool HasSelection
@@ -496,8 +656,97 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        private async System.Threading.Tasks.Task SaveAsync()
+        /// <summary>选中变更文件后加载它的统一 diff；失败以 <see cref="DiffStatus"/> 说明。</summary>
+        private async System.Threading.Tasks.Task LoadChangeDiffAsync(VersionChangeRowViewModel row)
         {
+            VersionRowViewModel version = _selectedVersion;
+            if (_diffProvider == null || version == null || row == null)
+            {
+                DiffStatus = Strings.VersionsDiffUnavailable;
+                return;
+            }
+
+            IsDiffLoading = true;
+            DiffStatus = string.Empty;
+            DiffLines.Clear();
+            OnPropertyChanged(nameof(HasDiff));
+
+            try
+            {
+                TurnFileDiff diff = await _diffProvider(
+                    version.Id,
+                    version.Snapshot == null ? null : version.Snapshot.ParentId,
+                    row.Path,
+                    System.Threading.CancellationToken.None).ConfigureAwait(true);
+
+                if (!ReferenceEquals(_selectedChange, row))
+                {
+                    return;
+                }
+
+                ApplyDiff(diff);
+            }
+            catch (VersionStoreException exception)
+            {
+                if (ReferenceEquals(_selectedChange, row))
+                {
+                    DiffStatus = DescribeError(exception);
+                }
+            }
+            catch (Exception)
+            {
+                if (ReferenceEquals(_selectedChange, row))
+                {
+                    DiffStatus = Strings.VersionsDiffUnavailable;
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_selectedChange, row))
+                {
+                    IsDiffLoading = false;
+                }
+            }
+        }
+
+        private void ApplyDiff(TurnFileDiff diff)
+        {
+            DiffLines.Clear();
+            DiffStatus = string.Empty;
+
+            if (diff == null)
+            {
+                DiffStatus = Strings.VersionsDiffUnavailable;
+            }
+            else if (diff.Kind == TurnFileDiffKind.Binary)
+            {
+                DiffStatus = Strings.VersionsDiffBinary;
+            }
+            else if (diff.Kind == TurnFileDiffKind.Oversized)
+            {
+                DiffStatus = Strings.VersionsDiffOversized;
+            }
+            else if (diff.Kind == TurnFileDiffKind.Unavailable)
+            {
+                DiffStatus = Strings.VersionsDiffUnavailable;
+            }
+            else if (string.IsNullOrEmpty(diff.Text))
+            {
+                DiffStatus = Strings.VersionsDiffEmpty;
+            }
+            else
+            {
+                foreach (string line in diff.Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+                {
+                    DiffLines.Add(new DiffLineViewModel(line));
+                }
+            }
+
+            OnPropertyChanged(nameof(HasDiff));
+            OnPropertyChanged(nameof(ShowDiff));
+        }
+
+        private async System.Threading.Tasks.Task SaveAsync()        {
             if (!CanRunCommand)
             {
                 return;
@@ -747,14 +996,23 @@ namespace MiaoWu.App.ViewModels
     }
 
     /// <summary>版本详情里的一行变更文件。</summary>
-    public sealed class VersionChangeRowViewModel
+    public sealed class VersionChangeRowViewModel : ObservableObject
     {
+        private bool _isSelected;
+
         public VersionChangeRowViewModel(VersionChange change)
         {
             Change = change ?? new VersionChange();
         }
 
         public VersionChange Change { get; }
+
+        /// <summary>当前正在看 diff 的那一行（卡片跳进来时也靠它标出来）。</summary>
+        public bool IsSelected
+        {
+            get { return _isSelected; }
+            set { SetProperty(ref _isSelected, value); }
+        }
 
         public string Path
         {
@@ -812,6 +1070,8 @@ namespace MiaoWu.App.ViewModels
                     return Strings.VersionTriggerExit;
                 case VersionTrigger.Edit:
                     return Strings.VersionTriggerEdit;
+                case VersionTrigger.TurnEnd:
+                    return Strings.VersionTriggerTurnEnd;
                 default:
                     return Strings.VersionTriggerAuto;
             }

@@ -18,17 +18,6 @@ namespace MiaoWu.Core.Workspaces
 
         public const string SameNameError = "文件名没有变化。";
 
-        private static readonly char[] InvalidChars = { '<', '>', ':', '"', '/', '\\', '|', '?', '*' };
-
-        private static readonly HashSet<string> ReservedNames = new HashSet<string>(
-            new[]
-            {
-                "CON", "PRN", "AUX", "NUL",
-                "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-                "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
-            },
-            StringComparer.OrdinalIgnoreCase);
-
         /// <summary>去掉首尾空白；空名、非法字符、保留名与路径分隔符返回错误。</summary>
         public static bool TryNormalizeName(string newName, out string normalized, out string error)
         {
@@ -42,7 +31,7 @@ namespace MiaoWu.Core.Workspaces
             }
 
             if (normalized == "." || normalized == ".."
-                || normalized.IndexOfAny(InvalidChars) >= 0
+                || FileNameRules.ContainsInvalidChar(normalized)
                 || normalized.IndexOf(Path.DirectorySeparatorChar) >= 0
                 || normalized.IndexOf(Path.AltDirectorySeparatorChar) >= 0
                 || normalized.EndsWith(".", StringComparison.Ordinal))
@@ -51,8 +40,7 @@ namespace MiaoWu.Core.Workspaces
                 return false;
             }
 
-            string stem = Path.GetFileNameWithoutExtension(normalized);
-            if (ReservedNames.Contains(stem))
+            if (FileNameRules.IsReservedName(normalized))
             {
                 error = ReservedNameError;
                 return false;

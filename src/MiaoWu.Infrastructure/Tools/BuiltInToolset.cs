@@ -20,7 +20,8 @@ namespace MiaoWu.Infrastructure.Tools
             IWebSearchProvider search = null,
             MiaoWu.Core.Agents.Schedules.IScheduleService schedules = null,
             IKnowledgeService knowledge = null,
-            SettingsService settings = null)
+            SettingsService settings = null,
+            MiaoWu.Core.Versions.ITurnChangeCapture turnChangeCapture = null)
         {
             if (appPaths == null)
             {
@@ -37,7 +38,9 @@ namespace MiaoWu.Infrastructure.Tools
 
             var writer = new WriteTool(
                 new FileBackupService(appPaths.BackupsDirectory),
-                clock);
+                clock,
+                null,
+                turnChangeCapture);
             registry.Register(writer);
             registry.Register(new EditTool(writer));
             registry.Register(new PwshTool(jobs));

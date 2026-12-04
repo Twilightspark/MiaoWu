@@ -11,7 +11,8 @@ namespace MiaoWu.Core.Agents.Goals
     /// <list type="bullet">
     /// <item><description>同一时刻只有一个目标；进行中 / 暂停时重复 create 会被拒绝。</description></item>
     /// <item><description>update 必须带 id + revision，防止模型基于过期快照覆盖用户改动。</description></item>
-    /// <item><description>blocked 要求同一阻塞条件至少持续 <see cref="MinRoundsBeforeBlocked"/> 轮。</description></item>
+    /// <item><description>blocked 要求目标自创建以来至少已开始 <see cref="MinRoundsBeforeBlocked"/> 轮
+    /// （轮次预算按目标累计，resume 不清零；门槛看的是“已经跑过多少轮”，不是“同一句话被拒绝过几次”）。</description></item>
     /// </list>
     /// </remarks>
     public sealed class SessionGoalState : ISessionGoalState
@@ -341,7 +342,7 @@ namespace MiaoWu.Core.Agents.Goals
             {
                 return GoalMutationResult.Fail(
                     "goal_blocked_too_early",
-                    "同一阻塞条件至少持续 " + MinRoundsBeforeBlocked
+                    "目标至少已开始 " + MinRoundsBeforeBlocked
                     + " 轮后才允许标记 blocked（当前 " + next.RoundsStarted + " 轮）。");
             }
 

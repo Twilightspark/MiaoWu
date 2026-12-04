@@ -235,7 +235,7 @@ namespace MiaoWu.Core.Agents.Schedules
                 for (int offset = 0; offset <= 7; offset++)
                 {
                     DateTime date = now.Date.AddDays(offset);
-                    if (!ContainsDay(Weekdays, date.DayOfWeek))
+                    if (!ScheduleWeekdays.Contains(Weekdays, date.DayOfWeek))
                     {
                         continue;
                     }
@@ -292,7 +292,7 @@ namespace MiaoWu.Core.Agents.Schedules
             for (int i = 0; i < DayCodes.Length; i++)
             {
                 var day = (DayOfWeek)i;
-                if (ContainsDay(Weekdays, day))
+                if (ScheduleWeekdays.Contains(Weekdays, day))
                 {
                     parts.Add(DayCodes[i]);
                 }
@@ -307,7 +307,7 @@ namespace MiaoWu.Core.Agents.Schedules
             var parts = new List<string>();
             for (int i = 0; i < names.Length; i++)
             {
-                if (ContainsDay(Weekdays, (DayOfWeek)i))
+                if (ScheduleWeekdays.Contains(Weekdays, (DayOfWeek)i))
                 {
                     parts.Add(names[i]);
                 }
@@ -316,23 +316,7 @@ namespace MiaoWu.Core.Agents.Schedules
             return string.Join("、", parts.ToArray());
         }
 
-        private static bool ContainsDay(IList<DayOfWeek> days, DayOfWeek day)
-        {
-            if (days == null)
-            {
-                return false;
-            }
 
-            for (int i = 0; i < days.Count; i++)
-            {
-                if (days[i] == day)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
 
         private static bool SameWeekdays(IList<DayOfWeek> left, IList<DayOfWeek> right)
         {
@@ -345,7 +329,7 @@ namespace MiaoWu.Core.Agents.Schedules
 
             for (int day = 0; day < 7; day++)
             {
-                if (ContainsDay(left, (DayOfWeek)day) != ContainsDay(right, (DayOfWeek)day))
+                if (ScheduleWeekdays.Contains(left, (DayOfWeek)day) != ScheduleWeekdays.Contains(right, (DayOfWeek)day))
                 {
                     return false;
                 }

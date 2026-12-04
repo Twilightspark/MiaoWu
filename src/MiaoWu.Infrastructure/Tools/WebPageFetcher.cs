@@ -39,12 +39,16 @@ namespace MiaoWu.Infrastructure.Tools
     }
 
     /// <summary>
-    /// 基于 HttpClient 的抓取器：只允许 http/https，最多 5 次重定向、2 MB 正文、20 秒超时。
+    /// 基于 HttpClient 的抓取器：只允许 http/https、2 MB 正文、20 秒超时，重定向自己跟
+    /// （最多 5 次）。每一跳都复查目标，避免公网 URL 302 到 <c>127.0.0.1</c> /
+    /// <c>169.254.169.254</c> 绕过私网拦截；域名解析出的地址也会复查（<c>nip.io</c> 一类）。
     /// 不做 JS 渲染，取到的就是服务端返回的 HTML/文本。
     /// </summary>
     public sealed class HttpWebPageFetcher : IWebPageFetcher, IDisposable
     {
         private const int MaxBytes = 2 * 1024 * 1024;
+        private const int MaxRedirects = 5;
+        private const int Redirect308 = 308;
 
         private readonly HttpClient _client;
 
@@ -52,8 +56,8 @@ namespace MiaoWu.Infrastructure.Tools
         {
             var handler = new HttpClientHandler
             {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 5,
+                // 自动重定向不复查目标，会把私网拦截整个绕过去：自己跟，每跳都验。
+                AllowAutoRedirect = false,
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
             };
 
@@ -71,41 +75,51 @@ namespace MiaoWu.Infrastructure.Tools
         {
             try
             {
-                using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
-                using (HttpResponseMessage response = await _client
-                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                    .ConfigureAwait(false))
+                Uri current = uri;
+                for (int hop = 0; ; hop++)
                 {
-                    if (!response.IsSuccessStatusCode)
+                    await EnsurePublicTargetAsync(current).ConfigureAwait(false);
+
+                    using (var request = new HttpRequestMessage(HttpMethod.Get, current))
+                    using (HttpResponseMessage response = await _client
+                        .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                        .ConfigureAwait(false))
                     {
-                        throw new WebFetchException(
-                            "http_status",
-                            "服务器返回 " + (int)response.StatusCode + " " + response.ReasonPhrase + "。",
-                            null);
+                        if (IsRedirect(response.StatusCode))
+                        {
+                            current = ResolveRedirect(response, current, hop);
+                            continue;
+                        }
+
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            throw new WebFetchException(
+                                "http_status",
+                                "服务器返回 " + (int)response.StatusCode + " " + response.ReasonPhrase + "。",
+                                null);
+                        }
+
+                        string contentType = response.Content.Headers.ContentType == null
+                            ? string.Empty
+                            : response.Content.Headers.ContentType.MediaType ?? string.Empty;
+
+                        string body;
+                        using (Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        {
+                            byte[] bytes = await ReadCappedBytesAsync(stream, cancellationToken).ConfigureAwait(false);
+                            string charset = response.Content.Headers.ContentType == null
+                                ? null
+                                : response.Content.Headers.ContentType.CharSet;
+                            body = DecodeBody(bytes, charset);
+                        }
+
+                        return new WebPageContent
+                        {
+                            FinalUrl = current.ToString(),
+                            ContentType = contentType,
+                            Body = body
+                        };
                     }
-
-                    string contentType = response.Content.Headers.ContentType == null
-                        ? string.Empty
-                        : response.Content.Headers.ContentType.MediaType ?? string.Empty;
-
-                    string body;
-                    using (Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    {
-                        byte[] bytes = await ReadCappedBytesAsync(stream, cancellationToken).ConfigureAwait(false);
-                        string charset = response.Content.Headers.ContentType == null
-                            ? null
-                            : response.Content.Headers.ContentType.CharSet;
-                        body = DecodeBody(bytes, charset);
-                    }
-
-                    return new WebPageContent
-                    {
-                        FinalUrl = response.RequestMessage == null || response.RequestMessage.RequestUri == null
-                            ? uri.ToString()
-                            : response.RequestMessage.RequestUri.ToString(),
-                        ContentType = contentType,
-                        Body = body
-                    };
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -119,6 +133,91 @@ namespace MiaoWu.Infrastructure.Tools
             catch (HttpRequestException exception)
             {
                 throw new WebFetchException("network_error", "网络请求失败：" + exception.Message, exception);
+            }
+        }
+
+        private static bool IsRedirect(HttpStatusCode status)
+        {
+            return status == HttpStatusCode.MovedPermanently
+                || status == HttpStatusCode.Found
+                || status == HttpStatusCode.SeeOther
+                || status == HttpStatusCode.TemporaryRedirect
+                || (int)status == Redirect308;
+        }
+
+        private static Uri ResolveRedirect(HttpResponseMessage response, Uri current, int hop)
+        {
+            if (hop >= MaxRedirects)
+            {
+                throw new WebFetchException(
+                    "too_many_redirects",
+                    "重定向超过 " + MaxRedirects + " 次。",
+                    null);
+            }
+
+            Uri location = response.Headers.Location;
+            if (location == null)
+            {
+                throw new WebFetchException("bad_redirect", "服务器返回重定向但没有 Location。", null);
+            }
+
+            if (!location.IsAbsoluteUri)
+            {
+                location = new Uri(current, location);
+            }
+
+            if (!string.Equals(location.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(location.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new WebFetchException(
+                    "bad_redirect",
+                    "重定向到不支持的协议：" + location.Scheme,
+                    null);
+            }
+
+            return location;
+        }
+
+        /// <summary>
+        /// 目标复查：字面量私网地址直接拒绝；域名先解析，解析结果里只要有一个私网地址也拒绝。
+        /// 解析失败不拦（交给 HttpClient 报网络错误）。
+        /// </summary>
+        private static async Task EnsurePublicTargetAsync(Uri uri)
+        {
+            if (WebFetchTool.IsLocalOrPrivate(uri))
+            {
+                throw new WebFetchException(
+                    "blocked_host",
+                    "拒绝抓取本机 / 内网地址：" + uri.Host,
+                    null);
+            }
+
+            IPAddress literal;
+            if (IPAddress.TryParse(uri.Host.Trim('[', ']'), out literal))
+            {
+                return;
+            }
+
+            IPAddress[] addresses;
+            try
+            {
+                string host = uri.DnsSafeHost;
+                addresses = await Task.Run(() => Dns.GetHostAddresses(host)).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            foreach (IPAddress address in addresses)
+            {
+                if (WebFetchTool.IsLocalOrPrivateAddress(address))
+                {
+                    throw new WebFetchException(
+                        "blocked_host",
+                        "域名解析到本机 / 内网地址：" + uri.Host,
+                        null);
+                }
             }
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using MiaoWu.Core.Workspaces;
 
 namespace MiaoWu.Core.Versions
 {
@@ -27,14 +28,6 @@ namespace MiaoWu.Core.Versions
 
         /// <summary>单条相对路径的长度上限（留出工作区根与 MAX_PATH 的余量）。</summary>
         public const int MaxRelativePathLength = 240;
-
-        private static readonly HashSet<string> ExcludedDirectories = new HashSet<string>(
-            new[]
-            {
-                "node_modules", "packages", "bin", "obj", "TestResults",
-                "$RECYCLE.BIN", "System Volume Information"
-            },
-            StringComparer.OrdinalIgnoreCase);
 
         /// <summary>非点号的敏感文件名单；设置里可以整组关掉。</summary>
         private static readonly string[] SensitivePatterns =
@@ -74,10 +67,10 @@ namespace MiaoWu.Core.Versions
                 && !string.Equals(name, "..", StringComparison.Ordinal);
         }
 
-        /// <summary>非点号的依赖 / 构建 / 回收站目录。</summary>
+        /// <summary>非点号的依赖 / 构建 / 回收站目录；名单与文件视图、glob / grep 共用一份。</summary>
         public static bool IsExcludedDirectory(string name)
         {
-            return !string.IsNullOrEmpty(name) && ExcludedDirectories.Contains(name);
+            return WorkspaceIgnorePolicy.ShouldSkipDirectory(name);
         }
 
         /// <summary>证书、私钥、<c>secrets.json</c> 一类文件。</summary>
@@ -302,6 +295,16 @@ namespace MiaoWu.Core.Versions
                         }
 
                         return text.IndexOf('/', textIndex) < 0;
+                    }
+
+                    // `**/x` 也要匹配根级的 x：跨目录通配符可以吃掉零层目录，
+                    // 此时紧跟的 '/' 不应参与比较。不试这一支的话，用户写的
+                    // `**/*.log`、`**/node_modules` 对根级条目会静默失效。
+                    if (crossDirectory
+                        && pattern[nextPattern] == '/'
+                        && GlobMatch(pattern, nextPattern + 1, text, textIndex))
+                    {
+                        return true;
                     }
 
                     for (int probe = textIndex; probe <= text.Length; probe++)

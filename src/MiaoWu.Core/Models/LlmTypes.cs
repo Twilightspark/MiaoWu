@@ -14,7 +14,7 @@ namespace MiaoWu.Core.Models
         /// <summary>达到输出 token 上限。</summary>
         Length,
 
-        /// <summary>模型请求调用工具（P4 才执行）。</summary>
+        /// <summary>模型请求调用工具（由工具回合执行后继续对话）。</summary>
         ToolUse,
 
         /// <summary>服务方返回错误后结束。</summary>

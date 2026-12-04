@@ -50,6 +50,8 @@ namespace MiaoWu.App.Services
             new Dictionary<string, SessionGoalState>(StringComparer.Ordinal);
         private readonly Dictionary<string, WorkspaceVersionService> _versionServices =
             new Dictionary<string, WorkspaceVersionService>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, TurnChangesRecorder> _turnChangesRecorders =
+            new Dictionary<string, TurnChangesRecorder>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CachedSkillCatalog> _skillCatalogCache =
             new Dictionary<string, CachedSkillCatalog>(StringComparer.OrdinalIgnoreCase);
         private readonly ISkillCatalogService _skillCatalog;
@@ -154,6 +156,10 @@ namespace MiaoWu.App.Services
 
             BackgroundJobs = new BackgroundJobRegistry();
             Questions = new UserQuestionService();
+
+            // 轮次改动捕获：写工具成功落盘后记一笔前后内容，版本扫描排除的路径靠它兜底。
+            // 进程内单例，会话关闭时由 AgentSession.Dispose 丢弃该会话的捕获。
+            TurnChangeCapture = new TurnChangeCapture();
             Schedules = new ScheduleService(
                 new ScheduleFileStore(System.IO.Path.Combine(paths.RootDirectory, "schedules.json")),
                 SystemClock.Instance,
@@ -199,7 +205,8 @@ namespace MiaoWu.App.Services
                 null,
                 Schedules,
                 Knowledge,
-                SettingsService);
+                SettingsService,
+                TurnChangeCapture);
             Approvals = new ToolApprovalService();
             AuditWriter = new ToolAuditLogWriter(paths.LogsDirectory);
             AuditLogs = new ToolAuditLogService(paths.LogsDirectory, paths.ExportsDirectory);
@@ -815,6 +822,65 @@ namespace MiaoWu.App.Services
             }
         }
 
+        /// <summary>写工具的轮次改动捕获；随应用生命周期存在，会话关闭时丢弃该会话的记录。</summary>
+        public TurnChangeCapture TurnChangeCapture { get; private set; }
+
+        /// <summary>
+        /// 每轮改动统计：按工作区缓存（底层是同一个工作区的版本库）。
+        /// 版本历史关闭时它仍然可用——卡片只列写工具改过的文件。
+        /// </summary>
+        public TurnChangesRecorder GetTurnChangesRecorder(Workspace workspace)
+        {
+            if (workspace == null || string.IsNullOrWhiteSpace(workspace.Path))
+            {
+                return null;
+            }
+
+            lock (_gate)
+            {
+                TurnChangesRecorder recorder;
+                if (_turnChangesRecorders.TryGetValue(workspace.Path, out recorder))
+                {
+                    return recorder;
+                }
+
+                recorder = new TurnChangesRecorder(
+                    workspace.Path,
+                    GetVersionService(workspace),
+                    TurnChangeCapture,
+                    () => Settings.Agent.Versions,
+                    () => Settings.Agent.TurnChanges,
+                    Logger,
+                    SystemClock.Instance);
+                _turnChangesRecorders[workspace.Path] = recorder;
+                return recorder;
+            }
+        }
+
+        /// <summary>
+        /// 右栏版本页的按文件对比：与每轮改动卡片的悬停预览共用同一份构建器
+        /// （只读清单 + 按哈希读 blob + 统一 diff）。
+        /// </summary>
+        public Task<MiaoWu.Core.Versions.TurnFileDiff> GetVersionFileDiffAsync(
+            Workspace workspace,
+            string snapshotId,
+            string parentId,
+            string relativePath,
+            CancellationToken cancellationToken)
+        {
+            WorkspaceVersionService service = GetVersionService(workspace);
+            int maxBytes = Settings.Agent.TurnChanges == null
+                ? MiaoWu.Core.Settings.TurnChangesSettings.DefaultMaxFileBytes
+                : Settings.Agent.TurnChanges.MaxFileBytes;
+            return VersionFileDiffBuilder.BuildAsync(
+                service,
+                snapshotId,
+                parentId,
+                relativePath,
+                maxBytes,
+                cancellationToken);
+        }
+
         /// <summary>
         /// 每轮提问前的检查点：没开自动保存 / 每轮提问前保存时返回 <c>null</c>；
         /// 失败只写日志，不阻塞这一轮发送。
@@ -833,6 +899,15 @@ namespace MiaoWu.App.Services
 
             try
             {
+                // 上一轮的改动统计可能超时留在后台：先等它收尾，否则基线会混进它的写入。
+                TurnChangesRecorder recorder = GetTurnChangesRecorder(workspace);
+                if (recorder != null)
+                {
+                    await recorder
+                        .WaitForIdleAsync(sessionId, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
                 WorkspaceVersionService service = GetVersionService(workspace);
                 MiaoWu.Core.Versions.TurnCheckpoint checkpoint = await service
                     .CaptureTurnCheckpointAsync(sessionId, turn, cancellationToken)
@@ -881,6 +956,21 @@ namespace MiaoWu.App.Services
             }
         }
 
+        /// <summary>轮末统计的薄包装：服务按工作区缓存，异常已经在 recorder 里吞掉。</summary>
+        private Task<MiaoWu.Core.Versions.TurnChanges> RecordTurnChangesAsync(
+            Workspace workspace,
+            MiaoWu.Core.Versions.TurnChangesRequest request,
+            CancellationToken cancellationToken)
+        {
+            TurnChangesRecorder recorder = GetTurnChangesRecorder(workspace);
+            if (recorder == null)
+            {
+                return Task.FromResult<MiaoWu.Core.Versions.TurnChanges>(null);
+            }
+
+            return recorder.RecordAsync(request, cancellationToken);
+        }
+
         public AgentSessionOptions CreateSessionOptions(
             Workspace workspace,
             string sessionId,
@@ -918,9 +1008,13 @@ namespace MiaoWu.App.Services
                 GoalContinuation = Settings.Agent.GoalAutoContinue,
                 GoalContinuationProvider = () => Settings.Agent.GoalAutoContinue,
                 AutoTitle = Settings.Agent.AutoTitle,
-                // 每轮提问前拍一个工作区检查点，供「编辑历史提问」回退（docs/18 §7.3）。
+                // 每轮提问前拍一个工作区检查点，供「编辑历史提问」回退（docs/01 §11.3）。
                 TurnCheckpointProvider = (checkpointSessionId, checkpointTurn, checkpointToken) =>
                     CaptureTurnCheckpointAsync(workspace, checkpointSessionId, checkpointTurn, checkpointToken),
+                // 轮末改动卡片：版本快照对 + 写工具捕获，结果落进 turn.changes 并发布事件。
+                TurnChangesRecorder = (request, token) =>
+                    RecordTurnChangesAsync(workspace, request, token),
+                TurnChangeCapture = TurnChangeCapture,
                 // 桌宠只观察，不订阅：不占 SubscriberCount，也不影响热会话淘汰。
                 ActivitySink = Activities
             };

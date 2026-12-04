@@ -3,7 +3,7 @@ using System;
 namespace MiaoWu.Core.Settings
 {
     /// <summary>
-    /// 上下文管理（docs/19 v1）：尾部临时注入、最近内容预算与自动压缩阈值。
+    /// 上下文管理（docs/01 §11.2）：尾部临时注入、最近内容预算与自动压缩阈值。
     ///
     /// 这些值都写进 <c>config.json</c> 的 <c>agent.context</c> 段；注入本身不落盘、不进消息流，
     /// 因此改配置只影响下一次请求，不会改写已有会话。

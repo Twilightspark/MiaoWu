@@ -44,11 +44,15 @@ namespace MiaoWu.Infrastructure.Providers
     /// <summary>
     /// HttpClient 包装：TLS 1.2、代理三模式、连接超时。
     /// 流式响应不设置 HttpClient.Timeout（否则会把整个流算进超时）。
+    /// HTTPS 直连（系统/手动代理都 bypass 的情况）会经过本机回环隧道，
+    /// 由隧道按 Happy Eyeballs 选地址，避免 .NET Framework 在黑洞 IPv6 上
+    /// 死等到 20 秒、始终不回落 IPv4。
     /// </summary>
     public sealed class HttpTransport : IDisposable
     {
         private readonly HttpClient _client;
         private readonly HttpTransportOptions _options;
+        private readonly LoopbackTunnelProxy _proxy;
         private bool _disposed;
 
         public HttpTransport(HttpTransportOptions options)
@@ -64,21 +68,20 @@ namespace MiaoWu.Infrastructure.Providers
             };
 
             string mode = _options.ProxyMode ?? ProxyModes.System;
-            if (string.Equals(mode, ProxyModes.Direct, StringComparison.OrdinalIgnoreCase))
-            {
-                handler.UseProxy = false;
-            }
-            else if (string.Equals(mode, ProxyModes.Manual, StringComparison.OrdinalIgnoreCase)
+            IWebProxy inner = null;
+            if (string.Equals(mode, ProxyModes.Manual, StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(_options.ProxyUrl))
             {
-                handler.UseProxy = true;
-                handler.Proxy = new WebProxy(_options.ProxyUrl.Trim());
+                inner = new WebProxy(_options.ProxyUrl.Trim());
             }
-            else
+            else if (!string.Equals(mode, ProxyModes.Direct, StringComparison.OrdinalIgnoreCase))
             {
-                handler.UseProxy = true;
-                handler.Proxy = WebRequest.DefaultWebProxy;
+                inner = WebRequest.DefaultWebProxy;
             }
+
+            _proxy = new LoopbackTunnelProxy(inner);
+            handler.UseProxy = true;
+            handler.Proxy = _proxy;
 
             _client = new HttpClient(handler)
             {
@@ -133,6 +136,10 @@ namespace MiaoWu.Infrastructure.Providers
 
             _disposed = true;
             _client.Dispose();
+            if (_proxy != null)
+            {
+                _proxy.Dispose();
+            }
         }
 
         private static void ConfigureTls()

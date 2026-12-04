@@ -162,6 +162,9 @@ namespace MiaoWu.Infrastructure.Providers
                 using (Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                 {
                     bool stop = false;
+                    // 空闲超时接上 HttpTransportOptions.IdleTimeoutSeconds：这个配置以前只有读写、
+                    // 没有消费者，流停在半行时只能等到底层超时。
+                    int idleSeconds = _transport.Options == null ? 0 : _transport.Options.IdleTimeoutSeconds;
                     await SseReader.ReadAsync(
                         stream,
                         frame =>
@@ -180,7 +183,8 @@ namespace MiaoWu.Infrastructure.Providers
 
                             return true;
                         },
-                        _cts.Token).ConfigureAwait(false);
+                        _cts.Token,
+                        idleSeconds).ConfigureAwait(false);
 
                     if (stop)
                     {
