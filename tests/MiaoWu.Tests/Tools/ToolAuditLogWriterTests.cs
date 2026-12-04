@@ -100,21 +100,19 @@ namespace MiaoWu.Tests.Tools
         public void DifferentDaysUseDifferentFiles()
         {
             var writer = new ToolAuditLogWriter(_directory);
-            DateTimeOffset first = new DateTimeOffset(2026, 11, 12, 23, 59, 0, TimeSpan.FromHours(8));
+
+            // 审计文件按本机日期分桶；构造两个「本机 23:59 与次日 00:01」的时刻，
+            // 不假设测试机在 +08，否则在 UTC 的 CI 上两次写入会落进同一天。
+            var wall = new DateTime(2026, 11, 12, 23, 59, 0, DateTimeKind.Unspecified);
+            DateTimeOffset first = new DateTimeOffset(wall, TimeZoneInfo.Local.GetUtcOffset(wall));
             DateTimeOffset second = first.AddMinutes(2);
 
             writer.Write(Entry(first, "read", ToolRisk.Low, "auto"));
             writer.Write(Entry(second, "read", ToolRisk.Low, "auto"));
 
-            if (first.ToLocalTime().Date == second.ToLocalTime().Date)
-            {
-                Assert.Single(File.ReadAllLines(writer.GetFilePath(first)));
-            }
-            else
-            {
-                Assert.Single(File.ReadAllLines(writer.GetFilePath(first)));
-                Assert.Single(File.ReadAllLines(writer.GetFilePath(second)));
-            }
+            Assert.Single(File.ReadAllLines(writer.GetFilePath(first)));
+            Assert.Single(File.ReadAllLines(writer.GetFilePath(second)));
+            Assert.NotEqual(writer.GetFilePath(first), writer.GetFilePath(second));
         }
 
         [Fact]

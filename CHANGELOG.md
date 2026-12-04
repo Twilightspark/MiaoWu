@@ -49,9 +49,10 @@ MiaoWu 的版本变更记录。新版本在前，按“新增 / 变更 / 修复�
 
 ### 安装包
 
-- GitHub Release 由 `.github/workflows/release.yml` 在推送 `v*` 标签时自动构建：Release 编译 →
-  全量测试 → Inno Setup 6 打包 → 上传 `MiaoWu-0.11.5-setup.exe` 与同名 `.sha256`。
-- Gitee 只同步代码与标签，发行版由维护者手动创建并上传同一份安装包。
+- `MiaoWu-0.11.5-setup.exe`：管理员安装到 `%ProgramFiles%\MiaoWu`，运行期不需要管理员；
+  由 `scripts\publish.ps1 -Configuration Release` 在本地构建，随附 SHA-256。
+- GitHub Releases 与 Gitee 发行版都由维护者手动创建并上传同一份安装包；仓库不再配置
+  标签触发的自动发布。
 
 ## 0.11.0 — 2026-12-03
 
