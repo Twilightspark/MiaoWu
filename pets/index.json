@@ -1,8 +1,7 @@
 {
   "version": 1,
-  "release": {
-    "tag": "pet-packs-v1",
-    "base": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1"
+  "distribution": {
+    "base": "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/packs"
   },
   "packs": [
     {
@@ -14,7 +13,7 @@
       "bytes": 1011895,
       "sha256": "037988f655ebeb91f0bf3f726313ceaa6adf01c8adc9b05620228148a905cbc4",
       "file": "pet-pack-sleep-v1.zip",
-      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-sleep-v1.zip"
+      "url": "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/packs/pet-pack-sleep-v1.zip"
     },
     {
       "id": "react",
@@ -25,7 +24,7 @@
       "bytes": 2940600,
       "sha256": "3808e0e7c40e191181d6b6bea4038c5f47baf1eb93be889ce401c11c10794e26",
       "file": "pet-pack-react-v2.zip",
-      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-react-v2.zip"
+      "url": "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/packs/pet-pack-react-v2.zip"
     },
     {
       "id": "idle-extra",
@@ -36,7 +35,7 @@
       "bytes": 676275,
       "sha256": "6eb23ffac1fe821c2af7ea11870251d97c543741e2b86f040de5d1318071bfab",
       "file": "pet-pack-idle-extra-v2.zip",
-      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-idle-extra-v2.zip"
+      "url": "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/packs/pet-pack-idle-extra-v2.zip"
     },
     {
       "id": "teaser",
@@ -47,7 +46,7 @@
       "bytes": 2506720,
       "sha256": "fa9ccf71ef329b09cdcb17df1676929d2d496f0d7f39fdcffe6cdd4da8c64741",
       "file": "pet-pack-teaser-v2.zip",
-      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-teaser-v2.zip"
+      "url": "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/packs/pet-pack-teaser-v2.zip"
     }
   ],
   "generatedBy": "tools/pet/pet_pipeline.py pack"

@@ -70,9 +70,11 @@ PET_ROOT = REPO_ROOT / "assets" / "pet"
 BUILD_ROOT = PET_ROOT / "build"
 PACK_BUILD_ROOT = PET_ROOT / "packs"
 CACHE_ROOT = REPO_ROOT / ".artifacts" / "pet"
-# 索引进仓库（几 KB），包体作为 GitHub Release 资产上传；两处文件名必须一致。
+# 索引进仓库（几 KB）；包体也一起进仓库的 pets/packs/，索引按 raw 地址引用它们
+# （GitHub raw 与码云 raw 同路径），不再依赖手工创建 pet-packs-v1 发行版。
 INDEX_ROOT = REPO_ROOT / "pets"
-RELEASE_TAG = "pet-packs-v1"
+PACK_PUBLIC_ROOT = INDEX_ROOT / "packs"
+DEFAULT_BASE = "https://raw.githubusercontent.com/Twilightspark/MiaoWu/main/pets/packs"
 
 # 水印、静帧与色键参数都在 sources.json 里；这里只放不随素材变化的常量。
 ALPHA_THRESHOLD = 0.5      # 判定"实体像素"的 alpha 门槛（连通域种子用）
@@ -725,13 +727,15 @@ def load_packs() -> list[dict]:
 
 
 def release_base() -> str:
+    """索引里包体地址的前缀。默认指向仓库里的 pets/packs/（raw），
+    需要临时改到别处（例如自建镜像）时写 assets/pet/packs.json 的 releaseBase。"""
     path = PET_ROOT / "packs.json"
     if path.is_file():
         data = json.loads(path.read_text(encoding="utf-8"))
         configured = data.get("releaseBase")
         if configured:
             return configured.rstrip("/")
-    return "https://github.com/Twilightspark/MiaoWu/releases/download/" + RELEASE_TAG
+    return DEFAULT_BASE
 
 
 def frames_for_clip(source_info: dict, clip: dict) -> list[int]:
@@ -1138,6 +1142,9 @@ def command_pack(config: dict, preview: bool, palette: int, dither: bool = False
                 bundle.writestr(entry, path.read_bytes())
 
         blob = archive_path.read_bytes()
+        # 包体随仓库分发：索引里的每个 URL 都必须能在这份目录里找到同样的字节。
+        PACK_PUBLIC_ROOT.mkdir(parents=True, exist_ok=True)
+        (PACK_PUBLIC_ROOT / archive_name).write_bytes(blob)
         entries.append({
             "id": pack_id,
             "title": pack_manifest["title"],
@@ -1159,7 +1166,7 @@ def command_pack(config: dict, preview: bool, palette: int, dither: bool = False
     INDEX_ROOT.mkdir(parents=True, exist_ok=True)
     index = {
         "version": 1,
-        "release": {"tag": RELEASE_TAG, "base": base},
+        "distribution": {"base": base},
         "packs": entries,
         "generatedBy": "tools/pet/pet_pipeline.py pack",
     }
