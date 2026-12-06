@@ -3,9 +3,10 @@ using System;
 namespace MiaoWu.Core.Agents.Tools
 {
     /// <summary>
-    /// 会话权限档位。只控制“写之前要不要逐次审批”，不改变命令本身的路径沙箱：
-    /// <see cref="WorkspaceWrite"/> 是默认档（界面标签“默认权限”），保持与旧版本一致的
-    /// 工作区内自动、工作区外逐次审批；<see cref="FullAccess"/> 是“完全权限”，跳过审批提示。
+    /// 会话权限档位。只控制“写之前要不要逐次审批”，不改变命令与文件的路径沙箱：
+    /// <see cref="WorkspaceWrite"/> 是默认档（界面标签“默认权限”），工作区内的写入
+    /// （write / edit 的文件路径、pwsh 的命令沙箱）自动放行，越界能力逐次审批；
+    /// <see cref="FullAccess"/> 是“完全权限”，跳过审批提示。
     /// </summary>
     /// <remarks>
     /// 枚举值 0 固定为 <see cref="WorkspaceWrite"/>：<see cref="ToolContext"/>、测试与旧调用方
@@ -14,7 +15,9 @@ namespace MiaoWu.Core.Agents.Tools
     /// </remarks>
     public enum PermissionMode
     {
-        /// <summary>默认权限（仅工作区）：工具按当前审批策略（Ask / Never）执行。</summary>
+        /// <summary>
+        /// 默认权限（仅工作区）：工作区内的写入与命令自动放行，越界能力按审批策略（Ask / Never）执行。
+        /// </summary>
         WorkspaceWrite = 0,
 
         /// <summary>完全权限：跳过所有审批提示；Blocked 级风险仍由调度器直接拦截。</summary>
@@ -77,17 +80,17 @@ namespace MiaoWu.Core.Agents.Tools
         /// 裁决一次工具调用。Blocked 级风险由调用方在进入这里之前直接拦截；
         /// 本方法只回答“当前档位允许后，是自动执行还是询问”。
         /// </summary>
-        /// <param name="commandConfined">
-        /// 这次调用是否会被限制在工作区内的命令沙箱里执行。为 <c>true</c> 时“默认权限”档
-        /// 直接自动放行：越界写入由 OS 的 ACL / 完整性级别拒绝，不再逐次弹审批。
-        /// 只有命令类工具且沙箱确实可用时才由调度器传 <c>true</c>。
+        /// <param name="confinedToWorkspace">
+        /// 这次调用是否一定被限制在工作区内：命令类工具由命令沙箱（OS ACL + 完整性级别）覆盖，
+        /// 文件类工具（write / edit）由路径沙箱覆盖（越界路径直接失败）。为 <c>true</c> 时“默认权限”档
+        /// 直接自动放行，不再逐次弹审批；由工具自己通过 <see cref="IToolSandboxAware"/> 声明。
         /// </param>
         public static PermissionAccess Evaluate(
             PermissionMode mode,
             ToolApprovalPolicy policy,
             bool requiresApproval,
             ToolRisk risk,
-            bool commandConfined = false)
+            bool confinedToWorkspace = false)
         {
             PermissionMode normalized = Normalize(mode);
 
@@ -96,8 +99,9 @@ namespace MiaoWu.Core.Agents.Tools
                 return PermissionAccess.Auto;
             }
 
-            // 命令被限制在工作区内：写越界会失败在系统调用上，不需要人再点一次“允许”。
-            if (commandConfined)
+            // 被限制在工作区内：越界写入会失败在系统调用（命令）或路径沙箱（文件）上，
+            // 不需要人再点一次“允许”。
+            if (confinedToWorkspace)
             {
                 return PermissionAccess.Auto;
             }

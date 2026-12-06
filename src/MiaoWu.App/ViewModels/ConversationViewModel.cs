@@ -345,7 +345,7 @@ namespace MiaoWu.App.ViewModels
                 new PermissionChoice(
                     PermissionMode.WorkspaceWrite,
                     "默认权限",
-                    "写文件与命令按审批策略；命令在受限沙箱里执行，只能写工作区"),
+                    "工作区内写文件与命令自动放行；越界写入由沙箱拒绝"),
                 new PermissionChoice(
                     PermissionMode.FullAccess,
                     "完全权限",
@@ -919,7 +919,7 @@ namespace MiaoWu.App.ViewModels
                     case PermissionMode.FullAccess:
                         return "完全权限：跳过审批；危险命令黑名单仍会拦截。点击切换权限";
                     default:
-                        return "默认权限：写文件与命令按审批策略，命令在受限沙箱里执行（只能写工作区）。点击切换权限";
+                        return "默认权限：工作区内写文件与命令自动放行，越界写入由沙箱拒绝。点击切换权限";
                 }
             }
         }

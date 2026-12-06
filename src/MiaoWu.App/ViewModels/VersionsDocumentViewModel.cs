@@ -222,6 +222,48 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            await SelectVersionAndFileAsync(row, relativePath).ConfigureAwait(true);
+        }
+
+        /// <summary>
+        /// 老卡片（落盘时轮末快照服务认为「没有变化」，after 为空）：退到当前版本（HEAD），
+        /// 按该文件在这里的改动定位，而不是停在更旧的轮前基线上。
+        /// </summary>
+        public async System.Threading.Tasks.Task OpenLatestFileDiffAsync(string relativePath)
+        {
+            if (!_isBusy)
+            {
+                await RefreshAsync().ConfigureAwait(true);
+            }
+
+            VersionRowViewModel row = null;
+            foreach (VersionRowViewModel candidate in Versions)
+            {
+                if (candidate.IsCurrent)
+                {
+                    row = candidate;
+                    break;
+                }
+            }
+
+            if (row == null && Versions.Count > 0)
+            {
+                row = Versions[0];
+            }
+
+            if (row == null)
+            {
+                ErrorText = Strings.VersionsOpenMissing;
+                return;
+            }
+
+            await SelectVersionAndFileAsync(row, relativePath).ConfigureAwait(true);
+        }
+
+        private async System.Threading.Tasks.Task SelectVersionAndFileAsync(
+            VersionRowViewModel row,
+            string relativePath)
+        {
             ErrorText = string.Empty;
             SelectedVersion = row;
             System.Threading.Tasks.Task detail = _detailTask;

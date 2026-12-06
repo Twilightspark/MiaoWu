@@ -66,7 +66,22 @@ namespace MiaoWu.Infrastructure.Versions
                 return TurnFileDiff.OfKind(TurnFileDiffKind.Unavailable);
             }
 
-            TurnFileCounts counts = TurnChangeCounter.Count(before, afterBytes, limit);
+            return BuildFromContents(before, afterBytes, relativePath, limit);
+        }
+
+        /// <summary>
+        /// 两份内存内容的统一 diff。写工具捕获的前后内容走这条，不经过版本库：
+        /// 轮末快照没生成（扫描认为没有变化）或被 GC 之后，卡片仍然看得到这一轮的改动。
+        /// </summary>
+        public static TurnFileDiff BuildFromContents(
+            byte[] before,
+            byte[] after,
+            string relativePath,
+            int maxBytes)
+        {
+            int limit = maxBytes > 0 ? maxBytes : 2 * 1024 * 1024;
+
+            TurnFileCounts counts = TurnChangeCounter.Count(before, after, limit);
             if (counts.Binary)
             {
                 return TurnFileDiff.OfKind(TurnFileDiffKind.Binary);
@@ -79,7 +94,7 @@ namespace MiaoWu.Infrastructure.Versions
 
             UnifiedDiffResult diff = UnifiedDiffBuilder.Build(
                 Decode(before),
-                Decode(afterBytes),
+                Decode(after),
                 relativePath);
 
             return new TurnFileDiff

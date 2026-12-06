@@ -46,6 +46,10 @@
     <Color x:Key="Color.Start.Terminal">#4B7EDB</Color>
     <Color x:Key="Color.Start.Version">#3F8C68</Color>
 
+    <!-- 每轮改动卡片的双色叠页：取自 assets/svg/edit.svg 的浅底页与深前页 -->
+    <Color x:Key="Color.Icon.EditDocumentBack">#AFE8CF</Color>
+    <Color x:Key="Color.Icon.EditDocument">#38BA72</Color>
+
     <!-- 预览专用：diff 增删、hunk、查找命中、浮层遮罩 -->
     <Color x:Key="Color.DiffAdd">#EDF7F0</Color>
     <Color x:Key="Color.DiffRemove">#FDECEA</Color>
@@ -94,6 +98,8 @@
     <SolidColorBrush x:Key="Brush.Start.File" Color="{StaticResource Color.Start.File}" />
     <SolidColorBrush x:Key="Brush.Start.Terminal" Color="{StaticResource Color.Start.Terminal}" />
     <SolidColorBrush x:Key="Brush.Start.Version" Color="{StaticResource Color.Start.Version}" />
+    <SolidColorBrush x:Key="Brush.Icon.EditDocumentBack" Color="{StaticResource Color.Icon.EditDocumentBack}" />
+    <SolidColorBrush x:Key="Brush.Icon.EditDocument" Color="{StaticResource Color.Icon.EditDocument}" />
     <SolidColorBrush x:Key="Brush.DiffAdd" Color="{StaticResource Color.DiffAdd}" />
     <SolidColorBrush x:Key="Brush.DiffRemove" Color="{StaticResource Color.DiffRemove}" />
     <SolidColorBrush x:Key="Brush.DiffHunk" Color="{StaticResource Color.DiffHunk}" />
@@ -146,7 +152,9 @@
     <!-- 行高 -->
     <sys:Double x:Key="Font.AppName.Line">22</sys:Double>
     <sys:Double x:Key="Font.Brand.Line">38</sys:Double>
-    <sys:Double x:Key="Font.Section.Line">20</sys:Double>
+    <!-- 13.5px 标题的自然行高约 18：标题常与 16–20 的图标并排（确认弹窗、设置分组），
+         20 的行盒在 BlockLineHeight 下会把字压低约 1.5，收到 18 才能按盒居中对齐。 -->
+    <sys:Double x:Key="Font.Section.Line">18</sys:Double>
     <sys:Double x:Key="Font.H1.Line">32</sys:Double>
     <sys:Double x:Key="Font.H2.Line">22</sys:Double>
     <sys:Double x:Key="Font.H3.Line">22</sys:Double>
@@ -155,7 +163,10 @@
          高出一大截（观感上“光标没和文字对齐”）。18 = 13 × 1.38，与浏览器 textarea 的
          光标比例一致；占位提示必须用同一行高，否则两者基线错开。 -->
     <sys:Double x:Key="Font.Composer.Line">18</sys:Double>
-    <sys:Double x:Key="Font.List.Line">20</sys:Double>
+    <!-- 列表行（12.5px）：BlockLineHeight 下 20 的行盒会把字压到行盒下半（墨迹中心比盒中心低
+         约 1.7），16 高的图标按盒居中就偏高。17 ≈ 12.5 × 1.33，文字与图标才落在同一条中线；
+         容器的行高（Metric.Row.*）不变，收窄的只是文字行盒。 -->
+    <sys:Double x:Key="Font.List.Line">17</sys:Double>
     <!-- 左栏行为图标 + 文字的标签行：20 的行盒在 BlockLineHeight 下会把 12.5px 汉字压到
          行盒下半，16 高的图标按盒居中就明显偏高。行高收到 17（≈ 12.5px 的自然行高 16.6）
          后，文字墨迹中心与图标盒中心基本重合（实测偏差 ≤1.5px），两者才像在同一条线上。 -->
@@ -163,7 +174,11 @@
     <sys:Double x:Key="Font.Group.Line">16</sys:Double>
     <sys:Double x:Key="Font.Meta.Line">16</sys:Double>
     <sys:Double x:Key="Font.Code.Line">19</sys:Double>
-    <sys:Double x:Key="Font.Chip.Line">20</sys:Double>
+    <!-- 胶囊 / 按钮 / 补全候选行（11.5px）：行高收到自然行高 16（≈ 11.5 × 1.33），
+         12 图标按盒居中才与文字同线（20 的行盒会把字压低约 2.4）。 -->
+    <sys:Double x:Key="Font.Chip.Line">16</sys:Double>
+    <!-- 右栏标签标题 /「开始」锚点（12px）：不能借 Font.List.Line，标签比列表行小半档。 -->
+    <sys:Double x:Key="Font.Tab.Line">16</sys:Double>
     <sys:Double x:Key="Font.Dock.Line">20</sys:Double>
     <!-- 读数 pill 的行高：BlockLineHeight 会把字压到行盒下半，20 的行盒里 12px 汉字
          视觉中心比盒中心低约 4，图标按盒居中就会明显偏高。pill 内文字收到 16（= 12px
@@ -173,10 +188,12 @@
     <sys:Double x:Key="Font.Reasoning.Line">20</sys:Double>
     <sys:Double x:Key="Font.Empty.Line">20</sys:Double>
     <sys:Double x:Key="Font.PageTitle.Line">28</sys:Double>
-    <!-- 过程行与组头：DSH 的 TurnProcess / DisclosureRow 都是 24 行高。
-         过程行文字比正文小一档（13 → 12），思考行与工具行共用这一档。 -->
+    <!-- 过程行与组头：DSH 的 TurnProcess / DisclosureRow 都是 24 行高的行盒。
+         过程行文字比正文小一档（13 → 12），思考行与工具行共用这一档；
+         文字行盒用 12px 的自然行高 16，容器仍是 24（Metric.Chat.Row），
+         这样 16 的族图标按盒居中时与文字墨迹中心重合（24 的盒子会让字低 4）。 -->
     <sys:Double x:Key="Font.ChatProcess.Size">12</sys:Double>
-    <sys:Double x:Key="Font.ChatProcess.Line">24</sys:Double>
+    <sys:Double x:Key="Font.ChatProcess.Line">16</sys:Double>
 
     <!-- 窗口与布局 -->
     <sys:Double x:Key="Metric.Default.Window.Width">1440</sys:Double>
@@ -225,9 +242,9 @@
 
     <!-- 行与控件 -->
     <sys:Double x:Key="Metric.Row.Workspace">34</sys:Double>
+    <!-- 会话行与分组标题共用同一节距：列表里“新建会话→分组→首条会话→会话”四段间距一致 -->
     <sys:Double x:Key="Metric.Row.Session">34</sys:Double>
     <sys:Double x:Key="Metric.Row.Tree">25</sys:Double>
-    <sys:Double x:Key="Metric.Row.Group">26</sys:Double>
     <sys:Double x:Key="Metric.Segment.Height">24</sys:Double>
     <sys:Double x:Key="Metric.Tab.Height">28</sys:Double>
     <sys:Double x:Key="Metric.ActionBar.Height">32</sys:Double>
@@ -300,6 +317,8 @@
     <sys:Double x:Key="Metric.TurnChanges.Header">60</sys:Double>
     <sys:Double x:Key="Metric.TurnChanges.Row">24</sys:Double>
     <sys:Double x:Key="Metric.TurnChanges.Tile">40</sys:Double>
+    <!-- 叠页图标占底色方块约 2/3（26 / 40）。 -->
+    <sys:Double x:Key="Metric.TurnChanges.Icon">26</sys:Double>
     <sys:Double x:Key="Metric.TurnChanges.Toggle">32</sys:Double>
     <sys:Double x:Key="Metric.TurnChanges.PreviewMaxHeight">320</sys:Double>
     <sys:Double x:Key="Metric.Terminal.Input.Height">32</sys:Double>
@@ -358,8 +377,9 @@
     <Thickness x:Key="Pad.Left.Nav">12,8,12,12</Thickness>
     <Thickness x:Key="Pad.Left.Content">0,0,0,4</Thickness>
     <Thickness x:Key="Margin.Left.WorkspaceRow">12,0,12,0</Thickness>
-    <!-- 会话 / 文件面板与工作区行同一左缘（12），不再向内缩进一层。 -->
-    <Thickness x:Key="Margin.Left.Content">12,2,12,10</Thickness>
+    <!-- 会话 / 文件面板在工作区行左缘（12）基础上左右各留 2px padding（等效 14），
+         列表胶囊与文件行的底色不再顶到栏边。 -->
+    <Thickness x:Key="Margin.Left.Content">14,2,14,10</Thickness>
     <Thickness x:Key="Pad.TreeRow">6,0,10,0</Thickness>
     <Thickness x:Key="Pad.TableCell">12,6</Thickness>
     <Thickness x:Key="Pad.MarkdownCode">12,8,12,10</Thickness>

@@ -505,7 +505,10 @@ namespace MiaoWu.App.ViewModels
             EventHandler<TurnChangesOpenRequestedEventArgs> handler = OpenRequested;
             if (handler != null)
             {
-                handler(this, new TurnChangesOpenRequestedEventArgs(snapshot, relativePath));
+                handler(this, new TurnChangesOpenRequestedEventArgs(
+                    snapshot,
+                    relativePath,
+                    !string.IsNullOrEmpty(Changes.AfterSnapshotId)));
             }
         }
 
@@ -566,16 +569,26 @@ namespace MiaoWu.App.ViewModels
     /// <summary>点改动卡片 / 行时请求打开右栏版本页。</summary>
     public sealed class TurnChangesOpenRequestedEventArgs : EventArgs
     {
-        public TurnChangesOpenRequestedEventArgs(string snapshotId, string relativePath)
+        public TurnChangesOpenRequestedEventArgs(
+            string snapshotId,
+            string relativePath,
+            bool hasAfterSnapshot)
         {
             SnapshotId = snapshotId;
             RelativePath = relativePath;
+            HasAfterSnapshot = hasAfterSnapshot;
         }
 
         public string SnapshotId { get; }
 
         /// <summary>为空表示只打开版本详情，不定位到具体文件。</summary>
         public string RelativePath { get; }
+
+        /// <summary>
+        /// 这一轮是否真有轮末快照。老卡片（落盘时快照服务认为「没有变化」，after 为空）
+        /// 为 false，此时版本页退到当前 HEAD 定位，而不是打开更旧的轮前基线。
+        /// </summary>
+        public bool HasAfterSnapshot { get; }
     }
 
     /// <summary>在资源管理器中定位改动文件。</summary>

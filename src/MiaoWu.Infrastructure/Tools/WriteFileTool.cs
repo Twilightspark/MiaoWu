@@ -14,7 +14,7 @@ namespace MiaoWu.Infrastructure.Tools
     /// write：整文件写入。审批前记录文件哈希与 mtime，执行时再次校验，
     /// 外部修改过就拒绝覆盖；覆盖前备份，临时文件原子替换，写后哈希校验。
     /// </summary>
-    public sealed class WriteTool : IAgentTool, IToolAuditRedactor
+    public sealed class WriteTool : IAgentTool, IToolAuditRedactor, IToolSandboxAware
     {
         private const int MaxPathLength = 400;
         private const int MaxContentChars = 2 * 1024 * 1024;
@@ -66,6 +66,29 @@ namespace MiaoWu.Infrastructure.Tools
         {
             WritePlan plan = Prepare(call, context);
             return plan.Preview;
+        }
+
+        /// <summary>
+        /// 这次写入是否一定落在工作区内：只解析目标路径（<see cref="WorkspacePathSandbox.Resolve"/>），
+        /// 不读文件、不建目录、不算哈希，因此可以安全地用于“要不要审批”的裁决。
+        /// 越界路径（<c>..\</c> / 盘符绝对路径 / 重解析点）解析失败即为不受限，仍然逐次审批。
+        /// </summary>
+        public bool IsConfinedToWorkspace(ToolCall call, ToolContext context)
+        {
+            if (context == null || context.Sandbox == null || call == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                ResolveTargetPath(call, context);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         public string GetAuditArguments(ToolCall call, ToolContext context)

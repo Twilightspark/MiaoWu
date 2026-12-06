@@ -279,6 +279,25 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal("path_outside_workspace", result.ErrorCode);
         }
 
+        [Theory]
+        [InlineData("a.txt", true)]
+        [InlineData("src/docs/a.txt", true)]
+        [InlineData(@"..\..\outside.txt", false)]
+        [InlineData(@"C:\Windows\win.ini", false)]
+        public void ConfinementFollowsThePathSandbox(string path, bool confined)
+        {
+            // 只解析路径、不读文件：调度器用这个回答决定“默认权限”档要不要弹审批。
+            Assert.Equal(confined, _tool.IsConfinedToWorkspace(Call(path, "x"), _context));
+        }
+
+        [Fact]
+        public void ConfinementIsFalseWithoutAPathSandbox()
+        {
+            var context = new ToolContext { SessionId = "s1", WorkspaceRoot = _workspace };
+
+            Assert.False(_tool.IsConfinedToWorkspace(Call("a.txt", "x"), context));
+        }
+
         [Fact]
         public void OversizedContentIsRejected()
         {

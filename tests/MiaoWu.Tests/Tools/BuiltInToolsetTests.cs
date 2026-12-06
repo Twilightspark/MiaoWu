@@ -217,36 +217,24 @@ namespace MiaoWu.Tests.Tools
         }
 
         [Fact]
-        public void WriteRequiresApprovalThenWritesAndBacksUp()
+        public void WriteInWorkspaceWritesAndBacksUpWithoutApproval()
         {
-            Task<ToolExecution> first = _dispatcher.ExecuteAsync(
-                WriteCall("a.txt", "v1"),
-                _context,
-                CancellationToken.None);
+            // 默认权限 = 工作区内写入自动放行：路径沙箱保证越界失败，不再逐次弹审批。
+            ToolExecution first = Execute("write", WriteArgs("a.txt", "v1"), "call-1");
 
-            Assert.Equal(1, _approvals.GetPendingCount());
-            ToolApprovalTicket pending = _approvals.GetPending()[0];
-            Assert.Contains("文件", pending.Request.Title);
-            Assert.True(_approvals.TryResolve(pending.Request.RequestId, ToolApprovalOutcome.ApproveOnce, null));
-
-            ToolExecution firstExecution = first.GetAwaiter().GetResult();
-            Assert.Equal(ToolExecutionDecision.ApprovedOnce, firstExecution.Decision);
-            Assert.True(firstExecution.Result.IsSuccess, firstExecution.Result.Content);
+            Assert.Equal(ToolExecutionDecision.Auto, first.Decision);
+            Assert.True(first.Result.IsSuccess, first.Result.Content);
             Assert.Equal("v1", File.ReadAllText(Path.Combine(_workspace, "a.txt")));
+            Assert.Equal(0, _approvals.GetPendingCount());
+            Assert.Contains("工作区内", first.RiskReason);
 
-            Task<ToolExecution> second = _dispatcher.ExecuteAsync(
-                WriteCall("a.txt", "v2"),
-                _context,
-                CancellationToken.None);
+            ToolExecution second = Execute("write", WriteArgs("a.txt", "v2"), "call-2");
 
-            ToolApprovalTicket secondPending = _approvals.GetPending()[0];
-            _approvals.TryResolve(secondPending.Request.RequestId, ToolApprovalOutcome.ApproveOnce, null);
-
-            ToolExecution secondExecution = second.GetAwaiter().GetResult();
-            Assert.True(secondExecution.Result.IsSuccess, secondExecution.Result.Content);
+            Assert.Equal(ToolExecutionDecision.Auto, second.Decision);
+            Assert.True(second.Result.IsSuccess, second.Result.Content);
             Assert.Equal("v2", File.ReadAllText(Path.Combine(_workspace, "a.txt")));
-            Assert.False(string.IsNullOrEmpty(secondExecution.Result.BackupPath));
-            Assert.True(File.Exists(secondExecution.Result.BackupPath));
+            Assert.False(string.IsNullOrEmpty(second.Result.BackupPath));
+            Assert.True(File.Exists(second.Result.BackupPath));
         }
 
         [Fact]
@@ -279,63 +267,36 @@ namespace MiaoWu.Tests.Tools
         }
 
         [Fact]
-        public void WriteSessionGrantSkipsSecondApproval()
+        public void WriteOutsideWorkspaceFailsWithoutApproval()
         {
-            Task<ToolExecution> first = _dispatcher.ExecuteAsync(
-                WriteCall("a.txt", "v1"),
-                _context,
-                CancellationToken.None);
-            ToolApprovalTicket pending = _approvals.GetPending()[0];
-            _approvals.TryResolve(pending.Request.RequestId, ToolApprovalOutcome.ApproveForSession, null);
-            first.GetAwaiter().GetResult();
+            // 越界路径不是“问一句就能过”：Describe 阶段就被路径沙箱拒绝，
+            // 因此连审批卡都不出现，工具不执行、文件不产生。
+            ToolExecution execution = Execute(
+                "write",
+                WriteArgs(@"..\..\outside.txt", "nope"),
+                "call-outside");
 
-            ToolExecution second = Execute("write", WriteArgs("a.txt", "v2"), "call-2");
-
-            Assert.Equal(ToolExecutionDecision.ApprovedForSession, second.Decision);
-            Assert.True(second.Result.IsSuccess, second.Result.Content);
-            Assert.Equal("v2", File.ReadAllText(Path.Combine(_workspace, "a.txt")));
+            Assert.Equal(ToolExecutionDecision.Invalid, execution.Decision);
+            Assert.Equal("path_outside_workspace", execution.Result.ErrorCode);
             Assert.Equal(0, _approvals.GetPendingCount());
+            Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_root), "outside.txt")));
         }
 
         [Fact]
-        public void EditRunsAfterApproval()
+        public void EditInWorkspaceRunsWithoutApproval()
         {
             File.WriteAllText(Path.Combine(_workspace, "a.txt"), "before\n");
 
-            Task<ToolExecution> task = _dispatcher.ExecuteAsync(
-                EditCall("a.txt", "before", "after"),
-                _context,
-                CancellationToken.None);
+            ToolExecution execution = Execute(
+                "edit",
+                EditArgs("a.txt", "before", "after"),
+                "call-edit");
 
-            Assert.Equal(1, _approvals.GetPendingCount());
-            ToolApprovalTicket pending = _approvals.GetPending()[0];
-            Assert.Equal("编辑文件", pending.Request.Title);
-            Assert.True(pending.Request.CanShowDiff);
-            _approvals.TryResolve(pending.Request.RequestId, ToolApprovalOutcome.ApproveOnce, null);
-
-            ToolExecution execution = task.GetAwaiter().GetResult();
-            Assert.Equal(ToolExecutionDecision.ApprovedOnce, execution.Decision);
+            Assert.Equal(ToolExecutionDecision.Auto, execution.Decision);
             Assert.True(execution.Result.IsSuccess, execution.Result.Content);
             Assert.Equal("after\n", File.ReadAllText(Path.Combine(_workspace, "a.txt")));
             Assert.Contains("替换：1 处", execution.Result.Content);
-        }
-
-        [Fact]
-        public void DeniedWriteLeavesFileUntouched()
-        {
-            File.WriteAllText(Path.Combine(_workspace, "a.txt"), "original");
-
-            Task<ToolExecution> task = _dispatcher.ExecuteAsync(
-                WriteCall("a.txt", "changed"),
-                _context,
-                CancellationToken.None);
-
-            ToolApprovalTicket pending = _approvals.GetPending()[0];
-            _approvals.TryResolve(pending.Request.RequestId, ToolApprovalOutcome.Deny, "不要改");
-
-            ToolExecution execution = task.GetAwaiter().GetResult();
-            Assert.Equal(ToolExecutionDecision.Denied, execution.Decision);
-            Assert.Equal("original", File.ReadAllText(Path.Combine(_workspace, "a.txt")));
+            Assert.Equal(0, _approvals.GetPendingCount());
         }
 
         [Fact]
@@ -377,18 +338,13 @@ namespace MiaoWu.Tests.Tools
         {
             const string Secret = "TOP-SECRET-CONTENT";
 
-            Task<ToolExecution> task = _dispatcher.ExecuteAsync(
-                WriteCall("secret.txt", Secret),
-                _context,
-                CancellationToken.None);
-            ToolApprovalTicket pending = _approvals.GetPending()[0];
-            _approvals.TryResolve(pending.Request.RequestId, ToolApprovalOutcome.ApproveOnce, null);
-            task.GetAwaiter().GetResult();
+            Execute("write", WriteArgs("secret.txt", Secret), "call-secret");
 
             ToolAuditEntry entry = _audit.Entries[0];
             Assert.Contains("path=secret.txt", entry.ArgumentsSummary);
             Assert.Contains(Secret.Length.ToString() + " 字符", entry.ArgumentsSummary);
             Assert.DoesNotContain(Secret, entry.ArgumentsSummary);
+            Assert.Equal("auto", entry.Decision);
         }
 
         [Fact]
@@ -398,13 +354,7 @@ namespace MiaoWu.Tests.Tools
 
             File.WriteAllText(Path.Combine(_workspace, "secret.txt"), Secret);
 
-            Task<ToolExecution> task = _dispatcher.ExecuteAsync(
-                EditCall("secret.txt", Secret, "replacement"),
-                _context,
-                CancellationToken.None);
-            ToolApprovalTicket pending = _approvals.GetPending()[0];
-            _approvals.TryResolve(pending.Request.RequestId, ToolApprovalOutcome.ApproveOnce, null);
-            task.GetAwaiter().GetResult();
+            Execute("edit", EditArgs("secret.txt", Secret, "replacement"), "call-secret");
 
             ToolAuditEntry entry = _audit.Entries[0];
             Assert.Contains("path=secret.txt", entry.ArgumentsSummary);
@@ -475,24 +425,17 @@ namespace MiaoWu.Tests.Tools
             };
         }
 
-        private static ToolCall WriteCall(string path, string content, string callId = "call-1")
-        {
-            return Call("write", WriteArgs(path, content), callId);
-        }
-
         private static string WriteArgs(string path, string content)
         {
             return Args(("path", path), ("content", content));
         }
 
-        private static ToolCall EditCall(string path, string oldString, string newString)
+        private static string EditArgs(string path, string oldString, string newString)
         {
-            return Call(
-                "edit",
-                Args(
-                    ("path", path),
-                    ("old_string", oldString),
-                    ("new_string", newString)));
+            return Args(
+                ("path", path),
+                ("old_string", oldString),
+                ("new_string", newString));
         }
 
         private static ToolCall CommandCall(string command, string callId = "call-1")

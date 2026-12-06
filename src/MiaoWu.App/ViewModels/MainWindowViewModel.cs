@@ -17,6 +17,7 @@ using MiaoWu.Core.Conversations;
 using MiaoWu.Core.Documents;
 using MiaoWu.Core.Layout;
 using MiaoWu.Core.Markdown;
+using MiaoWu.Core.Notifications;
 using MiaoWu.Core.Sessions;
 using MiaoWu.Core.Settings;
 using MiaoWu.Core.Workspaces;
@@ -38,8 +39,13 @@ namespace MiaoWu.App.ViewModels
         private readonly UpdateCoordinator _updates;
         private readonly ISystemNotificationService _systemNotifications;
         private readonly PaneLayoutPolicy _layoutPolicy;
-        private readonly Dictionary<string, bool> _runningSessions =
-            new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 最近一轮的收尾方式。旁路事件先记下来，Idle 汇总随后到达时才知道该说
+        /// 「回答完成」还是「运行失败」——汇总事件本身不带结局。
+        /// </summary>
+        private readonly Dictionary<string, RunOutcome> _runOutcomes =
+            new Dictionary<string, RunOutcome>(StringComparer.Ordinal);
 
         /// <summary>
         /// 会话行的状态提醒：运行中 / 已完成 / 已失败。审批与提问的优先级更高，
@@ -70,6 +76,14 @@ namespace MiaoWu.App.ViewModels
         private bool _isExiting;
         private bool _trayAvailable = true;
         private string _lastSaveError;
+
+        /// <summary>一轮的收尾方式；由旁路事件写入，Idle 汇总时消费。</summary>
+        private enum RunOutcome
+        {
+            Completed = 0,
+            Failed = 1,
+            Cancelled = 2
+        }
 
         public MainWindowViewModel(
             ISettingsStore settingsStore,
@@ -363,6 +377,12 @@ namespace MiaoWu.App.ViewModels
 
         /// <summary>窗口隐藏到托盘时触发一次，用于首次提示气泡。</summary>
         public event EventHandler HiddenToTray;
+
+        /// <summary>
+        /// 用户点了系统通知，参数是要打开的会话 id（可能为空）。由 AppHost 负责把窗口
+        /// 拉回前台，本类负责切换会话并把审批 / 提问弹窗摆到眼前。
+        /// </summary>
+        public event EventHandler<string> NotificationActivated;
 
         public string Title
         {
@@ -1311,7 +1331,15 @@ namespace MiaoWu.App.ViewModels
             VersionsDocumentViewModel versions = Canvas.FindVersionsDocument();
             if (versions != null)
             {
-                _ = versions.OpenFileDiffAsync(e.SnapshotId, e.RelativePath);
+                if (e.HasAfterSnapshot)
+                {
+                    _ = versions.OpenFileDiffAsync(e.SnapshotId, e.RelativePath);
+                }
+                else
+                {
+                    // 老卡片没有轮末快照：退到当前 HEAD 的版本详情里定位这个文件。
+                    _ = versions.OpenLatestFileDiffAsync(e.RelativePath);
+                }
             }
         }
 
@@ -1549,37 +1577,19 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            bool wasRunning;
-            _runningSessions.TryGetValue(args.SessionId, out wasRunning);
-
             if (args.State == AgentSessionState.Running)
             {
-                _runningSessions[args.SessionId] = true;
                 SetSessionActivity(args.SessionId, SessionActivityKind.Running);
             }
-            else
+            else if (GetStoredSessionActivity(args.SessionId) == SessionActivityKind.Running)
             {
-                _runningSessions[args.SessionId] = false;
-                if (GetStoredSessionActivity(args.SessionId) == SessionActivityKind.Running)
-                {
-                    _sessionActivity.Remove(args.SessionId);
-                    Left.RefreshSessionActivity();
-                }
+                _sessionActivity.Remove(args.SessionId);
+                Left.RefreshSessionActivity();
             }
 
-            if (wasRunning && args.State == AgentSessionState.Idle
-                && !args.IsPaused
-                && Conversation != null
-                && !string.Equals(args.SessionId, Conversation.SessionId, StringComparison.Ordinal))
+            if (args.State == AgentSessionState.Idle)
             {
-                // 普通提示不再进应用内通知（输入卡只留给审批与提问），改走系统通知；
-                // 窗口在前台时由通知服务自己压掉，避免在用户眼前弹气泡。
-                if (_systemNotifications != null)
-                {
-                    _systemNotifications.Notify(
-                        "回答完成",
-                        string.IsNullOrWhiteSpace(args.Title) ? "后台会话已完成" : args.Title);
-                }
+                NotifyTurnFinished(args);
             }
 
             if (_refreshTimer != null)
@@ -1587,6 +1597,35 @@ namespace MiaoWu.App.ViewModels
                 _refreshTimer.Stop();
                 _refreshTimer.Start();
             }
+        }
+
+        /// <summary>
+        /// 一轮收尾时补系统通知：窗口在后台 / 最小化，或者结束的不是当前会话。
+        /// 标题取汇总里最新的会话标题；失败与用户主动停止分开，只有失败才提醒。
+        /// </summary>
+        private void NotifyTurnFinished(AgentSessionSummaryEventArgs args)
+        {
+            RunOutcome outcome;
+            if (!_runOutcomes.TryGetValue(args.SessionId, out outcome))
+            {
+                // 打开会话、暂停等也会抬 Idle 汇总；没有旁路记录的 Idle 不是一轮结束。
+                return;
+            }
+
+            _runOutcomes.Remove(args.SessionId);
+            if (args.IsPaused || outcome == RunOutcome.Cancelled)
+            {
+                return;
+            }
+
+            bool failed = outcome == RunOutcome.Failed;
+            RaiseSystemNotice(
+                failed ? "运行失败" : "回答完成",
+                string.IsNullOrWhiteSpace(args.Title)
+                    ? (failed ? "会话执行出错，打开查看。" : "会话已完成，打开查看。")
+                    : args.Title,
+                failed ? SystemNotificationKind.Attention : SystemNotificationKind.Info,
+                args.SessionId);
         }
 
         private void OnRefreshTick(object sender, EventArgs e)
@@ -1655,18 +1694,29 @@ namespace MiaoWu.App.ViewModels
 
             if (evt is RunStartedEvent)
             {
+                _runOutcomes.Remove(evt.SessionId);
                 SetSessionActivity(evt.SessionId, SessionActivityKind.Running);
                 return;
             }
 
             if (evt is RunCompletedEvent)
             {
+                _runOutcomes[evt.SessionId] = RunOutcome.Completed;
                 SetSessionOutcome(evt.SessionId, SessionActivityKind.Completed);
                 return;
             }
 
-            if (evt is RunFailedEvent || evt is RunCancelledEvent)
+            if (evt is RunFailedEvent)
             {
+                _runOutcomes[evt.SessionId] = RunOutcome.Failed;
+                SetSessionOutcome(evt.SessionId, SessionActivityKind.Failed);
+                return;
+            }
+
+            if (evt is RunCancelledEvent)
+            {
+                // 用户自己停的一轮不弹系统通知，只在左栏留状态点。
+                _runOutcomes[evt.SessionId] = RunOutcome.Cancelled;
                 SetSessionOutcome(evt.SessionId, SessionActivityKind.Failed);
             }
         }
@@ -1714,7 +1764,6 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            _runningSessions[sessionId] = false;
             if (string.Equals(sessionId, Left.ActiveSessionId, StringComparison.Ordinal))
             {
                 _sessionActivity.Remove(sessionId);
@@ -1814,6 +1863,13 @@ namespace MiaoWu.App.ViewModels
                     request.CanApproveForSession,
                     request.Diff,
                     request.CanShowDiff));
+
+                // 窗口在后台 / 最小化时，审批不会自己跳到眼前，必须由系统通知叫人。
+                RaiseSystemNotice(
+                    BuildApprovalTitle(request),
+                    BuildApprovalBody(request),
+                    SystemNotificationKind.Attention,
+                    request.SessionId);
                 return;
             }
 
@@ -1852,12 +1908,20 @@ namespace MiaoWu.App.ViewModels
             UserQuestionRequest request = args.Request;
             if (args.Kind == UserQuestionChangeKind.Requested)
             {
-                AddNotification(NotificationViewModel.CreateQuestion(
+                NotificationViewModel notification = NotificationViewModel.CreateQuestion(
                     request,
                     AnswerQuestion,
                     SkipQuestion,
-                    AnswerQuestionText));
+                    AnswerQuestionText);
+                AddNotification(notification);
                 UpdatePendingPromptFlag();
+
+                // 提问同样只能在这个窗口里回答，后台时补一条系统通知。
+                RaiseSystemNotice(
+                    notification.Title,
+                    request.Question,
+                    SystemNotificationKind.Attention,
+                    request.SessionId);
                 return;
             }
 
@@ -1915,6 +1979,130 @@ namespace MiaoWu.App.ViewModels
             return string.IsNullOrEmpty(risk)
                 ? "需要审批 · " + request.Title
                 : "需要审批 · " + request.Title + " · " + risk;
+        }
+
+        /// <summary>系统通知正文：目标与影响摘要压成一行，长度由托盘层按 Shell 上限截断。</summary>
+        private static string BuildApprovalBody(ToolApprovalRequest request)
+        {
+            string target = CollapseToSingleLine(request.Target);
+            string summary = CollapseToSingleLine(request.Summary);
+            if (string.IsNullOrEmpty(summary))
+            {
+                return target;
+            }
+
+            return string.IsNullOrEmpty(target) ? summary : target + " · " + summary;
+        }
+
+        private static string CollapseToSingleLine(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            return text
+                .Replace("\r\n", " ")
+                .Replace('\r', ' ')
+                .Replace('\n', ' ')
+                .Trim();
+        }
+
+        /// <summary>
+        /// 发一条系统通知，但只发用户此刻看不到的那一份：窗口在前台、提醒的又正是
+        /// 摆在他眼前的当前会话时，弹窗 / 回答已经在屏幕上，再弹气泡只会重复打扰。
+        /// 低完整性进程没有托盘图标，这里静默跳过。
+        /// </summary>
+        private void RaiseSystemNotice(
+            string title,
+            string text,
+            SystemNotificationKind kind,
+            string sessionId)
+        {
+            if (_systemNotifications == null || !_systemNotifications.IsAvailable)
+            {
+                return;
+            }
+
+            if (!SystemNotificationPolicy.ShouldRaiseSystemNotice(
+                _systemNotifications.IsWindowInForeground,
+                IsActiveSessionOnScreen(sessionId)))
+            {
+                return;
+            }
+
+            _systemNotifications.Notify(title, text, kind, () => RaiseNotificationActivated(sessionId));
+        }
+
+        private bool IsActiveSession(string sessionId)
+        {
+            return !string.IsNullOrEmpty(sessionId)
+                && string.Equals(sessionId, Left.ActiveSessionId, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// 会话是否真的摆在用户眼前：是当前会话，而且没有被设置浮层或确认卡片挡住。
+        /// 设置页是盖住整个内容面板的浮层，这时审批弹窗虽然已经挂上，用户却看不见。
+        /// </summary>
+        private bool IsActiveSessionOnScreen(string sessionId)
+        {
+            if (!IsActiveSession(sessionId))
+            {
+                return false;
+            }
+
+            return (Settings == null || !Settings.IsOpen)
+                && (Overlay == null || !Overlay.IsOpen)
+                && (ClosePrompt == null || !ClosePrompt.IsOpen)
+                && (ConfirmPrompt == null || !ConfirmPrompt.IsOpen);
+        }
+
+        /// <summary>气泡的点击动作来自 WinForms 的消息循环，先切回 UI 线程再动窗口与绑定。</summary>
+        private void RaiseNotificationActivated(string sessionId)
+        {
+            Dispatcher dispatcher = Application.Current == null
+                ? Dispatcher.CurrentDispatcher
+                : Application.Current.Dispatcher;
+            if (!dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(() => RaiseNotificationActivated(sessionId)));
+                return;
+            }
+
+            EventHandler<string> handler = NotificationActivated;
+            if (handler != null)
+            {
+                handler(this, sessionId);
+            }
+        }
+
+        /// <summary>
+        /// 点系统通知后切到对应会话：先收起设置浮层与整页，再在左栏选中它（跨工作区也能跳）。
+        /// </summary>
+        public void ActivateSession(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return;
+            }
+
+            CloseSettings();
+            if (Schedules != null && Schedules.IsOpen)
+            {
+                Schedules.Close();
+            }
+
+            if (Market != null && Market.IsOpen)
+            {
+                Market.Close();
+            }
+
+            if (Knowledge != null && Knowledge.IsOpen)
+            {
+                Knowledge.Close();
+            }
+
+            Left.SelectSessionAcrossWorkspaces(sessionId);
         }
 
         private void AddNotification(NotificationViewModel notification)

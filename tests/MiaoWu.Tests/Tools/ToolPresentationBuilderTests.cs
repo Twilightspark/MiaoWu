@@ -57,6 +57,20 @@ namespace MiaoWu.Tests.Tools
                 "{\"command\":\"Get-ChildItem\"}").Summary);
         }
 
+        [Theory]
+        [InlineData(ToolNames.WebFetch, true)]
+        [InlineData(ToolNames.WebSearch, true)]
+        [InlineData(ToolNames.Read, false)]
+        [InlineData(ToolNames.Grep, false)]
+        [InlineData(ToolNames.Pwsh, false)]
+        [InlineData(ToolNames.Write, false)]
+        public void OnlyExternalSourcesAreFlaggedAsUntrusted(string toolName, bool external)
+        {
+            // 行内「不可信内容」标签只标外部来源：命令与本地读文件逐条标标签只会变成噪声，
+            // 模型侧的注入提示（ToolResult.IsUntrusted）不受这里影响。
+            Assert.Equal(external, ToolPresentationBuilder.IsExternalContent(toolName));
+        }
+
         [Fact]
         public void ResultSummariesDescribeWhatHappened()
         {

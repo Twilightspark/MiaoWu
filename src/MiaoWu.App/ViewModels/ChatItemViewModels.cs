@@ -1018,6 +1018,7 @@ namespace MiaoWu.App.ViewModels
         private bool _isBlocked;
         private bool _isTruncated;
         private bool _isUntrusted;
+        private bool _showUntrusted;
         private bool _isExpanded;
         private string _riskText;
         private string _decisionText;
@@ -1178,6 +1179,18 @@ namespace MiaoWu.App.ViewModels
             private set { SetProperty(ref _isUntrusted, value); }
         }
 
+        /// <summary>
+        /// 行内「不可信内容」标签：只给外部来源（网页抓取 / 搜索）的成功结果亮。
+        /// 按工具名推导而不是读 <see cref="ToolResult.IsUntrusted"/>——那个标志只存在于实时执行路径，
+        /// 重开会话走 <see cref="ApplyMessage"/> 时拿不到，标签会随刷新消失。模型侧的注入提示仍由
+        /// 执行结果决定，与这个行内标签互不影响。
+        /// </summary>
+        public bool ShowUntrusted
+        {
+            get { return _showUntrusted; }
+            private set { SetProperty(ref _showUntrusted, value); }
+        }
+
         public bool IsExpanded
         {
             get { return _isExpanded; }
@@ -1239,6 +1252,7 @@ namespace MiaoWu.App.ViewModels
             IsBlocked = result.Status == ToolResultStatus.Blocked;
             IsTruncated = result.Truncated;
             IsUntrusted = result.IsUntrusted;
+            ShowUntrusted = result.IsSuccess && ToolPresentationBuilder.IsExternalContent(ToolName);
             FullOutputPath = result.FullOutputPath;
             BackupPath = result.BackupPath;
             CanUndo = !string.IsNullOrEmpty(result.BackupPath) && result.IsSuccess;
@@ -1266,6 +1280,7 @@ namespace MiaoWu.App.ViewModels
             StatusText = isError ? "失败" : "完成";
             IsPending = false;
             IsError = isError;
+            ShowUntrusted = !isError && ToolPresentationBuilder.IsExternalContent(ToolName);
 
             if (message.Blocks != null)
             {

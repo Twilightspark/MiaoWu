@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,6 +37,15 @@ namespace MiaoWu.Infrastructure.Versions
         /// <summary>按需 diff 的内存缓存条数。</summary>
         private const int MaxCachedDiffs = 32;
 
+        /// <summary>保留最近几轮的写捕获内容（供卡片按需 diff）。</summary>
+        private const int MaxCapturedTurns = 8;
+
+        /// <summary>保留的写捕获内容总字节上限。</summary>
+        private const long MaxCapturedBytes = 32L * 1024 * 1024;
+
+        /// <summary>单轮保留的写捕获内容上限；超出的文件预览退回快照。</summary>
+        private const long MaxCapturedTurnBytes = 16L * 1024 * 1024;
+
         /// <summary>统计超时后下一轮最多等它多久。</summary>
         private static readonly TimeSpan IdleWait = TimeSpan.FromSeconds(5);
 
@@ -52,6 +62,10 @@ namespace MiaoWu.Infrastructure.Versions
         private readonly Dictionary<string, TurnFileDiff> _diffCache =
             new Dictionary<string, TurnFileDiff>(StringComparer.Ordinal);
         private readonly List<string> _diffCacheOrder = new List<string>();
+        private readonly Dictionary<string, CapturedTurn> _capturedContent =
+            new Dictionary<string, CapturedTurn>(StringComparer.Ordinal);
+        private readonly List<string> _capturedContentOrder = new List<string>();
+        private long _capturedContentBytes;
 
         public TurnChangesRecorder(
             string workspacePath,
@@ -149,6 +163,9 @@ namespace MiaoWu.Infrastructure.Versions
             var items = new Dictionary<string, WorkItem>(StringComparer.OrdinalIgnoreCase);
             string afterSnapshotId = null;
 
+            // 同一轮重试会再统计一次：先丢掉上一次留下的捕获内容，避免预览混进旧版本。
+            ForgetCapturedContent(request.SessionId, request.Turn);
+
             cancellationToken.ThrowIfCancellationRequested();
 
             if (ShouldCaptureOnTurnEnd()
@@ -197,11 +214,25 @@ namespace MiaoWu.Infrastructure.Versions
                 }
             }
 
-            MergeCapturedWrites(request, items, afterSnapshotId, cancellationToken);
+            MergeCapturedWrites(request, items, afterSnapshotId, limits, cancellationToken);
 
             if (items.Count == 0)
             {
                 return null;
+            }
+
+            if (string.IsNullOrEmpty(afterSnapshotId)
+                && !string.IsNullOrEmpty(request.BaselineSnapshotId)
+                && ShouldCaptureOnTurnEnd())
+            {
+                // 轮末扫描认为「没有变化」时服务不产出新版本，但那一刻的工作区状态
+                // 正是当前 HEAD：把它当成轮末快照，卡片才点得开、重放后也还能 diff。
+                string head = await ResolveHeadSnapshotIdAsync(cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(head)
+                    && !string.Equals(head, request.BaselineSnapshotId, StringComparison.Ordinal))
+                {
+                    afterSnapshotId = head;
+                }
             }
 
             List<WorkItem> ordered = new List<WorkItem>(items.Values);
@@ -303,6 +334,7 @@ namespace MiaoWu.Infrastructure.Versions
             TurnChangesRequest request,
             Dictionary<string, WorkItem> items,
             string afterSnapshotId,
+            TurnChangesSettings limits,
             CancellationToken cancellationToken)
         {
             if (_capture == null)
@@ -338,6 +370,7 @@ namespace MiaoWu.Infrastructure.Versions
 
                 byte[] before = write.Before ?? new byte[0];
                 byte[] after = write.After ?? new byte[0];
+                bool unchanged = BytesEqual(before, after);
 
                 items[relative] = new WorkItem
                 {
@@ -345,9 +378,106 @@ namespace MiaoWu.Infrastructure.Versions
                     Kind = write.Existed ? VersionChangeKind.Modified : VersionChangeKind.Added,
                     BeforeBytes = before,
                     AfterBytes = after,
-                    Unchanged = BytesEqual(before, after),
+                    Unchanged = unchanged,
                     FromSnapshot = false
                 };
+
+                if (!unchanged)
+                {
+                    RememberCapturedContent(request.SessionId, request.Turn, relative, before, after, limits);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 记住本轮写捕获的前后内容：卡片悬停预览与右栏按文件对比直接拿它拼统一 diff，
+        /// 不再依赖轮末快照（快照没生成、被 GC 或版本历史关闭时也看得到这一轮改了什么）。
+        /// </summary>
+        private void RememberCapturedContent(
+            string sessionId,
+            int turn,
+            string relativePath,
+            byte[] before,
+            byte[] after,
+            TurnChangesSettings limits)
+        {
+            int limit = limits == null || limits.MaxFileBytes <= 0
+                ? TurnChangesSettings.DefaultMaxFileBytes
+                : limits.MaxFileBytes;
+            long size = (before == null ? 0 : before.LongLength)
+                + (after == null ? 0 : after.LongLength);
+            if (size > limit)
+            {
+                return;
+            }
+
+            string key = ContentKey(sessionId, turn);
+            lock (_gate)
+            {
+                CapturedTurn turnContent;
+                if (!_capturedContent.TryGetValue(key, out turnContent))
+                {
+                    turnContent = new CapturedTurn();
+                    _capturedContent[key] = turnContent;
+                    _capturedContentOrder.Add(key);
+                }
+
+                if (turnContent.Files.ContainsKey(relativePath)
+                    || turnContent.Size + size > MaxCapturedTurnBytes)
+                {
+                    return;
+                }
+
+                turnContent.Files[relativePath] = new CapturedContent
+                {
+                    Before = before,
+                    After = after
+                };
+                turnContent.Size += size;
+                _capturedContentBytes += size;
+
+                while (_capturedContentOrder.Count > MaxCapturedTurns)
+                {
+                    EvictOldestCapturedContentUnsafe();
+                }
+
+                while (_capturedContentBytes > MaxCapturedBytes && _capturedContentOrder.Count > 1)
+                {
+                    EvictOldestCapturedContentUnsafe();
+                }
+            }
+        }
+
+        private void EvictOldestCapturedContentUnsafe()
+        {
+            string oldest = _capturedContentOrder[0];
+            _capturedContentOrder.RemoveAt(0);
+            CapturedTurn turn;
+            if (_capturedContent.TryGetValue(oldest, out turn))
+            {
+                _capturedContent.Remove(oldest);
+                _capturedContentBytes -= turn.Size;
+            }
+        }
+
+        private static string ContentKey(string sessionId, int turn)
+        {
+            return (sessionId ?? string.Empty) + "|" + turn.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>丢掉某一轮留下的捕获内容（同一轮重新统计时先清干净）。</summary>
+        private void ForgetCapturedContent(string sessionId, int turn)
+        {
+            string key = ContentKey(sessionId, turn);
+            lock (_gate)
+            {
+                CapturedTurn content;
+                if (_capturedContent.TryGetValue(key, out content))
+                {
+                    _capturedContent.Remove(key);
+                    _capturedContentOrder.Remove(key);
+                    _capturedContentBytes -= content.Size;
+                }
             }
         }
 
@@ -450,14 +580,6 @@ namespace MiaoWu.Infrastructure.Versions
                 return TurnFileDiff.OfKind(TurnFileDiffKind.Oversized);
             }
 
-            if (file.CountsSkipped
-                || string.IsNullOrEmpty(changes.BaselineSnapshotId)
-                || string.IsNullOrEmpty(changes.AfterSnapshotId)
-                || _versions == null)
-            {
-                return TurnFileDiff.OfKind(TurnFileDiffKind.Unavailable);
-            }
-
             string key = changes.SessionId + "|" + changes.Turn + "|" + index;
             lock (_gate)
             {
@@ -468,10 +590,14 @@ namespace MiaoWu.Infrastructure.Versions
                 }
             }
 
+            TurnChangesSettings limits = TurnChangesSettings.Normalize(_settings());
             TurnFileDiff result;
             try
             {
-                result = await BuildDiffAsync(changes, file, cancellationToken).ConfigureAwait(false);
+                // 写捕获是本轮真实的前后内容，与卡片行数同源：优先用它，快照只做兜底。
+                TurnFileDiff captured = BuildCapturedDiff(changes, file, limits);
+                result = captured ?? await BuildDiffAsync(changes, file, limits, cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -502,19 +628,95 @@ namespace MiaoWu.Infrastructure.Versions
             return result.Clone();
         }
 
+        /// <summary>
+        /// 写捕获里的这一轮内容 → 统一 diff；没有捕获（快照列出的路径）时返回 <c>null</c>，
+        /// 由调用方退到快照对比。
+        /// </summary>
+        private TurnFileDiff BuildCapturedDiff(
+            TurnChanges changes,
+            TurnChangedFile file,
+            TurnChangesSettings limits)
+        {
+            if (string.IsNullOrEmpty(file.Path))
+            {
+                return null;
+            }
+
+            CapturedContent content;
+            lock (_gate)
+            {
+                CapturedTurn turn;
+                if (!_capturedContent.TryGetValue(ContentKey(changes.SessionId, changes.Turn), out turn)
+                    || !turn.Files.TryGetValue(file.Path, out content))
+                {
+                    return null;
+                }
+            }
+
+            return VersionFileDiffBuilder.BuildFromContents(
+                content.Before,
+                content.After,
+                file.Path,
+                limits.MaxFileBytes);
+        }
+
         private async Task<TurnFileDiff> BuildDiffAsync(
             TurnChanges changes,
             TurnChangedFile file,
+            TurnChangesSettings limits,
             CancellationToken cancellationToken)
         {
-            TurnChangesSettings limits = TurnChangesSettings.Normalize(_settings());
+            if (_versions == null || string.IsNullOrEmpty(changes.BaselineSnapshotId))
+            {
+                return TurnFileDiff.OfKind(TurnFileDiffKind.Unavailable);
+            }
+
+            string after = changes.AfterSnapshotId;
+            if (string.IsNullOrEmpty(after))
+            {
+                // 老卡片（落盘时轮末快照没生成）：退到最新版本，至少还能看内容。
+                after = await ResolveHeadSnapshotIdAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (string.IsNullOrEmpty(after)
+                || string.Equals(after, changes.BaselineSnapshotId, StringComparison.Ordinal))
+            {
+                return TurnFileDiff.OfKind(TurnFileDiffKind.Unavailable);
+            }
+
             return await VersionFileDiffBuilder.BuildAsync(
                 _versions,
-                changes.AfterSnapshotId,
+                after,
                 changes.BaselineSnapshotId,
                 file.Path,
                 limits.MaxFileBytes,
                 cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>最新版本（HEAD）的 id；读不到索引时返回 <c>null</c>。</summary>
+        private async Task<string> ResolveHeadSnapshotIdAsync(CancellationToken cancellationToken)
+        {
+            if (_versions == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                IReadOnlyList<VersionSnapshot> list = await _versions
+                    .ListAsync(1, cancellationToken)
+                    .ConfigureAwait(false);
+                return list != null && list.Count > 0 ? list[0].Id : null;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                _logger.Warn("turnChanges.preview", "读取最新版本失败：" + exception.Message);
+                return null;
+            }
         }
 
         private static bool BytesEqual(byte[] left, byte[] right)
@@ -568,6 +770,26 @@ namespace MiaoWu.Infrastructure.Versions
                 Path.DirectorySeparatorChar,
                 Path.AltDirectorySeparatorChar);
             return relative.Length == 0 ? null : NormalizeRelative(relative);
+        }
+
+        /// <summary>一轮写捕获的内容：相对路径 → 前后字节，附带这一轮的总字节数。</summary>
+        private sealed class CapturedTurn
+        {
+            public CapturedTurn()
+            {
+                Files = new Dictionary<string, CapturedContent>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            public Dictionary<string, CapturedContent> Files { get; private set; }
+
+            public long Size { get; set; }
+        }
+
+        private sealed class CapturedContent
+        {
+            public byte[] Before;
+
+            public byte[] After;
         }
 
         private sealed class WorkItem

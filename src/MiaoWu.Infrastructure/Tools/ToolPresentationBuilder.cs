@@ -188,6 +188,22 @@ namespace MiaoWu.Infrastructure.Tools
             }
         }
 
+        /// <summary>
+        /// 结果是否来自工作区之外（网页抓取 / 搜索）。行内「不可信内容」标签只给这几类工具亮：
+        /// 本地读文件与执行命令虽然也按不可信处理（模型侧仍会追加提示），但逐条标标签只会变成噪声。
+        /// </summary>
+        public static bool IsExternalContent(string toolName)
+        {
+            switch ((toolName ?? string.Empty).Trim())
+            {
+                case ToolNames.WebFetch:
+                case ToolNames.WebSearch:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>工具名 → 中文标题；认不出的退回原始名字（空名给“工具调用”）。</summary>
         public static string TitleOf(string toolName)
         {

@@ -531,7 +531,7 @@ namespace MiaoWu.Core.Context
                 builder.Append(" \"").Append(root).Append("\" ");
             }
 
-            builder.Append("内（命令在工作区沙箱里执行；沙箱不可用时退回逐次审批），工作区外的路径会被直接拒绝。");
+            builder.Append("内（命令在工作区沙箱里执行；沙箱不可用时退回逐次审批）。工作区内写文件不再逐次询问，越界写入由路径沙箱直接拒绝。");
             builder.Append("不要仅凭这条策略就拒绝必要的修改：先正常调用工具，再按返回的拒绝与升级指引处理。");
             return builder.ToString();
         }

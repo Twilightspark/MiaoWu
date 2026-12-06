@@ -68,6 +68,7 @@ namespace MiaoWu.App.Services
 
             MainViewModel.ExitRequested += OnMainViewModelExitRequested;
             MainViewModel.HiddenToTray += OnHiddenToTray;
+            MainViewModel.NotificationActivated += OnNotificationActivated;
             MainViewModel.Left.PropertyChanged += OnLeftPaneChanged;
         }
 
@@ -385,6 +386,16 @@ namespace MiaoWu.App.Services
             {
                 handler(this, EventArgs.Empty);
             }
+        }
+
+        /// <summary>
+        /// 点系统通知：把主窗口拉回前台，并切到出事的那个会话——审批弹窗与这一轮的回答
+        /// 都挂在该会话上，只显示窗口不切会话的话用户看到的还是原来的对话。
+        /// </summary>
+        private void OnNotificationActivated(object sender, string sessionId)
+        {
+            ShowMainWindow();
+            MainViewModel.ActivateSession(sessionId);
         }
 
         private void OnHiddenToTray(object sender, EventArgs e)

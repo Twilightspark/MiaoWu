@@ -121,6 +121,19 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal("path_outside_workspace", result.ErrorCode);
         }
 
+        [Theory]
+        [InlineData("a.txt", true)]
+        [InlineData("src/a.txt", true)]
+        [InlineData(@"..\..\outside.txt", false)]
+        [InlineData(@"C:\Windows\win.ini", false)]
+        public void ConfinementFollowsThePathSandbox(string path, bool confined)
+        {
+            // edit 与 write 共用 path 参数与路径沙箱：委托给写入器即可，不需要另写一套判断。
+            Assert.Equal(
+                confined,
+                _tool.IsConfinedToWorkspace(Call(path, "a", "b"), _context));
+        }
+
         [Fact]
         public void RejectsMissingFile()
         {

@@ -102,28 +102,31 @@ namespace MiaoWu.Infrastructure.Tools
                 // DSH 的 never 策略：从不询问，需要审批的动作直接放行；
                 // 风险分级为 Blocked 的情况在上一段已经返回，不受策略影响。
                 //
-                // 权限档位在风险分级之后再裁决：完全权限跳过审批，
-                // “默认权限”保持旧行为（Ask 逐次审批 / Never 自动放行）。
+                // 权限档位在风险分级之后再裁决：完全权限跳过审批；
+                // “默认权限”把工作区内的写入（write / edit 的路径沙箱、pwsh 的命令沙箱）
+                // 直接放行，只有越界能力（后台任务、沙箱不可用）才按审批策略询问。
                 PermissionMode permission = ResolvePermissionMode(context);
-                bool commandConfined = ResolveCommandConfinement(tool, call, context);
+                bool confinedToWorkspace = ResolveWorkspaceConfinement(tool, call, context);
                 PermissionAccess access = PermissionPolicy.Evaluate(
                     permission,
                     context.ApprovalPolicy,
                     tool.RequiresApproval,
                     execution.Risk,
-                    commandConfined);
+                    confinedToWorkspace);
 
                 bool needsApproval = access == PermissionAccess.Ask;
                 if (!needsApproval)
                 {
                     string suffix = null;
-                    if (commandConfined)
-                    {
-                        suffix = "命令在受限沙箱内执行（只能写工作区），自动放行。";
-                    }
-                    else if (permission == PermissionMode.FullAccess)
+                    if (permission == PermissionMode.FullAccess)
                     {
                         suffix = "权限为“完全权限”，自动放行（危险命令黑名单仍生效）。";
+                    }
+                    else if (confinedToWorkspace)
+                    {
+                        suffix = IsCommandTool(tool)
+                            ? "命令在受限沙箱内执行（只能写工作区），自动放行。"
+                            : "写入限制在工作区内，自动放行（工作区外路径由路径沙箱拒绝）。";
                     }
                     else if (context.ApprovalPolicy == ToolApprovalPolicy.Never)
                     {
@@ -252,7 +255,7 @@ namespace MiaoWu.Infrastructure.Tools
                     context.ApprovalPolicy,
                     tool.RequiresApproval,
                     risk,
-                    ResolveCommandConfinement(tool, call, context));
+                    ResolveWorkspaceConfinement(tool, call, context));
 
                 return access == PermissionAccess.Ask
                     ? ToolConcurrency.Exclusive
@@ -310,13 +313,16 @@ namespace MiaoWu.Infrastructure.Tools
         }
 
         /// <summary>
-        /// 这次调用是否会被限制在工作区内执行。只有工具自己声明（<see cref="IToolSandboxAware"/>）
-        /// 且沙箱确实可用时才算：调度器据此跳过审批，判断失误就等于绕过审批，所以异常一律按“不受限”处理。
+        /// 这次调用是否一定落在工作区内。命令工具（<c>pwsh</c>）由命令沙箱覆盖、
+        /// 文件工具（<c>write</c> / <c>edit</c>）由路径沙箱覆盖，两类都由工具自己声明
+        /// （<see cref="IToolSandboxAware"/>）：调度器据此跳过审批，判断失误就等于绕过审批，
+        /// 所以异常、缺沙箱、缺上下文一律按“不受限”处理。后台任务与沙箱不可用时仍然逐次审批；
+        /// 完全权限档不依赖这条判断，它在 <see cref="PermissionPolicy"/> 里整体放行。
         /// </summary>
-        private static bool ResolveCommandConfinement(IAgentTool tool, ToolCall call, ToolContext context)
+        private static bool ResolveWorkspaceConfinement(IAgentTool tool, ToolCall call, ToolContext context)
         {
             var aware = tool as IToolSandboxAware;
-            if (aware == null || context == null || context.CommandSandbox == null)
+            if (aware == null || context == null)
             {
                 return false;
             }
@@ -329,6 +335,13 @@ namespace MiaoWu.Infrastructure.Tools
             {
                 return false;
             }
+        }
+
+        /// <summary>命令工具（pwsh）：权限裁决里的说明文案按“命令沙箱”而不是“路径沙箱”来写。</summary>
+        private static bool IsCommandTool(IAgentTool tool)
+        {
+            return tool != null
+                && string.Equals(tool.Name, ToolNames.Pwsh, StringComparison.Ordinal);
         }
 
         private async Task<ApprovalOutcome> RequestApprovalAsync(

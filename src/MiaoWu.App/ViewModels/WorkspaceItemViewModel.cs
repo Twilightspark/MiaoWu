@@ -671,6 +671,18 @@ namespace MiaoWu.App.ViewModels
             SelectedSession = match ?? SelectedSession;
         }
 
+        /// <summary>按 id 找会话行；没加载或不在可见集合（被归档隐藏）时返回 null。</summary>
+        public SessionRowViewModel FindSessionRow(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return null;
+            }
+
+            return SessionRows.FirstOrDefault(
+                r => !r.IsHeader && string.Equals(r.Session.Id, sessionId, StringComparison.Ordinal));
+        }
+
         public void EnsureTreeLoaded()
         {
             if (_treeLoaded)

@@ -763,6 +763,45 @@ namespace MiaoWu.App.ViewModels
         }
 
         /// <summary>
+        /// 按会话 id 选中会话，必要时切到它所属的工作区（点系统通知时的跨工作区跳转）。
+        /// 先选中再切工作区：否则 ActivateWorkspace 会先按目标工作区旧的选中项切一次会话，
+        /// 紧接着再切到目标会话，等于多闪一屏。
+        /// </summary>
+        public bool SelectSessionAcrossWorkspaces(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return false;
+            }
+
+            WorkspaceItemViewModel target = null;
+            foreach (WorkspaceItemViewModel workspace in _workspaces)
+            {
+                workspace.EnsureSessionsLoaded();
+                if (workspace.FindSessionRow(sessionId) != null)
+                {
+                    target = workspace;
+                    break;
+                }
+            }
+
+            if (target == null)
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(target, _activeWorkspace))
+            {
+                target.SelectSessionById(sessionId);
+                return true;
+            }
+
+            target.SelectSessionById(sessionId);
+            ActivateWorkspace(target);
+            return true;
+        }
+
+        /// <summary>
         /// 刷新前把模型选中项对齐到指定会话：RefreshSessions 会按旧 id 重建选中项，
         /// 不先对齐就会在刷新过程中触发一次指向旧会话的“切换”事件。
         /// </summary>

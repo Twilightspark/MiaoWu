@@ -66,6 +66,7 @@
                               Fill="{DynamicResource Brush.Danger}"
                               Data="{StaticResource Ico.Warning}" />
                         <TextBlock Margin="8,0,0,0"
+                                   LineHeight="19"
                                    Text="{x:Static res:Strings.DocumentErrorTitle}"
                                    Style="{StaticResource Text.H2}" />
                     </StackPanel>
@@ -99,6 +100,7 @@
                               Fill="{DynamicResource Brush.Text3}"
                               Data="{StaticResource Ico.Lock}" />
                         <TextBlock Margin="8,0,0,0"
+                                   LineHeight="19"
                                    Text="{x:Static res:Strings.BinaryPreviewTitle}"
                                    Style="{StaticResource Text.H2}" />
                     </StackPanel>

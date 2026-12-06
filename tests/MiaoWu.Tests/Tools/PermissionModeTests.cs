@@ -27,6 +27,21 @@ namespace MiaoWu.Tests.Tools
                 PermissionPolicy.Evaluate(mode, policy, requiresApproval, risk));
         }
 
+        [Fact]
+        public void ConfinedToWorkspaceAutoApprovesUnderDefaultPermission()
+        {
+            // 工作区内的写入（write / edit 的文件路径、pwsh 的命令沙箱）不再逐次询问；
+            // 越界能力由调用方传 false，仍按审批策略走。
+            Assert.Equal(
+                PermissionAccess.Auto,
+                PermissionPolicy.Evaluate(
+                    PermissionMode.WorkspaceWrite,
+                    ToolApprovalPolicy.Ask,
+                    requiresApproval: true,
+                    risk: ToolRisk.High,
+                    confinedToWorkspace: true));
+        }
+
         [Theory]
         [InlineData("workspace", PermissionMode.WorkspaceWrite)]
         [InlineData("readonly", PermissionMode.WorkspaceWrite)]

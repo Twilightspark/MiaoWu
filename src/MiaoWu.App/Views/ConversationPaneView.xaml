@@ -935,13 +935,22 @@
                                     VerticalAlignment="Center"
                                     Background="{DynamicResource Brush.Sel2}"
                                     CornerRadius="{StaticResource Radius.Button}">
-                                <Path Width="16"
-                                      Height="16"
+                                <!-- 双色叠页：浅底页 + 深前页，按 edit.svg 的原色分层。 -->
+                                <Grid Width="{StaticResource Metric.TurnChanges.Icon}"
+                                      Height="{StaticResource Metric.TurnChanges.Icon}"
                                       HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Style="{StaticResource Icon.Stroke.Exact}"
-                                      Stroke="{DynamicResource Brush.Text2}"
-                                      Data="{StaticResource Ico.Edit}" />
+                                      VerticalAlignment="Center">
+                                    <Path Width="{StaticResource Metric.TurnChanges.Icon}"
+                                          Height="{StaticResource Metric.TurnChanges.Icon}"
+                                          Style="{StaticResource Icon}"
+                                          Fill="{DynamicResource Brush.Icon.EditDocumentBack}"
+                                          Data="{StaticResource Ico.EditDocumentBack}" />
+                                    <Path Width="{StaticResource Metric.TurnChanges.Icon}"
+                                          Height="{StaticResource Metric.TurnChanges.Icon}"
+                                          Style="{StaticResource Icon}"
+                                          Fill="{DynamicResource Brush.Icon.EditDocument}"
+                                          Data="{StaticResource Ico.EditDocument}" />
+                                </Grid>
                             </Border>
 
                             <StackPanel Grid.Column="1"
@@ -1406,7 +1415,7 @@
                                    Text="不可信内容"
                                    Style="{StaticResource Text.ChatProcessPreview}"
                                    Foreground="{DynamicResource Brush.Warning}"
-                                   Visibility="{Binding IsUntrusted, Converter={StaticResource BoolToVisibility}}" />
+                                   Visibility="{Binding ShowUntrusted, Converter={StaticResource BoolToVisibility}}" />
 
                         <Ellipse Grid.Column="4"
                                  Margin="8,0,0,0"
@@ -2425,6 +2434,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock VerticalAlignment="Center"
+                                                           LineHeight="{StaticResource Font.Composer.Line}"
                                                            Text="模型"
                                                            Style="{StaticResource Text.Body}" />
                                                 <StackPanel Grid.Column="1"
@@ -2455,6 +2465,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock VerticalAlignment="Center"
+                                                           LineHeight="{StaticResource Font.Composer.Line}"
                                                            Text="推理等级"
                                                            Style="{StaticResource Text.Body}" />
                                                 <StackPanel Grid.Column="1"

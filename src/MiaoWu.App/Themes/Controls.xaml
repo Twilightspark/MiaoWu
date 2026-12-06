@@ -245,7 +245,7 @@
 
     <Style x:Key="Text.Tab" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="FontSize" Value="{StaticResource Font.Tab.Size}" />
-        <Setter Property="LineHeight" Value="{StaticResource Font.List.Line}" />
+        <Setter Property="LineHeight" Value="{StaticResource Font.Tab.Line}" />
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
         <Setter Property="TextWrapping" Value="NoWrap" />
@@ -673,9 +673,11 @@
             </Setter.Value>
         </Setter>
         <Style.Triggers>
+            <!-- 分组标题（置顶 / 今天 / 昨天…）占与会话行完全相同的 34 节距：
+                 不再单独给 26 的行高与 10 的上外边距，否则“新建会话→分组→首条会话→会话”
+                 四段间距各不相同（14 / 0 / 0），列表的垂直节奏会断掉。
+                 标题文字自己按行盒居中，视觉留白与两条会话之间一致。 -->
             <DataTrigger Binding="{Binding IsHeader}" Value="True">
-                <Setter Property="Height" Value="{StaticResource Metric.Row.Group}" />
-                <Setter Property="Margin" Value="0,10,0,0" />
                 <Setter Property="IsEnabled" Value="False" />
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="Opacity" Value="1" />

@@ -375,6 +375,85 @@ namespace MiaoWu.Tests.Versions
         }
 
         [Fact]
+        public void CaptureOnlyTurnStillPreviewsExactDiff()
+        {
+            _workspace.WriteFile("a.txt", "one\n");
+            VersionSnapshot baseline = ManualSnapshot();
+            _workspace.Clock.Advance(TimeSpan.FromMinutes(1));
+
+            // 轮内已经落盘，中途的自动保存把它拍进了 HEAD；轮末扫描「没有变化」，
+            // 服务不产新版本。以前 after 因此为空，卡片预览一律「内容已不可用」。
+            _workspace.WriteFile("a.txt", "one\ntwo\n");
+            VersionSnapshot head = ManualSnapshot();
+
+            var capture = new TurnChangeCapture();
+            capture.RecordWrite(
+                "s1",
+                1,
+                _workspace.FullPath("a.txt"),
+                true,
+                Encoding.UTF8.GetBytes("one\n"),
+                Encoding.UTF8.GetBytes("one\ntwo\n"));
+
+            TurnChangesRecorder recorder = Recorder(capture);
+            TurnChanges changes = recorder.RecordAsync(
+                new TurnChangesRequest
+                {
+                    SessionId = "s1",
+                    Turn = 1,
+                    BaselineSnapshotId = baseline.Id,
+                    Status = TurnChangeStatus.Completed
+                },
+                None).GetAwaiter().GetResult();
+
+            Assert.NotNull(changes);
+            Assert.Equal(head.Id, changes.AfterSnapshotId);
+            TurnChangedFile file = Assert.Single(changes.Files);
+            Assert.Equal(1, file.Added);
+
+            TurnFileDiff diff = recorder.GetFileDiffAsync(changes, 0, None)
+                .GetAwaiter().GetResult();
+
+            Assert.Equal(TurnFileDiffKind.Text, diff.Kind);
+            Assert.Contains("+two", diff.Text);
+        }
+
+        [Fact]
+        public void ReplayedCardWithoutAfterSnapshotFallsBackToHead()
+        {
+            _workspace.WriteFile("a.txt", "one\n");
+            VersionSnapshot baseline = ManualSnapshot();
+            _workspace.Clock.Advance(TimeSpan.FromMinutes(1));
+            _workspace.WriteFile("a.txt", "one\ntwo\n");
+            ManualSnapshot();
+
+            // 旧版本落盘的卡片没有 after（那时服务认为「没有变化」）；重放后仍要能看内容。
+            var changes = new TurnChanges
+            {
+                SessionId = "s1",
+                Turn = 9,
+                BaselineSnapshotId = baseline.Id,
+                AfterSnapshotId = null,
+                Total = 1,
+                Files = new List<TurnChangedFile>
+                {
+                    new TurnChangedFile
+                    {
+                        Path = "a.txt",
+                        Kind = VersionChangeKind.Modified,
+                        Added = 1
+                    }
+                }
+            };
+
+            TurnFileDiff diff = Recorder().GetFileDiffAsync(changes, 0, None)
+                .GetAwaiter().GetResult();
+
+            Assert.Equal(TurnFileDiffKind.Text, diff.Kind);
+            Assert.Contains("+two", diff.Text);
+        }
+
+        [Fact]
         public void ReadBlobReturnsNullForUnknownHash()
         {
             Assert.Null(_service.ReadBlobAsync(

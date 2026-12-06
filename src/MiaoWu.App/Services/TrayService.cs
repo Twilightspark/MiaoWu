@@ -15,6 +15,13 @@ namespace MiaoWu.App.Services
         private readonly ToolStripMenuItem _showItem;
         private readonly ToolStripMenuItem _newSessionItem;
         private readonly ToolStripMenuItem _petItem;
+
+        /// <summary>
+        /// 最近一条气泡的点击动作。不在 BalloonTipClosed 里清：新气泡顶掉旧气泡时，
+        /// 旧气泡的关闭事件会把新气泡的动作一起抹掉；只在点击消费时清，或由下一次
+        /// ShowBalloon 覆盖。
+        /// </summary>
+        private Action _balloonActivated;
         private bool _disposed;
 
         public TrayService(string tooltip)
@@ -73,6 +80,7 @@ namespace MiaoWu.App.Services
                 ContextMenuStrip = menu
             };
             _icon.DoubleClick += (sender, args) => Raise(OpenRequested);
+            _icon.BalloonTipClicked += (sender, args) => RaiseBalloonActivated();
         }
 
         public event EventHandler OpenRequested;
@@ -90,15 +98,28 @@ namespace MiaoWu.App.Services
 
         public void ShowBalloon(string title, string text)
         {
+            ShowBalloon(title, text, ToolTipIcon.Info, 3000, null);
+        }
+
+        /// <summary>
+        /// 弹一条托盘气泡（Win10 起由系统显示成通知中心里的 toast）。
+        /// 标题 / 正文按 Shell 的上限截断，<paramref name="activated"/> 是点击气泡时的动作。
+        /// </summary>
+        public void ShowBalloon(string title, string text, ToolTipIcon icon, int timeout, Action activated)
+        {
+            if (_disposed || _icon == null)
+            {
+                return;
+            }
+
+            _balloonActivated = activated;
             try
             {
-                if (_icon != null)
-                {
-                    _icon.ShowBalloonTip(2500, title, text, ToolTipIcon.Info);
-                }
+                _icon.ShowBalloonTip(timeout, Truncate(title, 63), Truncate(text, 255), icon);
             }
             catch (Exception)
             {
+                _balloonActivated = null;
             }
         }
 
@@ -163,6 +184,37 @@ namespace MiaoWu.App.Services
             {
                 handler(this, EventArgs.Empty);
             }
+        }
+
+        /// <summary>点击气泡：只消费一次，回调里再抛异常也不能落进 WinForms 的消息循环。</summary>
+        private void RaiseBalloonActivated()
+        {
+            Action activated = _balloonActivated;
+            _balloonActivated = null;
+            if (activated == null)
+            {
+                return;
+            }
+
+            try
+            {
+                activated();
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>Shell 对气泡标题 / 正文有长度上限，超长会被拒；截断后加省略号。</summary>
+        private static string Truncate(string value, int maxLength)
+        {
+            string text = (value ?? string.Empty).Trim();
+            if (text.Length <= maxLength)
+            {
+                return text;
+            }
+
+            return text.Substring(0, maxLength - 1) + "…";
         }
 
         private static Icon LoadIcon()

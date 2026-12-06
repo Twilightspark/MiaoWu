@@ -284,6 +284,41 @@ namespace MiaoWu.Tests.Tools
         }
 
         [Fact]
+        public void ConfinedWriteAutoApprovesAndKeepsPreviewState()
+        {
+            // 默认权限下的工作区内写入：不弹审批，但 Describe 仍然执行——
+            // StateToken 要在自动放行时也落到 context.ApprovalPreview，否则写工具的
+            // “审批后被外部修改”校验会直接失败。
+            var tool = new FakeTool("write", ToolRisk.High, true)
+            {
+                Confined = true,
+                Preview = new ToolApprovalPreview
+                {
+                    Title = "写入文件",
+                    Target = "a.txt",
+                    StateToken = "state-token"
+                }
+            };
+            _registry.Register(tool);
+            AgentToolDispatcher dispatcher = CreateDispatcher();
+
+            Assert.Equal(
+                ToolConcurrency.Parallel,
+                dispatcher.Resolve(Call("write", "{\"path\":\"a.txt\"}"), Context("s1")));
+
+            ToolExecution execution = Execute(dispatcher, "write");
+
+            Assert.Equal(ToolExecutionDecision.Auto, execution.Decision);
+            Assert.True(execution.Result.IsSuccess);
+            Assert.Equal(1, tool.ExecuteCount);
+            Assert.Equal(0, _approvals.GetPendingCount());
+            Assert.Contains("工作区内", execution.RiskReason);
+            Assert.NotNull(tool.LastContext);
+            Assert.NotNull(tool.LastContext.ApprovalPreview);
+            Assert.Equal("state-token", tool.LastContext.ApprovalPreview.StateToken);
+        }
+
+        [Fact]
         public void FullAccessStillBlocksDangerousRisk()
         {
             var tool = new BlockingTool("pwsh");
@@ -389,7 +424,7 @@ namespace MiaoWu.Tests.Tools
             };
         }
 
-        private sealed class FakeTool : IAgentTool
+        private sealed class FakeTool : IAgentTool, IToolSandboxAware
         {
             public FakeTool(string name, ToolRisk risk, bool requiresApproval)
             {
@@ -409,6 +444,9 @@ namespace MiaoWu.Tests.Tools
 
             public bool RequiresApproval { get; set; }
 
+            /// <summary>模拟“这次调用被沙箱覆盖”（write / edit / pwsh 的自动放行分支）。</summary>
+            public bool Confined { get; set; }
+
             public ToolApprovalPreview Preview { get; set; }
 
             public bool Throw { get; set; }
@@ -416,6 +454,11 @@ namespace MiaoWu.Tests.Tools
             public int ExecuteCount { get; private set; }
 
             public ToolContext LastContext { get; private set; }
+
+            public bool IsConfinedToWorkspace(ToolCall call, ToolContext context)
+            {
+                return Confined;
+            }
 
             public ToolApprovalPreview Describe(ToolCall call, ToolContext context)
             {

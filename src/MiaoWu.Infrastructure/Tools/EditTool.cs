@@ -14,7 +14,7 @@ namespace MiaoWu.Infrastructure.Tools
     /// edit：在文本文件里做字面量替换。old_string 必须唯一匹配（replace_all=true 除外），
     /// 编码检测、备份、审批预览（含统一 diff）、外部修改校验与原子写全部复用 <see cref="WriteTool"/>。
     /// </summary>
-    public sealed class EditTool : IAgentTool, IToolAuditRedactor
+    public sealed class EditTool : IAgentTool, IToolAuditRedactor, IToolSandboxAware
     {
         private const int MaxPathLength = 400;
         private const int MaxOldStringChars = 200000;
@@ -63,6 +63,15 @@ namespace MiaoWu.Infrastructure.Tools
             }
 
             return preview;
+        }
+
+        /// <summary>
+        /// 与 write 共用同一条 <c>path</c> 参数与同一个路径沙箱：直接让写入器回答，
+        /// 保证两边的“是否落在工作区内”永远一致。
+        /// </summary>
+        public bool IsConfinedToWorkspace(ToolCall call, ToolContext context)
+        {
+            return _writer.IsConfinedToWorkspace(call, context);
         }
 
         public string GetAuditArguments(ToolCall call, ToolContext context)

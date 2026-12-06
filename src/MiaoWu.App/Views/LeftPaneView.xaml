@@ -467,10 +467,12 @@
                                 <StackPanel x:Name="WorkspaceContent"
                                             Margin="{StaticResource Margin.Left.Content}"
                                             Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}">
-                                        <!-- 会话视图顶部的新建入口：主题色实心按钮，图标 + 白字居中，取代工作区行悬停的 ＋ 图标 -->
+                                        <!-- 会话视图顶部的新建入口：主题色实心按钮，图标 + 白字居中，取代工作区行悬停的 ＋ 图标。
+                                             底边距 7 = 会话行自身的留白（(34 − 16) / 2 ≈ 9）里少掉的那 2px，
+                                             让“按钮 → 分组标题”与“分组标题 → 首条会话”“会话 → 会话”一样大。 -->
                                         <Button x:Name="WorkspaceNewSessionButton"
                                                 Height="28"
-                                                Margin="0,0,0,4"
+                                                Margin="0,0,0,7"
                                                 Padding="9,0"
                                                 HorizontalAlignment="Stretch"
                                                 Style="{StaticResource Button.NavAccent}"
@@ -515,10 +517,13 @@
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate>
                                                     <Grid>
+                                                        <!-- 分组标题与会话行同节距（34）：文字按行盒在行内居中，
+                                                             不再用固定 26 的高度把字顶到行盒上半。
+                                                             行盒用 MaxHeight 而不是 BlockLineHeight：分组标题的字号比会话标题
+                                                             小半档，BlockLineHeight 会把基线贴到行盒底部、字整体低 1.5px。 -->
                                                         <TextBlock x:Name="GroupHeader"
-                                                                   Height="{StaticResource Metric.Row.Group}"
-                                                                   Margin="0,0,0,0"
                                                                    VerticalAlignment="Center"
+                                                                   LineStackingStrategy="MaxHeight"
                                                                    Text="{Binding HeaderText}"
                                                                    Style="{StaticResource Text.Group}"
                                                                    Visibility="Collapsed" />
