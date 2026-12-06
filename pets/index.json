@@ -19,13 +19,13 @@
     {
       "id": "react",
       "title": "点击反应",
-      "description": "被点一下时跳起来开心一下。",
-      "version": 1,
-      "clips": 1,
-      "bytes": 523906,
-      "sha256": "61f8d9905416b14b7a332ab2a7a7d6126c537dad45a3bc834505c15471fd2e72",
-      "file": "pet-pack-react-v1.zip",
-      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-react-v1.zip"
+      "description": "被点一下时的随机反应：跳起来开心一下、揉脸、眯眼笑、低头害羞、坐着打盹，或者从趴着的姿势爬起来。",
+      "version": 2,
+      "clips": 6,
+      "bytes": 2940600,
+      "sha256": "3808e0e7c40e191181d6b6bea4038c5f47baf1eb93be889ce401c11c10794e26",
+      "file": "pet-pack-react-v2.zip",
+      "url": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1/pet-pack-react-v2.zip"
     },
     {
       "id": "idle-extra",
