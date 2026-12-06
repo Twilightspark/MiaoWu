@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using MiaoWu.App.Mvvm;
 using MiaoWu.App.Services;
 using MiaoWu.Core.Agents;
+using MiaoWu.Core.Agents.Subagents;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Input;
 using MiaoWu.Core.Markdown;
@@ -1469,6 +1470,86 @@ namespace MiaoWu.App.ViewModels
         public override string AutomationName
         {
             get { return Title; }
+        }
+    }
+
+    /// <summary>
+    /// 子智能体完成通知 / 同树成员来话（docs/07 §9.3）。
+    /// 它是 user 角色消息（模型必须看到），但**绝不能画成用户右气泡**——用户没说过这句话。
+    /// 折叠行只显示一行摘要；展开看完整通知正文；行尾的名字可以点开该子会话。
+    /// </summary>
+    public sealed class SubagentNoticeChatItemViewModel : ChatItemViewModel
+    {
+        private bool _isExpanded;
+
+        public SubagentNoticeChatItemViewModel(
+            string messageId,
+            string summary,
+            string body,
+            string senderName,
+            DateTimeOffset timestamp)
+            : base(timestamp)
+        {
+            MessageId = messageId;
+            Summary = SubagentNotices.BuildSummary(summary);
+            Body = AssistantChatItemViewModel.TrimTrailingBlankLines(body);
+            SenderName = senderName ?? string.Empty;
+            ToggleExpandedCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
+            OpenSenderCommand = new RelayCommand(
+                () => ForwardOpen(),
+                () => !string.IsNullOrEmpty(SenderSessionId));
+        }
+
+        public string MessageId { get; }
+
+        /// <summary>折叠行的一行摘要（≤120 字符）。</summary>
+        public string Summary { get; }
+
+        /// <summary>完整通知正文（展开后显示）。</summary>
+        public string Body { get; }
+
+        /// <summary>子智能体的名字（行尾可点）。</summary>
+        public string SenderName { get; }
+
+        /// <summary>点名字要打开的会话 id；为空时行尾不给按钮。</summary>
+        public string SenderSessionId { get; set; }
+
+        public bool IsExpanded
+        {
+            get { return _isExpanded; }
+            set
+            {
+                if (SetProperty(ref _isExpanded, value))
+                {
+                    OnPropertyChanged(nameof(IsCollapsed));
+                }
+            }
+        }
+
+        public bool IsCollapsed
+        {
+            get { return !_isExpanded; }
+        }
+
+        public RelayCommand ToggleExpandedCommand { get; }
+
+        public RelayCommand OpenSenderCommand { get; }
+
+        /// <summary>点名字时由会话视图转发给主窗口（打开该子会话）。</summary>
+        public event EventHandler OpenSenderRequested;
+
+        private void ForwardOpen()
+        {
+            EventHandler handler = OpenSenderRequested;
+            if (handler != null)
+            {
+                handler(this, EventArgs.Empty);
+            }
+        }
+
+        public override string AutomationName
+        {
+            get { return Summary; }
         }
     }
 

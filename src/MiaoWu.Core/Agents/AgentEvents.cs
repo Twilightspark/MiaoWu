@@ -202,6 +202,49 @@ namespace MiaoWu.Core.Agents
         public IReadOnlyList<AgentQueuedInput> Items { get; set; }
     }
 
+    // ---- 子智能体生命周期事件（docs/07 §5.6）----
+    //
+    // 与 DSH 的 subagent/start、subagent/end 对齐：成对、按 runId 关联，
+    // **只供观察，不写进 JSONL**（目录树与冷恢复由 catalog / descriptor 重建）。
+
+    /// <summary>一次委派已经发布（子级已接受任务）。发在<b>父会话</b>的事件流上。</summary>
+    public sealed class SubagentStartedEvent : AgentEvent
+    {
+        public string RunId { get; set; }
+
+        public string ChildSessionId { get; set; }
+
+        /// <summary>子级的单段名字。</summary>
+        public string Name { get; set; }
+
+        /// <summary>从根起的完整路径名。</summary>
+        public string FullPath { get; set; }
+
+        public string Label { get; set; }
+
+        public int Depth { get; set; }
+
+        /// <summary><c>spawn</c> / <c>fork</c>。</summary>
+        public string Mode { get; set; }
+    }
+
+    /// <summary>一次委派已结算（完成 / 停止 / 触顶 / 失败）。发在<b>父会话</b>的事件流上。</summary>
+    public sealed class SubagentSettledEvent : AgentEvent
+    {
+        public string RunId { get; set; }
+
+        public string ChildSessionId { get; set; }
+
+        public string Name { get; set; }
+
+        public MiaoWu.Core.Agents.Subagents.SubagentStopReason StopReason { get; set; }
+
+        public bool HasOutput { get; set; }
+
+        /// <summary>失败时的稳定码；成功为空。</summary>
+        public string ErrorCode { get; set; }
+    }
+
     // ---- 步骤事件（对齐 DSH 的 step/*）----
     //
     // 术语：一次 run 是一条用户输入开启的「轮次」（turn），轮次内每次模型请求

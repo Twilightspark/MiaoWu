@@ -6,9 +6,7 @@ namespace MiaoWu.Core.Input
     /// <summary>`/` 菜单里的命令标识。图标由界面层映射，Core 不依赖资源键。</summary>
     public enum ComposerCommandKind
     {
-        Compact,
-        Plan,
-        Work
+        Compact
     }
 
     /// <summary>一条输入框命令。命令只描述“能做什么”，执行由宿主完成。</summary>
@@ -40,48 +38,29 @@ namespace MiaoWu.Core.Input
     }
 
     /// <summary>
-    /// MiaoWu 的输入框命令目录。刻意保持很小：压缩、进入计划模式、退出计划模式。
-    /// 计划 / 工作按当前状态只出现一个，避免把“已经处于该模式”的无效动作列出来。
+    /// MiaoWu 的输入框命令目录。刻意保持很小：只有压缩一条。
+    /// 计划模式不是命令，入口是输入框权限菜单里的「计划模式」一行，所以不在这里出现。
     /// </summary>
     public static class ComposerCommandCatalog
     {
         private static readonly ComposerCommand CompactCommand =
             new ComposerCommand(ComposerCommandKind.Compact, "compact", "压缩", "把较早的对话总结成摘要，减少上下文占用");
 
-        private static readonly ComposerCommand PlanCommand =
-            new ComposerCommand(ComposerCommandKind.Plan, "plan", "计划模式", "先调研并给出计划，批准后再修改文件");
-
-        private static readonly ComposerCommand WorkCommand =
-            new ComposerCommand(ComposerCommandKind.Work, "work", "工作模式", "退出计划模式，恢复完整工具集");
-
         /// <summary>全部命令（与状态无关）。</summary>
         public static IReadOnlyList<ComposerCommand> All
         {
-            get { return new[] { CompactCommand, PlanCommand, WorkCommand }; }
+            get { return new[] { CompactCommand }; }
         }
 
         /// <summary>
-        /// 按当前状态与查询词过滤命令。查询为空时按“压缩 → 计划 / 工作”的固定顺序。
+        /// 按当前状态与查询词过滤命令；没有会话消息时不列压缩（没有可压缩的内容）。
         /// </summary>
-        public static IReadOnlyList<ComposerCommand> Match(
-            string query,
-            bool planMode,
-            bool hasMessages)
+        public static IReadOnlyList<ComposerCommand> Match(string query, bool hasMessages)
         {
             var result = new List<ComposerCommand>();
             foreach (ComposerCommand command in All)
             {
                 if (command.Kind == ComposerCommandKind.Compact && !hasMessages)
-                {
-                    continue;
-                }
-
-                if (command.Kind == ComposerCommandKind.Plan && planMode)
-                {
-                    continue;
-                }
-
-                if (command.Kind == ComposerCommandKind.Work && !planMode)
                 {
                     continue;
                 }

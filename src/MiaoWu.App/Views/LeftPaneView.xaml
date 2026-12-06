@@ -528,6 +528,60 @@
                                                                    Style="{StaticResource Text.Group}"
                                                                    Visibility="Collapsed" />
 
+                                                        <!-- 子智能体行（docs/07 §9.1）：缩进 12、24 高、状态点 6、
+                                                             文字 12/17。它仍是会话行，点开就是该子会话（只读）。 -->
+                                                        <Grid x:Name="SubagentContent"
+                                                              Height="{StaticResource Metric.Subagent.RowHeight}"
+                                                              Margin="{StaticResource Pad.SessionRow}"
+                                                              Visibility="Collapsed"
+                                                              AutomationProperties.Name="{Binding SubagentAutomationName}">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="10" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <StackPanel Grid.Column="0"
+                                                                        Orientation="Horizontal"
+                                                                        VerticalAlignment="Center"
+                                                                        Margin="{Binding SubagentIndent}">
+                                                                <Grid Width="8" Height="8" VerticalAlignment="Center">
+                                                                    <Ellipse Width="{StaticResource Metric.Subagent.Dot}"
+                                                                             Height="{StaticResource Metric.Subagent.Dot}"
+                                                                             HorizontalAlignment="Center"
+                                                                             VerticalAlignment="Center"
+                                                                             Fill="{DynamicResource Brush.Accent}"
+                                                                             Visibility="{Binding ShowSubagentRunning, Converter={StaticResource BoolToVisibility}}" />
+                                                                    <Ellipse Width="{StaticResource Metric.Subagent.Dot}"
+                                                                             Height="{StaticResource Metric.Subagent.Dot}"
+                                                                             HorizontalAlignment="Center"
+                                                                             VerticalAlignment="Center"
+                                                                             Fill="{DynamicResource Brush.Success}"
+                                                                             Visibility="{Binding ShowSubagentDone, Converter={StaticResource BoolToVisibility}}" />
+                                                                    <Ellipse Width="{StaticResource Metric.Subagent.Dot}"
+                                                                             Height="{StaticResource Metric.Subagent.Dot}"
+                                                                             HorizontalAlignment="Center"
+                                                                             VerticalAlignment="Center"
+                                                                             Fill="{DynamicResource Brush.Text3}"
+                                                                             Visibility="{Binding ShowSubagentIdle, Converter={StaticResource BoolToVisibility}}" />
+                                                                </Grid>
+                                                            </StackPanel>
+
+                                                            <TextBlock x:Name="SubagentTitle"
+                                                                       Grid.Column="2"
+                                                                       VerticalAlignment="Center"
+                                                                       Text="{Binding SubagentTitle}"
+                                                                       ToolTip="{Binding SubagentToolTip}"
+                                                                       Style="{StaticResource Text.LeftSubRowLabel}" />
+
+                                                            <TextBlock Grid.Column="3"
+                                                                       Margin="8,0,0,0"
+                                                                       VerticalAlignment="Center"
+                                                                       Text="{Binding TimeText}"
+                                                                       Style="{StaticResource Text.Time}" />
+                                                        </Grid>
+
                                                         <Grid x:Name="SessionContent"
                                                               Margin="{StaticResource Pad.SessionRow}"
                                                               ContextMenu="{StaticResource SessionRowMenu}">
@@ -603,6 +657,53 @@
                                                             <StackPanel Grid.Column="3"
                                                                         Orientation="Horizontal"
                                                                         VerticalAlignment="Center">
+                                                                <!-- 子智能体计数：有子级才出现。运行中只报数量并叠 6px 呼吸点、
+                                                                     不显示下拉箭头（照 DSH）；点它展开 / 收起父行下面的子树。 -->
+                                                                <Button x:Name="SubagentChip"
+                                                                        Height="20"
+                                                                        Padding="4,0"
+                                                                        Margin="0,0,2,0"
+                                                                        VerticalAlignment="Center"
+                                                                        Style="{StaticResource Button.Ghost}"
+                                                                        Command="{Binding ToggleSubagentsCommand}"
+                                                                        ToolTip="{Binding SubagentChipToolTip}"
+                                                                        AutomationProperties.AutomationId="SubagentChip"
+                                                                        AutomationProperties.Name="{Binding SubagentChipToolTip}"
+                                                                        Visibility="{Binding HasSubagents, Converter={StaticResource BoolToVisibility}}">
+                                                                    <StackPanel Orientation="Horizontal"
+                                                                                VerticalAlignment="Center">
+                                                                        <Grid Width="12"
+                                                                              Height="12"
+                                                                              VerticalAlignment="Center">
+                                                                            <Path Style="{StaticResource Icon}"
+                                                                                  Data="{StaticResource Ico.Tasks}"
+                                                                                  Fill="{DynamicResource Brush.Text3}" />
+                                                                            <Ellipse x:Name="SubagentRunningDot"
+                                                                                     Width="{StaticResource Metric.Subagent.Dot}"
+                                                                                     Height="{StaticResource Metric.Subagent.Dot}"
+                                                                                     HorizontalAlignment="Right"
+                                                                                     VerticalAlignment="Top"
+                                                                                     Margin="0,-2,-3,0"
+                                                                                     Fill="{DynamicResource Brush.Accent}"
+                                                                                     IsHitTestVisible="False"
+                                                                                     Visibility="{Binding ShowSubagentBreathing, Converter={StaticResource BoolToVisibility}}" />
+                                                                        </Grid>
+                                                                        <TextBlock Margin="3,0,0,0"
+                                                                                   VerticalAlignment="Center"
+                                                                                   Text="{Binding SubagentCountText}"
+                                                                                   Style="{StaticResource Text.Chip}"
+                                                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                                                        <Path Width="10"
+                                                                              Height="10"
+                                                                              Margin="1,0,0,0"
+                                                                              VerticalAlignment="Center"
+                                                                              Style="{StaticResource Icon}"
+                                                                              Data="{StaticResource Ico.ChevronDown}"
+                                                                              Fill="{DynamicResource Brush.Text3}"
+                                                                              Visibility="{Binding ShowSubagentChevron, Converter={StaticResource BoolToVisibility}}" />
+                                                                    </StackPanel>
+                                                                </Button>
+
                                                                 <Ellipse Width="6"
                                                                          Height="6"
                                                                          Margin="4,0,0,0"
@@ -641,9 +742,14 @@
                                                             <Setter TargetName="GroupHeader" Property="Visibility" Value="Visible" />
                                                             <Setter TargetName="SessionContent" Property="Visibility" Value="Collapsed" />
                                                         </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSubagentRow}" Value="True">
+                                                            <Setter TargetName="SubagentContent" Property="Visibility" Value="Visible" />
+                                                            <Setter TargetName="SessionContent" Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                             <Setter TargetName="SessionTitle" Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                                             <Setter TargetName="SessionTitle" Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                                                            <Setter TargetName="SubagentTitle" Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                             <Setter TargetName="SessionTime" Property="Visibility" Value="Collapsed" />

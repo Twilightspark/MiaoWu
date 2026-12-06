@@ -189,7 +189,8 @@
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
         </Style>
 
-        <!-- 权限入口：静止态只显示当前档位 + 展开箭头；完全权限整枚胶囊转危险色。 -->
+        <!-- 权限入口：静止态只显示当前档位 + 展开箭头；完全权限整枚胶囊转危险色，
+             计划模式转 accent（它只读，不具危险性，但要让当前模式一眼可见）。 -->
         <Style x:Key="Composer.PermissionButton" TargetType="Button" BasedOn="{StaticResource Button.Base}">
             <Setter Property="Height" Value="26" />
             <Setter Property="MaxWidth" Value="110" />
@@ -198,6 +199,9 @@
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsFullAccess}" Value="True">
                     <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPlanMode}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -1641,6 +1645,59 @@
         </DataTemplate>
 
         <!-- 错误/提示卡：只留一条左侧色条与两行字，不再占一张大卡片 -->
+        <!-- 子智能体完成通知 / 同树来话（docs/07 §9.3）：左对齐、24 高、纯文本行，
+             绝不能画成用户右气泡（用户没说过这句话）。展开才看完整正文。 -->
+        <DataTemplate DataType="{x:Type vm:SubagentNoticeChatItemViewModel}">
+            <StackPanel Margin="{StaticResource Margin.Chat.Notice}">
+                <Button x:Name="SubagentNoticeRow"
+                        Height="{StaticResource Metric.Chat.Row}"
+                        Padding="2,0"
+                        HorizontalContentAlignment="Stretch"
+                        Style="{StaticResource Button.Ghost}"
+                        Command="{Binding ToggleExpandedCommand}"
+                        AutomationProperties.Name="{Binding Summary}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Path Grid.Column="0"
+                              Width="16"
+                              Height="16"
+                              Margin="0,0,6,0"
+                              VerticalAlignment="Center"
+                              Style="{StaticResource Chat.Icon}"
+                              Data="{StaticResource Ico.Tasks}"
+                              Fill="{DynamicResource Brush.Text3}" />
+
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding Summary}"
+                                   Style="{StaticResource Text.ChatProcess}"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <Button Grid.Column="2"
+                                Margin="6,0,0,0"
+                                Padding="{StaticResource Pad.Button.Toolbar}"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource Button.Ghost}"
+                                Command="{Binding OpenSenderCommand}"
+                                Content="{Binding SenderName}"
+                                ToolTip="{Binding SenderName}"
+                                AutomationProperties.Name="{Binding SenderName}" />
+                    </Grid>
+                </Button>
+
+                <TextBlock Margin="22,2,0,0"
+                           Text="{Binding Body}"
+                           Style="{StaticResource Text.Reasoning}"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type vm:NoticeChatItemViewModel}">
             <Border Margin="{StaticResource Margin.Chat.Notice}"
                     Padding="10,2,0,2"
@@ -1704,11 +1761,13 @@
                     <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Section}">
                         <Setter Property="Visibility" Value="Collapsed" />
                         <Style.Triggers>
-                            <!-- 欢迎态不显示标题（新会话 / 没有工作区时中栏已有大标题），重命名时让位给输入框。 -->
+                            <!-- 欢迎态不显示标题（新会话 / 没有工作区时中栏已有大标题），重命名时让位给输入框；
+                                 子会话改为显示面包屑。 -->
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding IsEmpty}" Value="False" />
                                     <Condition Binding="{Binding IsRenaming}" Value="False" />
+                                    <Condition Binding="{Binding IsSubagentSession}" Value="False" />
                                 </MultiDataTrigger.Conditions>
                                 <Setter Property="Visibility" Value="Visible" />
                             </MultiDataTrigger>
@@ -1716,6 +1775,34 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+
+            <!-- 子会话标题行：返回箭头 + 面包屑（`父会话 › 子级标签`），40 高与普通标题行一致。 -->
+            <StackPanel Grid.Column="0"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding IsSubagentSession, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="{Binding SubagentBreadcrumb}">
+                <Button Width="20"
+                        Height="20"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding OpenParentSessionCommand}"
+                        ToolTip="返回父会话"
+                        AutomationProperties.AutomationId="SubagentBack"
+                        AutomationProperties.Name="返回父会话">
+                    <Path Width="16"
+                          Height="16"
+                          Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.ChevronLeft}"
+                          Fill="{DynamicResource Brush.Text2}" />
+                </Button>
+                <TextBlock VerticalAlignment="Center"
+                           Text="{Binding SubagentBreadcrumb}"
+                           ToolTip="{Binding SubagentBreadcrumb}"
+                           Style="{StaticResource Text.Section}"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
 
             <TextBox x:Name="RenameBox"
                      Grid.Column="0"
@@ -1971,7 +2058,8 @@
                     Grid.Row="2"
                     MaxWidth="{StaticResource Metric.Composer.MaxWidth}"
                     Margin="{StaticResource Margin.ContentColumn}"
-                    HorizontalAlignment="Stretch">
+                    HorizontalAlignment="Stretch"
+                    Visibility="{Binding IsReadOnlySubagent, Converter={StaticResource InverseBoolToVisibility}}">
             <StackPanel Margin="0,0,0,24"
                         HorizontalAlignment="Center"
                         Orientation="Horizontal"
@@ -2684,6 +2772,27 @@
             </Grid>
         </Border>
         </StackPanel>
+
+        <!-- 子智能体会话只读条（docs/07 §9.2）：28 高、12px tertiary，占输入卡的位置，
+             不挤读数行。输入卡在只读时整体隐藏。 -->
+        <Border x:Name="SubagentReadOnlyBar"
+                Grid.Row="2"
+                Height="28"
+                MaxWidth="{StaticResource Metric.Composer.MaxWidth}"
+                Margin="{StaticResource Margin.ContentColumn}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Bottom"
+                Background="Transparent"
+                AutomationProperties.AutomationId="SubagentReadOnlyBar"
+                AutomationProperties.Name="{Binding SubagentReadOnlyHint}"
+                Visibility="{Binding IsReadOnlySubagent, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock VerticalAlignment="Center"
+                       Text="{Binding SubagentReadOnlyHint}"
+                       Style="{StaticResource Text.Meta}"
+                       Foreground="{DynamicResource Brush.Text3}"
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis" />
+        </Border>
 
         <!-- 输入卡下方读数：居中的三个只读 pill；没有数据整条隐藏。
              高度固定 28（16 内容 + 上下各 6），读数异步到达也不会顶动输入卡；

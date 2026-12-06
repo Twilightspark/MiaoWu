@@ -339,6 +339,20 @@ namespace MiaoWu.Infrastructure.Storage
                 }
             }
 
+            JsonValue subagents = node.Get("subagents");
+            if (subagents != null && subagents.Kind == JsonKind.Object)
+            {
+                SubagentSettings settings = value.Subagents;
+                settings.Enabled = GetBool(subagents, "enabled", settings.Enabled);
+                settings.MaxDepth = GetInt(subagents, "maxDepth", settings.MaxDepth);
+                settings.MaxActive = GetInt(subagents, "maxActive", settings.MaxActive);
+                settings.NoticeLocale = GetString(subagents, "noticeLocale") ?? settings.NoticeLocale;
+                settings.MaxPromptChars = GetInt(
+                    subagents,
+                    "maxPromptChars",
+                    settings.MaxPromptChars);
+            }
+
             JsonValue skillPaths = node.Get("skillPaths");
             if (skillPaths != null && skillPaths.Kind == JsonKind.Array)
             {
@@ -570,6 +584,16 @@ namespace MiaoWu.Infrastructure.Storage
 
             knowledge["excludes"] = knowledgeExcludes;
             agent["knowledge"] = knowledge;
+
+            SubagentSettings subagentValue = SubagentSettings.Normalize(agentValue.Subagents);
+            JsonValue subagents = JsonValue.NewObject();
+            subagents["enabled"] = JsonValue.From(subagentValue.Enabled);
+            subagents["maxDepth"] = JsonValue.From(subagentValue.MaxDepth);
+            subagents["maxActive"] = JsonValue.From(subagentValue.MaxActive);
+            subagents["noticeLocale"] = JsonValue.From(
+                subagentValue.NoticeLocale ?? SubagentSettings.LocaleChinese);
+            subagents["maxPromptChars"] = JsonValue.From(subagentValue.MaxPromptChars);
+            agent["subagents"] = subagents;
 
             var skillPaths = JsonValue.NewArray();
             if (agentValue.SkillPaths != null)

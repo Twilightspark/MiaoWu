@@ -242,6 +242,10 @@ namespace MiaoWu.App.Services
             try
             {
                 await PauseRunningSessionsAsync().ConfigureAwait(false);
+
+                // 先停子智能体树（取消全部成员、等停稳最多 3 秒），再关运行时：
+                // 反过来的话子级自己的收尾（补工具结果、写暂停）来不及落盘。
+                await _services.Subagents.ShutdownAsync().ConfigureAwait(false);
                 await _services.Runtime.ShutdownAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
             }
             catch (Exception)

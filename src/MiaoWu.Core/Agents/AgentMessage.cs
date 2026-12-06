@@ -12,6 +12,23 @@ namespace MiaoWu.Core.Agents
         /// 不带任何文本（DSH 的手动继续也是空 user/message，不写「继续」两个字）。
         /// </summary>
         public const string Continue = "continue";
+
+        /// <summary>
+        /// 运行时汇报子智能体结算的通知（form: notice）。它必须是 user 角色，
+        /// 模型才看得到；但界面不能把它画成用户气泡（用户没说过这句话）。
+        /// </summary>
+        public const string SubagentSettled = "subagent-settled";
+
+        /// <summary>同树另一个智能体发来的消息（form: relay）。</summary>
+        public const string AgentMessage = "agent-message";
+
+        /// <summary>消息来源是否由运行时生成（不是用户亲手发的）。</summary>
+        public static bool IsRuntimeGenerated(string source)
+        {
+            return string.Equals(source, SubagentSettled, StringComparison.Ordinal)
+                || string.Equals(source, AgentMessage, StringComparison.Ordinal)
+                || string.Equals(source, Continue, StringComparison.Ordinal);
+        }
     }
 
     public enum AgentMessageRole
@@ -143,8 +160,19 @@ namespace MiaoWu.Core.Agents
         /// 这条消息的来源。普通用户输入为空；「继续」请求是
         /// <see cref="AgentMessageSources.Continue"/>——它带着这条空用户消息开新一轮、
         /// 给轮次计时与执行过程组当锚点，但不含任何文本，也绝不会补一个「继续」字。
+        /// 子智能体结算通知是 <see cref="AgentMessageSources.SubagentSettled"/>，
+        /// 同树成员发来的话是 <see cref="AgentMessageSources.AgentMessage"/>。
         /// </summary>
         public string Source { get; set; }
+
+        /// <summary>
+        /// 通知类消息的一行摘要（界面折叠行用）。只为
+        /// <see cref="AgentMessageSources.SubagentSettled"/> 写；普通用户消息为空。
+        /// </summary>
+        public string SourceSummary { get; set; }
+
+        /// <summary>relay 类消息的发送者会话 id；其余为空。</summary>
+        public string SenderSessionId { get; set; }
 
         public AgentMessage Clone()
         {
@@ -164,6 +192,8 @@ namespace MiaoWu.Core.Agents
                 ToolName = ToolName,
                 IsError = IsError,
                 Source = Source,
+                SourceSummary = SourceSummary,
+                SenderSessionId = SenderSessionId,
                 Blocks = new List<AgentContentBlock>()
             };
 
@@ -246,6 +276,24 @@ namespace MiaoWu.Core.Agents
             };
         }
 
+        /// <summary>
+        /// 带来源的用户消息：子智能体结算通知（notice）与同树成员发来的话（relay）。
+        /// 仍是 user 角色——模型必须看得到，否则通知等于被吞掉。
+        /// </summary>
+        public static AgentMessage CreateSourcedUser(
+            string id,
+            string text,
+            string source,
+            string sourceSummary,
+            string senderSessionId)
+        {
+            AgentMessage message = CreateUser(id, text);
+            message.Source = source;
+            message.SourceSummary = string.IsNullOrWhiteSpace(sourceSummary) ? null : sourceSummary.Trim();
+            message.SenderSessionId = string.IsNullOrWhiteSpace(senderSessionId) ? null : senderSessionId;
+            return message;
+        }
+
         public static AgentMessage CreateAssistantPlaceholder(
             string id,
             string providerId,
@@ -318,6 +366,18 @@ namespace MiaoWu.Core.Agents
         /// 但不往模型请求里加任何内容（DSH 的手动继续同样不添加继续文本）。
         /// </summary>
         public bool IsContinuation { get; set; }
+
+        /// <summary>
+        /// 消息来源（可选）：子智能体结算通知写 <c>subagent-settled</c>，
+        /// 同树成员发来的消息写 <c>agent-message</c>。为空表示用户亲手发的。
+        /// </summary>
+        public string Source { get; set; }
+
+        /// <summary>通知类输入的一行摘要（界面折叠行用）。</summary>
+        public string SourceSummary { get; set; }
+
+        /// <summary>relay 类输入的发送者会话 id。</summary>
+        public string SenderSessionId { get; set; }
 
         public string GetText()
         {

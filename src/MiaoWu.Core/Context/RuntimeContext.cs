@@ -86,6 +86,18 @@ namespace MiaoWu.Core.Context
 
         /// <summary>当前压缩 Epoch（两次压缩之间为一个 Epoch，从 1 开始）。</summary>
         public int Epoch { get; set; }
+
+        /// <summary>
+        /// 本会话在协作树里的身份；为空表示这个会话不参与子智能体协作
+        /// （例如设置里关掉了子智能体），身份段与深度段都不渲染。
+        /// </summary>
+        public MiaoWu.Core.Agents.Subagents.SubagentIdentity Self { get; set; }
+
+        /// <summary>本会话是否是委派子级：为 true 时审批从不询问、需要审批即拒绝。</summary>
+        public bool IsDelegatedChild { get; set; }
+
+        /// <summary>解析后的委派深度上限（0 表示禁止委派）。</summary>
+        public int MaxDepth { get; set; }
     }
 
     /// <summary>
@@ -131,7 +143,7 @@ namespace MiaoWu.Core.Context
 
         /// <summary>
         /// 生产默认来源，顺序与 DSH 的 <c>CONTEXT_ORDERS</c> 对齐：
-        /// 执行目录 → 文件策略 → 审批策略 → 计划模式 → 模型路由。
+        /// 执行目录 → 文件策略 → 审批策略 → 子智能体身份 → 子智能体深度 → 计划模式 → 模型路由。
         /// </summary>
         public static RuntimeContextRegistry CreateDefault()
         {
@@ -140,6 +152,8 @@ namespace MiaoWu.Core.Context
                 new WorkingDirectoryRuntimeContextSource(),
                 new SandboxPolicyRuntimeContextSource(),
                 new ApprovalPolicyRuntimeContextSource(),
+                new MiaoWu.Core.Agents.Subagents.SubagentIdentityRuntimeContextSource(),
+                new MiaoWu.Core.Agents.Subagents.SubagentDepthRuntimeContextSource(),
                 new PlanModeRuntimeContextSource(),
                 new ModelRouteRuntimeContextSource()
             });
@@ -597,11 +611,16 @@ namespace MiaoWu.Core.Context
                 return null;
             }
 
-            return "计划模式：你现在只能读、不能写。工具清单里没有 write / edit / pwsh / 定时任务 / 目标类工具，"
+            return "计划模式：这一轮只做调研与方案设计，不要编辑或修改任何内容——不写文件、不改文件、不执行会改状态的命令。"
+                + "工具清单里没有 write / edit / pwsh / 定时任务 / 目标类工具，"
                 + "这是计划模式的限制，不是工具缺失；不要尝试调用它们，也不要假装调用。"
-                + "不要声称已经写入文件、执行命令或改变了任何状态，只能给出调研结论与计划。"
-                + "调研完成后用 exit_plan_mode 提交计划，用户在审批卡片里批准后才会退出计划模式并恢复写工具；"
-                + "用户也可以用 /work 切回普通模式。";
+                + "不要声称已经写入文件、执行命令或改变了任何状态，也不要在回答里贴出要落盘的完整补丁内容。"
+                + "请只读地读代码、搜代码、查资料，然后给出可执行的计划方案：目标与范围、按顺序的步骤、涉及的文件、风险与验证方式。"
+                + (request.Self == null
+                    ? string.Empty
+                    : "子智能体工具在计划模式下也不可用（委派会让被委派者绕过只读限制），同样不要尝试调用。")
+                + "你没有退出计划模式的工具，也没有审批通道：把方案直接写在回答里即可，"
+                + "由用户在权限菜单里换成「默认权限 / 完全权限」后再开始动手。";
         }
     }
 

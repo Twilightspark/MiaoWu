@@ -84,7 +84,6 @@ namespace MiaoWu.Core.Agents
         private WorkspacePathSandbox _sandbox;
         private string _workingDirectory;
         private ISessionWorkingDirectory _workingDirectoryHost;
-        private ISessionPlanMode _planModeHost;
         private bool _planMode;
         private PermissionMode _permissionMode = PermissionMode.WorkspaceWrite;
 
@@ -196,6 +195,12 @@ namespace MiaoWu.Core.Agents
 
             _lastActivity = Now;
             _compactionHost = new SessionCompactionHost(this);
+
+            // 委派子级可以带一个初始工作目录（工具参数 cwd，已在协调器里过了路径沙箱）。
+            if (!string.IsNullOrWhiteSpace(_options.InitialWorkingDirectory))
+            {
+                _workingDirectory = _options.InitialWorkingDirectory.Trim();
+            }
 
             // 宿主可以替换默认的运行时上下文来源（默认：会话状态 + 模型路由）。
             _runtimeContext = _options.RuntimeContextSources != null && _options.RuntimeContextSources.Count > 0
@@ -550,9 +555,16 @@ namespace MiaoWu.Core.Agents
 
             // 「继续」是空用户消息：它只开新一轮、给轮次计时当锚点，不带任何文本，
             // 装配请求时会被 ToLlmMessage 跳过，模型看到的上下文与暂停前一致。
+            // 子智能体通知 / relay 也是 user 角色（模型必须看到），但带上来源标记，
+            // 界面据此画成通知行而不是用户气泡。
             AgentMessage userMessage = input.IsContinuation
                 ? AgentMessage.CreateContinuationUser(messageId)
-                : AgentMessage.CreateUser(messageId, text);
+                : AgentMessage.CreateSourcedUser(
+                    messageId,
+                    text,
+                    input.Source,
+                    input.SourceSummary,
+                    input.SenderSessionId);
 
             // 图片附件也要进用户消息本身：历史、JSONL 与回放都靠它，
             // 否则排队行与消息流里的图片在领取后会“消失”。
@@ -1840,7 +1852,10 @@ namespace MiaoWu.Core.Agents
                     // 用户消息先于 RunStarted 发布：UI 的轮次计时挂在问题气泡下方，
                     // 必须先有这个气泡，否则排队跑起来的新一轮会把计时挂到上一个问题上。
                     Publish(new MessageStartedEvent { Message = pending.UserMessage.Clone() });
-                    if (!IsContinuation(pending))
+
+                    // 通知 / relay 不是用户说的话，不能拿来当会话标题。
+                    if (!IsContinuation(pending)
+                        && !AgentMessageSources.IsRuntimeGenerated(pending.UserMessage.Source))
                     {
                         TryAutoTitle(pending.UserMessage);
                     }
@@ -1881,8 +1896,8 @@ namespace MiaoWu.Core.Agents
                     // 步骤边界领取插话：DSH 的 next-step 队列在这里清空。
                     await ConsumeStepInputsAsync().ConfigureAwait(false);
 
-                    // 工具清单每步重算：计划模式可能在上一步被 exit_plan_mode 批准退出，
-                    // 本轮后续步骤要立刻看到写文件 / 命令类工具，而不是等用户再发一条消息。
+                    // 工具清单每步重算：用户可能在两步之间从权限菜单切走计划模式，
+                    // 后续步骤要立刻看到写文件 / 命令类工具，而不是等这一轮结束。
                     IReadOnlyList<ToolDefinition> definitions = GetToolDefinitions();
 
                     stepIndex++;
@@ -2649,7 +2664,10 @@ namespace MiaoWu.Core.Agents
                         model.ContextWindow),
                     SupportsReasoning = model.SupportsReasoning,
                     StepIndex = _stepIndex,
-                    Epoch = _epoch
+                    Epoch = _epoch,
+                    Self = _options.Self,
+                    IsDelegatedChild = _options.IsDelegatedChild,
+                    MaxDepth = _options.SubagentMaxDepth
                 };
 
                 IReadOnlyList<RuntimeContextSection> sections = _runtimeContext.Collect(contextRequest);
@@ -3627,9 +3645,10 @@ namespace MiaoWu.Core.Agents
                 PermissionModeProvider = () => PermissionMode,
                 CommandSandbox = ResolveCommandSandbox(),
                 WorkingDirectory = GetWorkingDirectoryHost(),
-                Plan = GetPlanModeHost(),
                 Compaction = _compactionHost,
                 Goals = _options.Goals,
+                Subagents = _options.Subagents,
+                IsDelegatedChild = _options.IsDelegatedChild,
                 CallId = call == null ? null : call.Id,
                 Now = Now
             };
@@ -3828,40 +3847,6 @@ namespace MiaoWu.Core.Agents
                 }
 
                 return _workingDirectoryHost;
-            }
-        }
-
-        /// <summary>计划模式宿主：`exit_plan_mode` 审批通过后由工具调用。</summary>
-        private ISessionPlanMode GetPlanModeHost()
-        {
-            lock (_gate)
-            {
-                if (_planModeHost == null)
-                {
-                    _planModeHost = new SessionPlanMode(this);
-                }
-
-                return _planModeHost;
-            }
-        }
-
-        private sealed class SessionPlanMode : ISessionPlanMode
-        {
-            private readonly AgentSession _session;
-
-            public SessionPlanMode(AgentSession session)
-            {
-                _session = session;
-            }
-
-            public bool IsActive
-            {
-                get { return _session.PlanMode; }
-            }
-
-            public void ExitPlanMode()
-            {
-                _session.SetPlanMode(false);
             }
         }
 
@@ -4198,6 +4183,19 @@ namespace MiaoWu.Core.Agents
         public void SetPermissionMode(PermissionMode mode)
         {
             PermissionMode next = PermissionPolicy.Normalize(mode);
+            if (_options.IsDelegatedChild)
+            {
+                // 子级的权限范围在委派时就已冻结（docs/07 §10.1）：会话内没有任何入口能放宽它。
+                if (next != PermissionPolicy.Normalize(_options.PermissionMode))
+                {
+                    _services.Logger.Warn(
+                        "session.permission.delegated",
+                        "子智能体会话不能切换权限档位，已忽略本次请求：" + Id);
+                }
+
+                return;
+            }
+
             lock (_gate)
             {
                 if (_permissionMode == next)
@@ -4257,7 +4255,8 @@ namespace MiaoWu.Core.Agents
                 : _modelId;
 
             // 共享模型优先于会话自己的记录；显式 input 覆盖仍排在最后（重试用）。
-            ModelSelection shared = _services.ModelSelection;
+            // 委派子级固定自己的路由：用户中途换模型不能把正在跑的子智能体一起换掉。
+            ModelSelection shared = _options.PinModelRoute ? null : _services.ModelSelection;
             if (shared != null)
             {
                 if (input == null || string.IsNullOrWhiteSpace(input.ProviderId))

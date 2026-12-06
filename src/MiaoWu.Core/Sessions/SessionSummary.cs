@@ -1,4 +1,5 @@
 using System;
+using MiaoWu.Core.Conversations;
 
 namespace MiaoWu.Core.Sessions
 {
@@ -26,6 +27,42 @@ namespace MiaoWu.Core.Sessions
 
         public bool HasPendingApproval { get; set; }
 
+        // ---- 子智能体（docs/07 §9.1）：左栏父行下面的内联子树与中栏面包屑都读这些字段 ----
+
+        /// <summary>会话种类：<see cref="ConversationKind.Root"/> / Fork / Subagent。</summary>
+        public ConversationKind Kind { get; set; }
+
+        /// <summary>子智能体的直接创建者会话 id；普通会话为空。</summary>
+        public string SubagentParentSessionId { get; set; }
+
+        /// <summary>子智能体的单段名字。</summary>
+        public string SubagentName { get; set; }
+
+        /// <summary>子智能体的展示标签（工具参数 description）。</summary>
+        public string SubagentLabel { get; set; }
+
+        /// <summary>子智能体的深度（根 0，直接子级 1）。</summary>
+        public int SubagentDepth { get; set; }
+
+        /// <summary>这个会话有多少个直接子级（catalog 成员数）。</summary>
+        public int SubagentCount { get; set; }
+
+        /// <summary>子会话行显示的标题：优先标签，其次名字，最后会话标题。</summary>
+        public string GetSubagentDisplayLabel()
+        {
+            if (!string.IsNullOrWhiteSpace(SubagentLabel))
+            {
+                return SubagentLabel;
+            }
+
+            if (!string.IsNullOrWhiteSpace(SubagentName))
+            {
+                return SubagentName;
+            }
+
+            return string.IsNullOrWhiteSpace(Title) ? Id : Title;
+        }
+
         public SessionSummary Clone()
         {
             return new SessionSummary
@@ -37,7 +74,13 @@ namespace MiaoWu.Core.Sessions
                 IsPinned = IsPinned,
                 IsArchived = IsArchived,
                 IsUnread = IsUnread,
-                HasPendingApproval = HasPendingApproval
+                HasPendingApproval = HasPendingApproval,
+                Kind = Kind,
+                SubagentParentSessionId = SubagentParentSessionId,
+                SubagentName = SubagentName,
+                SubagentLabel = SubagentLabel,
+                SubagentDepth = SubagentDepth,
+                SubagentCount = SubagentCount
             };
         }
     }

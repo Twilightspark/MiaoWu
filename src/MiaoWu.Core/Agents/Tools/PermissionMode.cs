@@ -67,7 +67,14 @@ namespace MiaoWu.Core.Agents.Tools
         Auto = 0,
 
         /// <summary>当前档位允许，但需要按审批策略询问用户。</summary>
-        Ask = 1
+        Ask = 1,
+
+        /// <summary>
+        /// 不放行也不询问：本会话没有人可以审批，直接拒绝。只能由委派子级触发
+        /// （<see cref="ToolContext.IsDelegatedChild"/>），与 <see cref="ToolApprovalPolicy.Never"/>
+        /// 正好相反——后者是不询问、直接执行。
+        /// </summary>
+        Deny = 2
     }
 
     /// <summary>
@@ -85,15 +92,22 @@ namespace MiaoWu.Core.Agents.Tools
         /// 文件类工具（write / edit）由路径沙箱覆盖（越界路径直接失败）。为 <c>true</c> 时“默认权限”档
         /// 直接自动放行，不再逐次弹审批；由工具自己通过 <see cref="IToolSandboxAware"/> 声明。
         /// </param>
+        /// <param name="delegated">
+        /// 这次调用来自委派子级。子级没有人可以审批，所以“本来该问人”的动作直接拒绝
+        /// （<see cref="PermissionAccess.Deny"/>），而不是放行——放行等于子级比父级权限更大。
+        /// 必须默认 <c>false</c>：旧调用点的行为不能因为新增参数而改变。
+        /// </param>
         public static PermissionAccess Evaluate(
             PermissionMode mode,
             ToolApprovalPolicy policy,
             bool requiresApproval,
             ToolRisk risk,
-            bool confinedToWorkspace = false)
+            bool confinedToWorkspace = false,
+            bool delegated = false)
         {
             PermissionMode normalized = Normalize(mode);
 
+            // 三条放行路径父子完全一致：完全权限、宿主选了 never、沙箱覆盖。
             if (normalized == PermissionMode.FullAccess || policy == ToolApprovalPolicy.Never)
             {
                 return PermissionAccess.Auto;
@@ -106,9 +120,13 @@ namespace MiaoWu.Core.Agents.Tools
                 return PermissionAccess.Auto;
             }
 
-            return requiresApproval || risk >= ToolRisk.High
-                ? PermissionAccess.Ask
-                : PermissionAccess.Auto;
+            if (!requiresApproval && risk < ToolRisk.High)
+            {
+                return PermissionAccess.Auto;
+            }
+
+            // 唯一的分歧点：本来该问人的动作，子级没有人可问 → 拒绝，而不是放行。
+            return delegated ? PermissionAccess.Deny : PermissionAccess.Ask;
         }
 
         /// <summary>把未知枚举值归一到默认档，避免损坏的调用方参数放大权限。</summary>

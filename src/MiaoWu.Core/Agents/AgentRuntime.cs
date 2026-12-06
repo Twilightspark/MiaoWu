@@ -87,7 +87,16 @@ namespace MiaoWu.Core.Agents
                         WorkspaceId = options.WorkspaceId,
                         Title = "新会话",
                         ProviderId = options.ProviderId,
-                        ModelId = options.ModelId
+                        ModelId = options.ModelId,
+                        Kind = options.IsDelegatedChild
+                            ? ConversationKind.Subagent
+                            : ConversationKind.Root,
+                        SubagentParentSessionId = options.SubagentParentSessionId,
+                        SubagentName = options.Self == null ? null : options.Self.Name,
+                        SubagentDepth = options.Self == null ? 0 : options.Self.Depth,
+                        SubagentMode = Subagents.SubagentModeText.ToWire(options.SubagentMode),
+                        IsSeeded = options.IsSeeded,
+                        SubagentLabel = options.SubagentLabel
                     },
                     cancellationToken).ConfigureAwait(false);
 

@@ -21,7 +21,8 @@ namespace MiaoWu.Infrastructure.Tools
             MiaoWu.Core.Agents.Schedules.IScheduleService schedules = null,
             IKnowledgeService knowledge = null,
             SettingsService settings = null,
-            MiaoWu.Core.Versions.ITurnChangeCapture turnChangeCapture = null)
+            MiaoWu.Core.Versions.ITurnChangeCapture turnChangeCapture = null,
+            bool subagentsEnabled = false)
         {
             if (appPaths == null)
             {
@@ -56,7 +57,6 @@ namespace MiaoWu.Infrastructure.Tools
             registry.Register(new CreateGoalTool());
             registry.Register(new GetGoalTool());
             registry.Register(new UpdateGoalTool());
-            registry.Register(new ExitPlanModeTool());
             registry.Register(new RequestCompactionTool());
 
             // 定时任务需要宿主提供投递通道；没有服务时不注册，避免模型调用后必然拿到 schedule_unavailable。
@@ -91,6 +91,17 @@ namespace MiaoWu.Infrastructure.Tools
             {
                 registry.Register(new SettingsGetTool(settings));
                 registry.Register(new SettingsSetTool(settings));
+            }
+
+            // 子智能体：设置里关掉时不注册（模型看不到这几个工具），
+            // 已经跑起来的子级不受影响（它们的会话与工具清单已就位）。
+            if (subagentsEnabled)
+            {
+                registry.Register(new SubagentTool());
+                registry.Register(new SubagentTool(MiaoWu.Core.Agents.Subagents.SubagentMode.Fork));
+                registry.Register(new SendMessageTool());
+                registry.Register(new InterruptAgentTool());
+                registry.Register(new ListAgentsTool());
             }
 
             return registry;

@@ -87,6 +87,7 @@ namespace MiaoWu.Core.Settings
             TurnChanges = new TurnChangesSettings();
             Context = new ContextSettings();
             Knowledge = new KnowledgeSettings();
+            Subagents = new SubagentSettings();
             SkillsEnabled = true;
             ContextFilesEnabled = true;
             AutoTitle = true;
@@ -157,6 +158,9 @@ namespace MiaoWu.Core.Settings
         /// <summary>个人知识：开关、根目录、自动编译、归档与排除规则（docs/06）。</summary>
         public KnowledgeSettings Knowledge { get; set; }
 
+        /// <summary>子智能体：开关、深度、容量、通知文案语言与单次任务正文上限。</summary>
+        public SubagentSettings Subagents { get; set; }
+
         public bool SkillsEnabled { get; set; }
 
         public List<string> SkillPaths { get; set; }
@@ -223,6 +227,7 @@ namespace MiaoWu.Core.Settings
                 TurnChanges = TurnChanges == null ? new TurnChangesSettings() : TurnChanges.Clone(),
                 Context = Context == null ? new ContextSettings() : Context.Clone(),
                 Knowledge = Knowledge == null ? new KnowledgeSettings() : Knowledge.Clone(),
+                Subagents = Subagents == null ? new SubagentSettings() : Subagents.Clone(),
                 SkillsEnabled = SkillsEnabled,
                 SkillPaths = SkillPaths == null ? null : new List<string>(SkillPaths),
                 ContextFilesEnabled = ContextFilesEnabled,
@@ -273,6 +278,7 @@ namespace MiaoWu.Core.Settings
             value.TurnChanges = TurnChangesSettings.Normalize(value.TurnChanges);
             value.Context = ContextSettings.Normalize(value.Context);
             value.Knowledge = KnowledgeSettings.Normalize(value.Knowledge);
+            value.Subagents = SubagentSettings.Normalize(value.Subagents);
 
             if (value.SkillPaths == null)
             {

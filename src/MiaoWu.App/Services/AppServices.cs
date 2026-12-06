@@ -30,6 +30,7 @@ using MiaoWu.Infrastructure.Sessions;
 using MiaoWu.Infrastructure.Settings;
 using MiaoWu.Infrastructure.Skills;
 using MiaoWu.Infrastructure.Storage;
+using MiaoWu.Infrastructure.Subagents;
 using MiaoWu.Infrastructure.Tools;
 using MiaoWu.Infrastructure.Updates;
 using MiaoWu.Infrastructure.Versions;
@@ -54,6 +55,8 @@ namespace MiaoWu.App.Services
             new Dictionary<string, TurnChangesRecorder>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CachedSkillCatalog> _skillCatalogCache =
             new Dictionary<string, CachedSkillCatalog>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Workspace> _workspaceBySession =
+            new Dictionary<string, Workspace>(StringComparer.Ordinal);
         private readonly ISkillCatalogService _skillCatalog;
         private readonly ModelCatalogClient _modelCatalog;
         private bool _disposed;
@@ -206,7 +209,8 @@ namespace MiaoWu.App.Services
                 Schedules,
                 Knowledge,
                 SettingsService,
-                TurnChangeCapture);
+                TurnChangeCapture,
+                Settings.Agent.Subagents.Enabled);
             Approvals = new ToolApprovalService();
             AuditWriter = new ToolAuditLogWriter(paths.LogsDirectory);
             AuditLogs = new ToolAuditLogService(paths.LogsDirectory, paths.ExportsDirectory);
@@ -234,6 +238,22 @@ namespace MiaoWu.App.Services
             {
                 MaxConcurrentRequests = Settings.Agent.MaxConcurrentRequests,
                 MaxHotSessions = Settings.Agent.MaxHotSessions
+            });
+
+            // 子智能体协调器：接 IAgentRuntime 与工作区 / 存储工厂，实现 Core 的 ISubagentService。
+            // 工具拿到的是绑定调用者的窄接口（会话选项里的 Subagents），不直接碰协调器。
+            Subagents = new SubagentCoordinator(new SubagentCoordinatorServices
+            {
+                Runtime = Runtime,
+                Logger = Logger,
+                Clock = SystemClock.Instance,
+                Settings = () => Settings.Agent.Subagents,
+                FindWorkspaceById = FindWorkspace,
+                FindWorkspaceBySession = FindWorkspaceBySession,
+                GetStore = workspace => GetStore(workspace),
+                CreateSessionOptions = (workspace, sessionId, providerId, modelId) =>
+                    CreateSessionOptions(workspace, sessionId, providerId, modelId),
+                Observer = new SubagentEventRelay(this)
             });
 
             Logs = new LogFileService(paths.LogsDirectory, paths.ExportsDirectory, BuildDiagnostics);
@@ -350,6 +370,9 @@ namespace MiaoWu.App.Services
 
         public AgentRuntime Runtime { get; }
 
+        /// <summary>子智能体协调器：委派准入、结算与完成通知都在这里。</summary>
+        public SubagentCoordinator Subagents { get; }
+
         public LogFileService Logs { get; }
 
         public ConversationExporter Exporter { get; }
@@ -365,6 +388,41 @@ namespace MiaoWu.App.Services
 
         /// <summary>个人知识开关变化：关闭后左栏入口隐藏，已打开的知识页收起。</summary>
         public event EventHandler KnowledgeSettingsChanged;
+
+        /// <summary>
+        /// 子智能体生命周期事件（父会话上的 <c>subagent.start</c> / <c>subagent.settled</c>）。
+        /// 只供观察：UI 的树模型据此刷新，不落盘、不进模型。
+        /// </summary>
+        public event EventHandler<SubagentEventArgs> SubagentEventReceived;
+
+        /// <summary>协调器把事件交到这里，再由 UI 线程订阅者消费。</summary>
+        public void RaiseSubagentEvent(string parentSessionId, AgentEvent evt)
+        {
+            OnSubagentEvent(parentSessionId, evt);
+        }
+
+        /// <summary>协调器把事件交到这里，再由 UI 线程订阅者消费。</summary>
+        private void OnSubagentEvent(string parentSessionId, AgentEvent evt)
+        {
+            EventHandler<SubagentEventArgs> handler = SubagentEventReceived;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(this, new SubagentEventArgs
+                {
+                    ParentSessionId = parentSessionId,
+                    Event = evt
+                });
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("subagent.event", "分发子智能体事件失败：" + exception.Message);
+            }
+        }
 
         /// <summary>设置页改完个人知识开关后调用；没有订阅者时什么都不做。</summary>
         public void NotifyKnowledgeSettingsChanged()
@@ -977,6 +1035,17 @@ namespace MiaoWu.App.Services
             string providerId,
             string modelId)
         {
+            // 子智能体：每个会话都带一个绑定自身的委派窄接口与树内身份。
+            // 关掉开关时两者都不注入，身份段与深度段因此不渲染（模型也看不到工具）。
+            SubagentSettings subagentSettings = Settings.Agent.Subagents ?? new SubagentSettings();
+            MiaoWu.Core.Agents.Subagents.SubagentIdentity identity = null;
+            MiaoWu.Core.Agents.Subagents.ISubagentDelegation delegation = null;
+            if (subagentSettings.Enabled && Subagents != null)
+            {
+                identity = Subagents.ResolveIdentityForSession(sessionId, workspace);
+                delegation = Subagents.CreateDelegation(identity, subagentSettings.MaxDepth);
+            }
+
             return new AgentSessionOptions
             {
                 SessionId = sessionId,
@@ -1008,6 +1077,10 @@ namespace MiaoWu.App.Services
                 GoalContinuation = Settings.Agent.GoalAutoContinue,
                 GoalContinuationProvider = () => Settings.Agent.GoalAutoContinue,
                 AutoTitle = Settings.Agent.AutoTitle,
+                // 子智能体身份与委派通道：根是 lead，子级由协调器覆盖这些字段。
+                Self = identity,
+                Subagents = delegation,
+                SubagentMaxDepth = subagentSettings.MaxDepth,
                 // 每轮提问前拍一个工作区检查点，供「编辑历史提问」回退（docs/01 §11.3）。
                 TurnCheckpointProvider = (checkpointSessionId, checkpointTurn, checkpointToken) =>
                     CaptureTurnCheckpointAsync(workspace, checkpointSessionId, checkpointTurn, checkpointToken),
@@ -1303,6 +1376,74 @@ namespace MiaoWu.App.Services
             return null;
         }
 
+        /// <summary>
+        /// 按会话 id 找它所属的工作区（子智能体的冷恢复要用）：扫各工作区索引，
+        /// 命中后缓存；索引里没有这个会话时返回 <c>null</c>。
+        /// </summary>
+        private Workspace FindWorkspaceBySession(string sessionId)
+        {
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                return null;
+            }
+
+            lock (_gate)
+            {
+                Workspace cached;
+                if (_workspaceBySession.TryGetValue(sessionId, out cached))
+                {
+                    return cached;
+                }
+            }
+
+            WorkspaceCollection collection = WorkspaceStore.Load();
+            if (collection == null || collection.Workspaces == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < collection.Workspaces.Count; i++)
+            {
+                Workspace workspace = collection.Workspaces[i];
+                if (workspace == null || string.IsNullOrWhiteSpace(workspace.Path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    ConversationIndex index = GetStore(workspace)
+                        .LoadIndexAsync(CancellationToken.None)
+                        .GetAwaiter()
+                        .GetResult();
+                    if (index == null || index.Sessions == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (ConversationIndexEntry entry in index.Sessions)
+                    {
+                        if (entry != null
+                            && string.Equals(entry.SessionId, sessionId, StringComparison.Ordinal))
+                        {
+                            lock (_gate)
+                            {
+                                _workspaceBySession[sessionId] = workspace;
+                            }
+
+                            return workspace;
+                        }
+                    }
+                }
+                catch (Exception exception)
+                {
+                    Logger.Warn("subagent.workspace", "扫描工作区索引失败：" + exception.Message);
+                }
+            }
+
+            return null;
+        }
+
         public void Dispose()
         {
             lock (_gate)
@@ -1318,6 +1459,14 @@ namespace MiaoWu.App.Services
             try
             {
                 DefaultModelSelection.Changed -= OnDefaultModelSelectionChanged;
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                Subagents.Dispose();
             }
             catch (Exception)
             {

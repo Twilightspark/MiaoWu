@@ -244,6 +244,13 @@
     <sys:Double x:Key="Metric.Row.Workspace">34</sys:Double>
     <!-- 会话行与分组标题共用同一节距：列表里“新建会话→分组→首条会话→会话”四段间距一致 -->
     <sys:Double x:Key="Metric.Row.Session">34</sys:Double>
+
+    <!-- 子智能体（docs/07 §9.5）：父行下面的内联子树。子行 24 高、每级缩进 12、
+         状态点 6；文字用 12 / 17（Font.Row.Label.Line 的等价写法），
+         不要借 Text.ListRow 的 20 行盒，否则状态点与文字会错位。 -->
+    <sys:Double x:Key="Metric.Subagent.TreeIndent">12</sys:Double>
+    <sys:Double x:Key="Metric.Subagent.RowHeight">24</sys:Double>
+    <sys:Double x:Key="Metric.Subagent.Dot">6</sys:Double>
     <sys:Double x:Key="Metric.Row.Tree">25</sys:Double>
     <sys:Double x:Key="Metric.Segment.Height">24</sys:Double>
     <sys:Double x:Key="Metric.Tab.Height">28</sys:Double>

@@ -47,12 +47,18 @@ namespace MiaoWu.Core.Agents.Tools
         public const string GetGoal = "get_goal";
         public const string UpdateGoal = "update_goal";
         public const string AskUserQuestion = "ask_user_question";
-        public const string ExitPlanMode = "exit_plan_mode";
         public const string ScheduleCreate = "schedule_create";
         public const string ScheduleEdit = "schedule_edit";
         public const string ScheduleList = "schedule_list";
         public const string ScheduleView = "schedule_view";
         public const string RequestCompaction = "request_compaction";
+
+        // 子智能体（docs/07 §7）：委派 + 控制面。全部不在计划模式白名单里。
+        public const string Subagent = "subagent";
+        public const string SubagentFork = "subagent_fork";
+        public const string SendMessage = "send_message";
+        public const string InterruptAgent = "interrupt_agent";
+        public const string ListAgents = "list_agents";
 
         // 个人知识（docs/06 §7.1）：7 个知识工具 + 2 个设置工具。
         public const string KnowledgeSearch = "knowledge_search";
@@ -324,11 +330,19 @@ namespace MiaoWu.Core.Agents.Tools
         /// <summary>会话级目标状态；为空时 goal 三件套返回不可用。</summary>
         public MiaoWu.Core.Agents.Goals.ISessionGoalState Goals { get; set; }
 
-        /// <summary>会话级计划模式；为空时 `exit_plan_mode` 返回不可用。</summary>
-        public ISessionPlanMode Plan { get; set; }
-
         /// <summary>会话级压缩申请通道；为空时 `request_compaction` 返回不可用。</summary>
         public ISessionCompaction Compaction { get; set; }
+
+        /// <summary>
+        /// 子智能体委派通道；为空时 <c>subagent</c> 系列工具返回不可用（宿主没装协调器）。
+        /// </summary>
+        public MiaoWu.Core.Agents.Subagents.ISubagentDelegation Subagents { get; set; }
+
+        /// <summary>
+        /// 本会话是否是委派子级。调度器据此把「本来该问人」的动作裁决成
+        /// <see cref="PermissionAccess.Deny"/>（子级没有人可以审批）。
+        /// </summary>
+        public bool IsDelegatedChild { get; set; }
 
         /// <summary>本次工具调用的 ID，与 <see cref="ToolCall.Id"/> 相同。</summary>
         public string CallId { get; set; }

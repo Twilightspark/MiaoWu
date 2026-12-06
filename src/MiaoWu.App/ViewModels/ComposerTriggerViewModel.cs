@@ -80,7 +80,6 @@ namespace MiaoWu.App.ViewModels
         private const string CommandSource = "command";
         private const string ReferenceSource = "reference";
 
-        private readonly Func<bool> _isPlanMode;
         private readonly Func<bool> _hasMessages;
         private readonly Func<string> _workspaceRoot;
 
@@ -90,11 +89,9 @@ namespace MiaoWu.App.ViewModels
         private bool _isOpen;
 
         public ComposerTriggerViewModel(
-            Func<bool> isPlanMode,
             Func<bool> hasMessages,
             Func<string> workspaceRoot)
         {
-            _isPlanMode = isPlanMode ?? (() => false);
             _hasMessages = hasMessages ?? (() => false);
             _workspaceRoot = workspaceRoot ?? (() => null);
             Rows = new ObservableCollection<ComposerMenuRowViewModel>();
@@ -363,7 +360,6 @@ namespace MiaoWu.App.ViewModels
         {
             IReadOnlyList<ComposerCommand> commands = ComposerCommandCatalog.Match(
                 hit.Query,
-                _isPlanMode(),
                 _hasMessages());
 
             var candidates = new List<InputTriggerCandidate>(commands.Count);
@@ -493,19 +489,10 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>命令图标目前只有压缩一条；计划模式不是命令，入口在输入框的权限菜单里。</summary>
         private static string IconForCommand(ComposerCommandKind kind)
         {
-            switch (kind)
-            {
-                case ComposerCommandKind.Compact:
-                    return "Ico.Sparkle";
-                case ComposerCommandKind.Plan:
-                    return "Ico.Edit";
-                case ComposerCommandKind.Work:
-                    return "Ico.Check";
-                default:
-                    return "Ico.Sparkle";
-            }
+            return "Ico.Sparkle";
         }
     }
 }

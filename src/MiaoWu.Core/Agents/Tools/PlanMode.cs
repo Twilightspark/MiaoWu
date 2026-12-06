@@ -4,25 +4,12 @@ using System.Collections.Generic;
 namespace MiaoWu.Core.Agents.Tools
 {
     /// <summary>
-    /// 计划模式开关。会话把它放进 <see cref="ToolContext.Plan"/>，`exit_plan_mode` 在审批通过后
-    /// 通过它把会话切回可执行状态；工具本身不直接改会话字段。
-    /// </summary>
-    public interface ISessionPlanMode
-    {
-        /// <summary>当前是否处于计划模式。</summary>
-        bool IsActive { get; }
-
-        /// <summary>退出计划模式；退出后下一步就能看到写文件 / 命令类工具。</summary>
-        void ExitPlanMode();
-    }
-
-    /// <summary>
-    /// 计划模式下的工具可见性：只保留只读工具与 `exit_plan_mode`，
-    /// 让模型先调研再给计划，而不是边想边改。
+    /// 计划模式下的工具可见性：只保留只读工具，模型拿不到写文件 / 命令类工具。
+    /// 进出计划模式只由用户在权限菜单里切换，模型没有“提交计划并退出”的工具。
     /// </summary>
     public static class PlanModeToolFilter
     {
-        /// <summary>计划模式允许的工具名（不含 `exit_plan_mode`，它总是保留）。</summary>
+        /// <summary>计划模式允许的工具名；其余（写文件、命令、定时任务、目标类）一律裁掉。</summary>
         public static readonly IReadOnlyList<string> ReadOnlyToolNames = new[]
         {
             ToolNames.Read,
@@ -64,13 +51,7 @@ namespace MiaoWu.Core.Agents.Tools
             for (int i = 0; i < definitions.Count; i++)
             {
                 ToolDefinition definition = definitions[i];
-                if (definition == null)
-                {
-                    continue;
-                }
-
-                if (string.Equals(definition.Name, ToolNames.ExitPlanMode, StringComparison.Ordinal)
-                    || ContainsName(ReadOnlyToolNames, definition.Name))
+                if (definition != null && ContainsName(ReadOnlyToolNames, definition.Name))
                 {
                     kept.Add(definition);
                 }

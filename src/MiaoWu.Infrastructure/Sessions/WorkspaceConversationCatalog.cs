@@ -144,7 +144,13 @@ namespace MiaoWu.Infrastructure.Sessions
                 IsPinned = entry.IsPinned,
                 IsArchived = entry.IsArchived,
                 IsUnread = false,
-                HasPendingApproval = false
+                HasPendingApproval = false,
+                Kind = entry.Kind,
+                SubagentParentSessionId = entry.SubagentParentSessionId,
+                SubagentName = entry.SubagentName,
+                SubagentLabel = entry.SubagentLabel,
+                SubagentDepth = entry.SubagentDepth,
+                SubagentCount = entry.SubagentCount
             };
         }
 

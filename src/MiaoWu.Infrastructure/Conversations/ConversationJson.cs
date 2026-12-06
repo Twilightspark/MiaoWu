@@ -232,6 +232,8 @@ namespace MiaoWu.Infrastructure.Conversations
             AddIfNotEmpty(node, "toolCallId", message.ToolCallId);
             AddIfNotEmpty(node, "toolName", message.ToolName);
             AddIfNotEmpty(node, "source", message.Source);
+            AddIfNotEmpty(node, "sourceSummary", message.SourceSummary);
+            AddIfNotEmpty(node, "senderSessionId", message.SenderSessionId);
             if (message.IsError)
             {
                 node["isError"] = JsonValue.From(true);
@@ -266,6 +268,8 @@ namespace MiaoWu.Infrastructure.Conversations
                 ToolCallId = GetString(node, "toolCallId"),
                 ToolName = GetString(node, "toolName"),
                 Source = GetString(node, "source"),
+                SourceSummary = GetString(node, "sourceSummary"),
+                SenderSessionId = GetString(node, "senderSessionId"),
                 IsError = GetBoolean(node, "isError")
             };
 
@@ -456,6 +460,24 @@ namespace MiaoWu.Infrastructure.Conversations
                     AddIfNotEmpty(node, "preview", entry.Preview);
                     AddIfNotEmpty(node, "parentSessionId", entry.ParentSessionId);
                     AddIfNotEmpty(node, "forkedFromMessageId", entry.ForkedFromMessageId);
+                    if (entry.Kind != ConversationKind.Root)
+                    {
+                        node["kind"] = JsonValue.From(ConversationKindText.ToJson(entry.Kind));
+                    }
+
+                    AddIfNotEmpty(node, "subagentParentSessionId", entry.SubagentParentSessionId);
+                    AddIfNotEmpty(node, "subagentName", entry.SubagentName);
+                    if (entry.SubagentDepth > 0)
+                    {
+                        node["subagentDepth"] = JsonValue.From(entry.SubagentDepth);
+                    }
+
+                    AddIfNotEmpty(node, "subagentLabel", entry.SubagentLabel);
+                    if (entry.SubagentCount > 0)
+                    {
+                        node["subagentCount"] = JsonValue.From(entry.SubagentCount);
+                    }
+
                     sessions.Add(node);
                 }
             }
@@ -519,7 +541,13 @@ namespace MiaoWu.Infrastructure.Conversations
                     LastModel = GetString(node, "lastModel"),
                     Preview = GetString(node, "preview"),
                     ParentSessionId = GetString(node, "parentSessionId"),
-                    ForkedFromMessageId = GetString(node, "forkedFromMessageId")
+                    ForkedFromMessageId = GetString(node, "forkedFromMessageId"),
+                    Kind = ConversationKindText.Parse(GetString(node, "kind")),
+                    SubagentParentSessionId = GetString(node, "subagentParentSessionId"),
+                    SubagentName = GetString(node, "subagentName"),
+                    SubagentDepth = GetInt(node, "subagentDepth"),
+                    SubagentLabel = GetString(node, "subagentLabel"),
+                    SubagentCount = GetInt(node, "subagentCount")
                 });
             }
 
@@ -709,9 +737,157 @@ namespace MiaoWu.Infrastructure.Conversations
             }
         }
 
-        /// <summary>把文本压成单行并截断，用于索引里的 preview。</summary>
-        public static string BuildPreview(string text, int maxLength)
+        // ---- 子智能体记录（docs/07 §5）：扁平信封，不引入 data 子对象 ----
+
+        /// <summary>一条 <c>subagent.catalog</c>（父日志，成员关系）。</summary>
+        public static JsonValue WriteSubagentCatalog(MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry entry)
         {
+            JsonValue node = JsonValue.NewObject();
+            node["version"] = JsonValue.From(MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry.CurrentVersion);
+            node["childId"] = JsonValue.From(entry.ChildSessionId);
+            node["childCreatedAt"] = JsonValue.From(FormatTimestamp(entry.ChildCreatedAt));
+            node["mode"] = JsonValue.From(MiaoWu.Core.Agents.Subagents.SubagentModeText.ToWire(entry.Mode));
+            AddIfNotEmpty(node, "name", entry.Name);
+            node["label"] = JsonValue.From(entry.Label ?? string.Empty);
+            node["depth"] = JsonValue.From(entry.Depth);
+            node["seeded"] = JsonValue.From(entry.Seeded);
+            return node;
+        }
+
+        /// <summary>
+        /// 读一条 <c>subagent.catalog</c>。只认 version 1：未知版本整条忽略（不阻断重放），
+        /// 缺 childId 或 childId 非法的条目也忽略。
+        /// </summary>
+        public static MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry ReadSubagentCatalog(JsonValue node)
+        {
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return null;
+            }
+
+            if (GetInt(node, "version", MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry.CurrentVersion)
+                != MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry.CurrentVersion)
+            {
+                return null;
+            }
+
+            string childId = GetString(node, "childId");
+            if (!MiaoWu.Core.Conversations.AgentWorkspaceLayout.IsValidSessionId(childId))
+            {
+                return null;
+            }
+
+            var entry = new MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry
+            {
+                Version = MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry.CurrentVersion,
+                ChildSessionId = childId,
+                ChildCreatedAt = ParseTimestamp(node.Get("childCreatedAt"), DateTimeOffset.UtcNow),
+                Mode = MiaoWu.Core.Agents.Subagents.SubagentModeText.Parse(GetString(node, "mode")),
+                Name = GetString(node, "name"),
+                Label = GetString(node, "label"),
+                Depth = Math.Max(1, GetInt(node, "depth", 1)),
+                Seeded = GetBoolean(node, "seeded")
+            };
+
+            return MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry.Normalize(entry);
+        }
+
+        /// <summary>一条 <c>subagent.descriptor</c>（子日志，身份与可恢复组装）。</summary>
+        public static JsonValue WriteSubagentDescriptor(MiaoWu.Core.Agents.Subagents.SubagentDescriptor descriptor)
+        {
+            JsonValue node = JsonValue.NewObject();
+            node["version"] = JsonValue.From(MiaoWu.Core.Agents.Subagents.SubagentDescriptor.CurrentVersion);
+            node["mode"] = JsonValue.From(MiaoWu.Core.Agents.Subagents.SubagentModeText.ToWire(descriptor.Mode));
+            AddIfNotEmpty(node, "provider", descriptor.Provider);
+            AddIfNotEmpty(node, "label", descriptor.Label);
+            AddIfNotEmpty(node, "name", descriptor.Name);
+            node["parentSessionId"] = JsonValue.From(descriptor.ParentSessionId ?? string.Empty);
+            node["depth"] = JsonValue.From(descriptor.Depth);
+            node["seeded"] = JsonValue.From(descriptor.Seeded);
+            AddIfNotEmpty(node, "agentProvider", descriptor.AgentProvider);
+            AddIfNotEmpty(node, "agentModel", descriptor.AgentModel);
+            AddIfNotEmpty(node, "agentReasoningEffort", descriptor.AgentReasoningEffort);
+            return node;
+        }
+
+        /// <summary>读一条 <c>subagent.descriptor</c>；版本不认识时返回 <c>null</c>（拒绝恢复，不猜组装）。</summary>
+        public static MiaoWu.Core.Agents.Subagents.SubagentDescriptor ReadSubagentDescriptor(JsonValue node)
+        {
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return null;
+            }
+
+            if (GetInt(node, "version", MiaoWu.Core.Agents.Subagents.SubagentDescriptor.CurrentVersion)
+                != MiaoWu.Core.Agents.Subagents.SubagentDescriptor.CurrentVersion)
+            {
+                return null;
+            }
+
+            var descriptor = new MiaoWu.Core.Agents.Subagents.SubagentDescriptor
+            {
+                Version = MiaoWu.Core.Agents.Subagents.SubagentDescriptor.CurrentVersion,
+                Mode = MiaoWu.Core.Agents.Subagents.SubagentModeText.Parse(GetString(node, "mode")),
+                Provider = GetString(node, "provider"),
+                Label = GetString(node, "label"),
+                Name = GetString(node, "name"),
+                ParentSessionId = GetString(node, "parentSessionId"),
+                Depth = Math.Max(1, GetInt(node, "depth", 1)),
+                Seeded = GetBoolean(node, "seeded"),
+                AgentProvider = GetString(node, "agentProvider"),
+                AgentModel = GetString(node, "agentModel"),
+                AgentReasoningEffort = GetString(node, "agentReasoningEffort")
+            };
+
+            return MiaoWu.Core.Agents.Subagents.SubagentDescriptor.Normalize(descriptor);
+        }
+
+        /// <summary>一条 <c>subagent.policy</c>（子日志，委派边界上冻结的权限范围）。</summary>
+        public static JsonValue WriteSubagentPolicy(MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope scope)
+        {
+            JsonValue node = JsonValue.NewObject();
+            node["version"] = JsonValue.From(MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.CurrentVersion);
+            node["permissionMode"] = JsonValue.From(
+                MiaoWu.Core.Agents.Tools.PermissionModeText.ToJson(scope.PermissionMode));
+            node["approval"] = JsonValue.From(
+                string.IsNullOrWhiteSpace(scope.Approval)
+                    ? MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.ApprovalDeny
+                    : scope.Approval);
+            node["sandbox"] = JsonValue.From(scope.Sandbox ?? string.Empty);
+            return node;
+        }
+
+        /// <summary>
+        /// 读一条 <c>subagent.policy</c>。缺记录或版本不认识时返回 <c>null</c>
+        /// （调用方按“非委派”处理，这是保守选择：不凭空给会话加权限限制）。
+        /// </summary>
+        public static MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope ReadSubagentPolicy(JsonValue node)
+        {
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return null;
+            }
+
+            if (GetInt(node, "version", MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.CurrentVersion)
+                != MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.CurrentVersion)
+            {
+                return null;
+            }
+
+            var scope = new MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope
+            {
+                Version = MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.CurrentVersion,
+                PermissionMode = MiaoWu.Core.Agents.Tools.PermissionModeText.Parse(
+                    GetString(node, "permissionMode")),
+                Approval = GetString(node, "approval"),
+                Sandbox = GetString(node, "sandbox")
+            };
+
+            return MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.Normalize(scope);
+        }
+
+        /// <summary>把文本压成单行并截断，用于索引里的 preview。</summary>
+        public static string BuildPreview(string text, int maxLength)        {
             if (string.IsNullOrEmpty(text))
             {
                 return string.Empty;

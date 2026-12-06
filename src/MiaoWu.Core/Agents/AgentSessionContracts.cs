@@ -197,6 +197,55 @@ namespace MiaoWu.Core.Agents
         /// 的订阅表，所以不影响热会话淘汰；为 <c>null</c> 时只是多一次判空。
         /// </summary>
         public IAgentActivitySink ActivitySink { get; set; }
+
+        /// <summary>
+        /// 本会话是委派子级：审批从不询问、需要审批即拒绝（<see cref="PermissionAccess.Deny"/>）。
+        /// 只能由协调器在创建子会话时置位；会话内没有任何工具能改它。
+        /// </summary>
+        public bool IsDelegatedChild { get; set; }
+
+        /// <summary>
+        /// 本会话在协作树里的静态身份（名字 / 深度 / 根名字 / 父名字）。为 <c>null</c> 时
+        /// 身份段与深度段都不渲染（例如设置里关掉了子智能体）。
+        /// </summary>
+        public Subagents.SubagentIdentity Self { get; set; }
+
+        /// <summary>
+        /// 固定模型路由：为 <c>true</c> 时 <c>ResolveModel</c> 跳过共享
+        /// <see cref="MiaoWu.Core.Models.ModelSelection"/>，只用会话记录与输入覆盖。
+        /// 子级用委派时冻结的路由，避免用户中途换模型把正在跑的子智能体一起换掉。
+        /// </summary>
+        public bool PinModelRoute { get; set; }
+
+        /// <summary>委派通道；宿主注入。为 <c>null</c> 时委派工具返回不可用。</summary>
+        public Subagents.ISubagentDelegation Subagents { get; set; }
+
+        /// <summary>
+        /// 解析后的委派深度上限（0 表示禁止委派）。只用于运行时上下文里的深度提示；
+        /// 真正的准入判断在协调器里（工具仍然可见，由运行时拒绝）。
+        /// </summary>
+        public int SubagentMaxDepth { get; set; }
+
+        /// <summary>
+        /// 会话的初始工作目录（绝对路径，已在协调器里过了路径沙箱）。为空表示工作区根。
+        /// 子智能体的 <c>cwd</c> 参数用它落地；用户会话不设置它。
+        /// </summary>
+        public string InitialWorkingDirectory { get; set; }
+
+        /// <summary>
+        /// 建立子会话时写进 <c>session.created</c> 的直接创建者会话 id。
+        /// 只在 <see cref="IsDelegatedChild"/> 为 true 时有意义。
+        /// </summary>
+        public string SubagentParentSessionId { get; set; }
+
+        /// <summary>子级后端（<c>spawn</c> / <c>fork</c>）；用户会话为默认值。</summary>
+        public Subagents.SubagentMode SubagentMode { get; set; }
+
+        /// <summary>子级的展示标签（工具参数 description）。</summary>
+        public string SubagentLabel { get; set; }
+
+        /// <summary>fork 子级为 true（带父级已完成轮次的前缀）。</summary>
+        public bool IsSeeded { get; set; }
     }
 
     public sealed class AgentSessionSnapshot
@@ -248,7 +297,7 @@ namespace MiaoWu.Core.Agents
 
         public int EstimatedContextTokens { get; set; }
 
-        /// <summary>是否处于计划模式；开启时只暴露只读工具与 `exit_plan_mode`。</summary>
+        /// <summary>是否处于计划模式；开启时只暴露只读工具。</summary>
         public bool PlanMode { get; set; }
 
         /// <summary>当前会话权限档位；新会话默认“默认权限”。</summary>
@@ -297,7 +346,7 @@ namespace MiaoWu.Core.Agents
 
         /// <summary>
         /// 切换计划模式；下一步开始前生效（不会打断正在进行的步骤）。
-        /// 进入时只暴露只读工具与 `exit_plan_mode`，退出后恢复完整工具集。
+        /// 进入时只暴露只读工具，退出后恢复完整工具集；进出只由权限菜单驱动。
         /// </summary>
         void SetPlanMode(bool active);
 

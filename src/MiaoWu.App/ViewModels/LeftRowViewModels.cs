@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using MiaoWu.App.Mvvm;
@@ -67,9 +68,167 @@ namespace MiaoWu.App.ViewModels
             ToggleArchiveCommand = new RelayCommand(ToggleArchive, () => !IsHeader);
             ExportCommand = new RelayCommand(Export, () => !IsHeader);
             DeleteCommand = new RelayCommand(Delete, () => !IsHeader);
+            ToggleSubagentsCommand = new RelayCommand(ToggleSubagents, () => HasSubagents);
+            OpenSubagentCommand = new RelayCommand(OpenSubagent, () => IsSubagentRow);
         }
 
         public bool IsHeader { get; }
+
+        /// <summary>
+        /// 这一行是不是父行下面的子智能体行（缩进 12、24 高、没有计数与菜单）。
+        /// 它仍然是会话行：选中它就打开这个子会话（只读）。
+        /// </summary>
+        public bool IsSubagentRow
+        {
+            get
+            {
+                return !IsHeader
+                    && Session != null
+                    && Session.Kind == MiaoWu.Core.Conversations.ConversationKind.Subagent;
+            }
+        }
+
+        /// <summary>子行左侧缩进（父行 0，子行按深度逐级 +12）。</summary>
+        public Thickness SubagentIndent
+        {
+            get
+            {
+                int depth = IsSubagentRow ? Math.Max(1, Session.SubagentDepth) : 0;
+                double step = 12;
+                return new Thickness(depth * step, 0, 0, 0);
+            }
+        }
+
+        /// <summary>子行的显示文字：标签优先，其次名字，最后会话标题。</summary>
+        public string SubagentTitle
+        {
+            get { return Session == null ? string.Empty : Session.GetSubagentDisplayLabel(); }
+        }
+
+        /// <summary>子行给读屏与 tooltip 的全名（斜杠路径的末段 + 完整名字）。</summary>
+        public string SubagentToolTip
+        {
+            get
+            {
+                if (!IsSubagentRow)
+                {
+                    return ToolTip;
+                }
+
+                string name = Session.SubagentName ?? string.Empty;
+                string label = SubagentTitle;
+                return name.Length == 0
+                    ? label
+                    : label + " · " + name;
+            }
+        }
+
+        /// <summary>子行的状态点：运行中 / 最近一轮正常完成（绿）/ 其余灰。</summary>
+        public bool ShowSubagentRunning
+        {
+            get
+            {
+                return IsSubagentRow
+                    && _owner.GetSessionActivity(Session.Id) == SessionActivityKind.Running;
+            }
+        }
+
+        public bool ShowSubagentDone
+        {
+            get
+            {
+                return IsSubagentRow
+                    && _owner.GetSessionActivity(Session.Id) == SessionActivityKind.Completed;
+            }
+        }
+
+        public bool ShowSubagentIdle
+        {
+            get
+            {
+                return IsSubagentRow
+                    && !ShowSubagentRunning
+                    && !ShowSubagentDone;
+            }
+        }
+
+        public string SubagentAutomationName
+        {
+            get
+            {
+                if (!IsSubagentRow)
+                {
+                    return AutomationName;
+                }
+
+                string state = ShowSubagentRunning ? "运行中" : (ShowSubagentDone ? "已完成" : "空闲");
+                return "子智能体 " + (Session.SubagentName ?? string.Empty) + "，"
+                    + SubagentTitle + "，" + state;
+            }
+        }
+
+        /// <summary>父行是否已经展开内联子树；子行恒为 false。</summary>
+        public bool IsSubagentExpanded
+        {
+            get { return !IsHeader && !IsSubagentRow && _owner.HasSubagents(Session.Id); }
+        }
+
+        /// <summary>父行有没有子级（决定计数 chip 与展开箭头是否出现）。</summary>
+        public bool HasSubagents
+        {
+            get { return !IsHeader && !IsSubagentRow && _owner.HasSubagents(Session.Id); }
+        }
+
+        /// <summary>父行计数：直接子级数（运行中只报数量，不显示箭头）。</summary>
+        public int SubagentCount
+        {
+            get { return IsSubagentRow || Session == null ? 0 : Session.SubagentCount; }
+        }
+
+        public string SubagentCountText
+        {
+            get
+            {
+                int count = SubagentCount;
+                return count <= 0 ? string.Empty : count.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>有子级正在跑时不显示下拉箭头（照 DSH 的「运行中只报数量」）。</summary>
+        public bool ShowSubagentChevron
+        {
+            get
+            {
+                if (!HasSubagents || _owner.IsAnySubagentRunning(Session.Id))
+                {
+                    return false;
+                }
+
+                return true;
+            }
+        }
+
+        public bool ShowSubagentBreathing
+        {
+            get { return HasSubagents && _owner.IsAnySubagentRunning(Session.Id); }
+        }
+
+        public string SubagentChipToolTip
+        {
+            get
+            {
+                if (!HasSubagents)
+                {
+                    return string.Empty;
+                }
+
+                int running = _owner.CountRunningSubagents(Session.Id);
+                string text = running > 0
+                    ? running.ToString(CultureInfo.InvariantCulture) + " 个子智能体正在运行"
+                    : SubagentCount.ToString(CultureInfo.InvariantCulture) + " 个子智能体";
+                return IsSubagentExpanded ? text + "（点击收起）" : text + "（点击展开）";
+            }
+        }
 
         /// <summary>超出“最近几条”时折叠该行；保留显示集合以免丢失选中项。</summary>
         public bool IsHidden
@@ -250,6 +409,12 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand DeleteCommand { get; }
 
+        /// <summary>展开 / 收起父行下面的子智能体子树。</summary>
+        public RelayCommand ToggleSubagentsCommand { get; }
+
+        /// <summary>打开子智能体会话（只读）。</summary>
+        public RelayCommand OpenSubagentCommand { get; }
+
         public void Refresh()
         {
             OnPropertyChanged(nameof(IsPinned));
@@ -329,6 +494,22 @@ namespace MiaoWu.App.ViewModels
             if (!IsHeader)
             {
                 _owner.RequestDeleteSession(this);
+            }
+        }
+
+        private void ToggleSubagents()
+        {
+            if (!IsHeader && !IsSubagentRow)
+            {
+                _owner.ToggleSubagents(Session.Id);
+            }
+        }
+
+        private void OpenSubagent()
+        {
+            if (IsSubagentRow)
+            {
+                _owner.OpenSubagentSession(this);
             }
         }
     }

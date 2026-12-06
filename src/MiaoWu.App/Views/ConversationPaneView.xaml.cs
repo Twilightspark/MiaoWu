@@ -946,8 +946,9 @@ namespace MiaoWu.App.Views
         }
 
         /// <summary>
-        /// 权限行点击：交给 ViewModel 处理；完全权限会在这里同步弹出二次确认，
-        /// 取消时档位保持不变。无论确认与否都收起菜单。
+        /// 权限行点击：计划模式与两档权限互斥。选计划模式只切只读运行方式（不改权限档位）；
+        /// 选任一权限档位会先退出计划模式，再走档位（完全权限还要过二次确认）。
+        /// 无论确认与否都收起菜单。
         /// </summary>
         private void OnPermissionRowClick(object sender, RoutedEventArgs e)
         {
@@ -958,9 +959,22 @@ namespace MiaoWu.App.Views
             // 先收起菜单再走确认：确认浮层是全窗遮罩，别让菜单悬在它上面。
             PermissionPopup.IsOpen = false;
 
-            if (choice != null && viewModel != null)
+            if (choice == null || viewModel == null)
             {
-                viewModel.SelectPermissionMode(choice.Mode);
+                return;
+            }
+
+            if (choice.IsPlanMode)
+            {
+                viewModel.SetPlanMode(true);
+                return;
+            }
+
+            // 先把档位切成功（完全权限要过确认），再退出计划模式：
+            // 取消确认时不能把用户留在“已退出计划模式”的中间态里。
+            if (viewModel.SelectPermissionMode(choice.Mode))
+            {
+                viewModel.SetPlanMode(false);
             }
         }
 

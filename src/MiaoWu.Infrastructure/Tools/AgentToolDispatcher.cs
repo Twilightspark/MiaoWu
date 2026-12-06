@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using MiaoWu.Core.Abstractions;
+using MiaoWu.Core.Agents.Subagents;
 using MiaoWu.Core.Agents.Tools;
 
 namespace MiaoWu.Infrastructure.Tools
@@ -112,7 +113,22 @@ namespace MiaoWu.Infrastructure.Tools
                     context.ApprovalPolicy,
                     tool.RequiresApproval,
                     execution.Risk,
-                    confinedToWorkspace);
+                    confinedToWorkspace,
+                    context.IsDelegatedChild);
+
+                // 委派子级没有人可以审批：需要审批的动作直接拒绝，既不放行也不弹窗。
+                // 这与 Blocked（危险命令黑名单）刻意分开：审计里记 denied + approval_unavailable。
+                if (access == PermissionAccess.Deny)
+                {
+                    execution.Decision = ToolExecutionDecision.Denied;
+                    execution.Result = ToolResult.Failure(
+                        call,
+                        ToolResultStatus.Denied,
+                        SubagentErrorCodes.ApprovalUnavailable,
+                        "子智能体不能弹审批：这个操作需要人工批准，当前会话没有人可以批准，因此被拒绝。"
+                            + "\n[下一步建议] " + SubagentErrorCodes.Guidance(SubagentErrorCodes.ApprovalUnavailable));
+                    return execution;
+                }
 
                 bool needsApproval = access == PermissionAccess.Ask;
                 if (!needsApproval)
@@ -255,7 +271,8 @@ namespace MiaoWu.Infrastructure.Tools
                     context.ApprovalPolicy,
                     tool.RequiresApproval,
                     risk,
-                    ResolveWorkspaceConfinement(tool, call, context));
+                    ResolveWorkspaceConfinement(tool, call, context),
+                    context.IsDelegatedChild);
 
                 return access == PermissionAccess.Ask
                     ? ToolConcurrency.Exclusive

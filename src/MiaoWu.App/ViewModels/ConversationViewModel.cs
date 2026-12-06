@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -156,21 +156,39 @@ namespace MiaoWu.App.ViewModels
         }
     }
 
-    /// <summary>输入框权限选择器的一档。只在当前会话内生效，不写 config.json。</summary>
+    /// <summary>
+    /// 输入框权限选择器的一档。默认权限 / 完全权限只在当前会话内生效，不写 config.json；
+    /// 「计划模式」借用同一份菜单，但它不是权限档位，而是“只读调研 + 只给方案”的运行方式。
+    /// </summary>
     public sealed class PermissionChoice : ObservableObject
     {
         private bool _isSelected;
 
         public PermissionChoice(PermissionMode mode, string label, string description)
+            : this(mode, label, description, false)
+        {
+        }
+
+        /// <summary>计划模式行：没有权限档位，进入后工具清单只剩只读工具。</summary>
+        public PermissionChoice(string label, string description)
+            : this(PermissionMode.WorkspaceWrite, label, description, true)
+        {
+        }
+
+        private PermissionChoice(PermissionMode mode, string label, string description, bool isPlanMode)
         {
             Mode = mode;
             Label = label;
             Description = description;
+            IsPlanMode = isPlanMode;
         }
 
         public PermissionMode Mode { get; }
 
-        /// <summary>胶囊与菜单行的短标签：默认权限 / 完全权限。</summary>
+        /// <summary>计划模式行不是权限档位，菜单里与两档互斥。</summary>
+        public bool IsPlanMode { get; }
+
+        /// <summary>胶囊与菜单行的短标签：默认权限 / 完全权限 / 计划模式。</summary>
         public string Label { get; }
 
         /// <summary>档位的悬停说明：写清这一档允许什么、还会不会弹审批。菜单里不再显示这段文字。</summary>
@@ -230,6 +248,15 @@ namespace MiaoWu.App.ViewModels
 
         private readonly Dictionary<string, UserChatItemViewModel> _userItems =
             new Dictionary<string, UserChatItemViewModel>(StringComparer.Ordinal);
+
+        /// <summary>已经画成通知行的用户消息 id（子智能体结算通知 / relay），避免重复插入。</summary>
+        private readonly HashSet<string> _noticeMessages = new HashSet<string>(StringComparer.Ordinal);
+
+        // ---- 子会话（docs/07 §9.2）：只读、面包屑 ----
+        private bool _isSubagentSession;
+        private string _subagentParentSessionId;
+        private string _subagentBreadcrumb;
+        private string _subagentDisplayName;
         private readonly Dictionary<string, AssistantChatItemViewModel> _assistantItems =
             new Dictionary<string, AssistantChatItemViewModel>(StringComparer.Ordinal);
         private readonly Dictionary<string, ToolCardViewModel> _toolCards =
@@ -321,7 +348,6 @@ namespace MiaoWu.App.ViewModels
             ComposerImages = new ObservableCollection<ComposerImageAttachment>();
 
             ComposerTriggers = new ComposerTriggerViewModel(
-                () => IsPlanMode,
                 () => Items.OfType<UserChatItemViewModel>().Any(),
                 () => _workspace == null ? null : _workspace.Path);
 
@@ -343,6 +369,9 @@ namespace MiaoWu.App.ViewModels
             PermissionChoices = new ObservableCollection<PermissionChoice>
             {
                 new PermissionChoice(
+                    "计划模式",
+                    "只调研并给出方案：只读工具，不编辑、不修改任何内容"),
+                new PermissionChoice(
                     PermissionMode.WorkspaceWrite,
                     "默认权限",
                     "工作区内写文件与命令自动放行；越界写入由沙箱拒绝"),
@@ -351,10 +380,7 @@ namespace MiaoWu.App.ViewModels
                     "完全权限",
                     "跳过审批；命令可以访问工作区之外")
             };
-            foreach (PermissionChoice choice in PermissionChoices)
-            {
-                choice.SetSelected(choice.Mode == _permissionMode);
-            }
+            SyncPermissionChoiceSelection();
 
             SendCommand = new RelayCommand(() => FireAndForget(SendAsync()), () => CanSend);
             StopCommand = new RelayCommand(() => FireAndForget(StopAsync()), () => IsRunning);
@@ -439,6 +465,178 @@ namespace MiaoWu.App.ViewModels
         /// </summary>
         public event EventHandler<TurnChangesOpenRequestedEventArgs> TurnChangesOpenRequested;
 
+        /// <summary>点通知行行尾的子智能体名字：请主窗口打开那个子会话。</summary>
+        public event EventHandler<SubagentOpenRequestedEventArgs> SubagentOpenRequested;
+
+        /// <summary>点子会话面包屑的返回箭头：请主窗口回到父会话。</summary>
+        public event EventHandler<SubagentOpenRequestedEventArgs> SubagentParentOpenRequested;
+
+        /// <summary>点通知行行尾的子智能体名字：转成 <see cref="SubagentOpenRequested"/>。</summary>
+        private void OnNoticeOpenSender(object sender, EventArgs e)
+        {
+            var item = sender as SubagentNoticeChatItemViewModel;
+            if (item == null || string.IsNullOrEmpty(item.SenderSessionId))
+            {
+                return;
+            }
+
+            EventHandler<SubagentOpenRequestedEventArgs> handler = SubagentOpenRequested;
+            if (handler != null)
+            {
+                handler(this, new SubagentOpenRequestedEventArgs(item.SenderSessionId));
+            }
+        }
+
+        /// <summary>消息来源是不是运行时生成的子智能体通知 / relay（不是用户说的话）。</summary>
+        private static bool IsSubagentSource(string source)
+        {
+            return string.Equals(source, AgentMessageSources.SubagentSettled, StringComparison.Ordinal)
+                || string.Equals(source, AgentMessageSources.AgentMessage, StringComparison.Ordinal);
+        }
+
+        /// <summary>通知行行尾显示的名字：优先会话目录里的子级名字，否则用会话 id。</summary>
+        private string ResolveSenderName(AgentMessage message)
+        {
+            string senderId = message == null ? null : message.SenderSessionId;
+            if (!string.IsNullOrEmpty(senderId) && _workspace != null)
+            {
+                try
+                {
+                    foreach (MiaoWu.Core.Sessions.SessionSummary summary in _app.SessionCatalog
+                        .GetSessions(_workspace))
+                    {
+                        if (summary != null && string.Equals(summary.Id, senderId, StringComparison.Ordinal))
+                        {
+                            return string.IsNullOrWhiteSpace(summary.SubagentName)
+                                ? summary.GetSubagentDisplayLabel()
+                                : summary.SubagentName;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            return senderId ?? string.Empty;
+        }
+
+        /// <summary>
+        /// 重新判定当前会话是不是子智能体会话，并把面包屑的两个名字解析出来
+        /// （父会话标题 › 子级标签）。子会话只读，输入卡换成一行提示条。
+        /// </summary>
+        private void RefreshSubagentFacts()
+        {
+            _isSubagentSession = false;
+            _subagentParentSessionId = null;
+            _subagentBreadcrumb = null;
+            _subagentDisplayName = null;
+
+            if (_workspace == null || string.IsNullOrEmpty(_sessionId))
+            {
+                return;
+            }
+
+            try
+            {
+                MiaoWu.Core.Sessions.SessionSummary self = null;
+                MiaoWu.Core.Sessions.SessionSummary parent = null;
+                foreach (MiaoWu.Core.Sessions.SessionSummary summary in _app.SessionCatalog
+                    .GetSessions(_workspace))
+                {
+                    if (summary != null && string.Equals(summary.Id, _sessionId, StringComparison.Ordinal))
+                    {
+                        self = summary;
+                        break;
+                    }
+                }
+
+                if (self == null || self.Kind != MiaoWu.Core.Conversations.ConversationKind.Subagent)
+                {
+                    return;
+                }
+
+                _isSubagentSession = true;
+                _subagentParentSessionId = self.SubagentParentSessionId;
+                _subagentDisplayName = self.GetSubagentDisplayLabel();
+                string parentTitle = "父会话";
+                if (!string.IsNullOrEmpty(_subagentParentSessionId))
+                {
+                    foreach (MiaoWu.Core.Sessions.SessionSummary summary in _app.SessionCatalog
+                        .GetSessions(_workspace))
+                    {
+                        if (summary != null
+                            && string.Equals(summary.Id, _subagentParentSessionId, StringComparison.Ordinal))
+                        {
+                            parent = summary;
+                            break;
+                        }
+                    }
+                }
+
+                if (parent != null && !string.IsNullOrWhiteSpace(parent.Title))
+                {
+                    parentTitle = parent.Title;
+                }
+
+                _subagentBreadcrumb = parentTitle + " › " + _subagentDisplayName;
+            }
+            catch (Exception exception)
+            {
+                _app.Logger.Warn("conversation.subagent", "读取子会话信息失败：" + exception.Message);
+            }
+        }
+
+        /// <summary>这个会话是不是子智能体会话（只读）。</summary>
+        public bool IsSubagentSession
+        {
+            get { return _isSubagentSession; }
+        }
+
+        /// <summary>子智能体会话只读：输入卡换成一行提示条，没有「继续」入口。</summary>
+        public bool IsReadOnlySubagent
+        {
+            get { return _isSubagentSession; }
+        }
+
+        /// <summary>子会话标题行的面包屑（`父会话 › 子级标签`）；普通会话为空。</summary>
+        public string SubagentBreadcrumb
+        {
+            get { return _subagentBreadcrumb; }
+        }
+
+        /// <summary>子会话的显示名（面包屑右段与读屏名）。</summary>
+        public string SubagentDisplayName
+        {
+            get { return _subagentDisplayName; }
+        }
+
+        public string SubagentReadOnlyHint
+        {
+            get
+            {
+                return "子智能体会话为只读；要给子智能体发消息，请在父会话里让它调用 send_message。";
+            }
+        }
+
+        /// <summary>子会话面包屑的返回箭头：回到父会话。</summary>
+        public RelayCommand OpenParentSessionCommand
+        {
+            get
+            {
+                return new RelayCommand(
+                    () =>
+                    {
+                        EventHandler<SubagentOpenRequestedEventArgs> handler = SubagentParentOpenRequested;
+                        if (handler != null && !string.IsNullOrEmpty(_subagentParentSessionId))
+                        {
+                            handler(this, new SubagentOpenRequestedEventArgs(_subagentParentSessionId));
+                        }
+                    },
+                    () => _isSubagentSession);
+            }
+        }
+
         public ObservableCollection<ChatItemViewModel> Items { get; }
 
         public ObservableCollection<ModelOption> ModelOptions { get; }
@@ -449,7 +647,7 @@ namespace MiaoWu.App.ViewModels
         /// <summary>模型菜单第二级的推理等级（Default / Low / Medium / High）。</summary>
         public ObservableCollection<ReasoningLevel> ReasoningLevels { get; }
 
-        /// <summary>输入框权限选择器的两档：默认权限 / 完全权限。</summary>
+        /// <summary>输入框权限菜单的三行：计划模式 / 默认权限 / 完全权限（计划模式排第一，它不是权限档位）。</summary>
         public ObservableCollection<PermissionChoice> PermissionChoices { get; }
 
         public RelayCommand SendCommand { get; }
@@ -883,17 +1081,22 @@ namespace MiaoWu.App.ViewModels
             get { return _permissionMode; }
         }
 
-        /// <summary>输入框权限胶囊上的短标签。</summary>
+        /// <summary>输入框权限胶囊上的短标签：计划模式优先于权限档位。</summary>
         public string SelectedPermissionLabel
         {
-            get { return FindPermissionChoice(_permissionMode).Label; }
+            get { return IsPlanMode ? "计划模式" : FindPermissionChoice(_permissionMode).Label; }
         }
 
-        /// <summary>权限胶囊左侧图标：默认档铅笔、完全权限警告。</summary>
+        /// <summary>权限胶囊左侧图标：默认档铅笔、完全权限警告、计划模式放大镜（只调研、不动手）。</summary>
         public string SelectedPermissionIconKey
         {
             get
             {
+                if (IsPlanMode)
+                {
+                    return "Ico.Search";
+                }
+
                 switch (_permissionMode)
                 {
                     case PermissionMode.FullAccess:
@@ -904,16 +1107,21 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>完全权限用危险色提示，避免用户忘记当前档位。</summary>
+        /// <summary>完全权限用危险色提示，避免用户忘记当前档位；计划模式不转危险色。</summary>
         public bool IsFullAccess
         {
-            get { return _permissionMode == PermissionMode.FullAccess; }
+            get { return !IsPlanMode && _permissionMode == PermissionMode.FullAccess; }
         }
 
         public string PermissionToolTip
         {
             get
             {
+                if (IsPlanMode)
+                {
+                    return "计划模式：只调研并给出方案，不编辑、不修改任何内容。点击切换";
+                }
+
                 switch (_permissionMode)
                 {
                     case PermissionMode.FullAccess:
@@ -958,15 +1166,43 @@ namespace MiaoWu.App.ViewModels
 
         private PermissionChoice FindPermissionChoice(PermissionMode mode)
         {
+            PermissionChoice fallback = null;
             foreach (PermissionChoice choice in PermissionChoices)
             {
+                if (choice.IsPlanMode)
+                {
+                    continue;
+                }
+
+                if (fallback == null)
+                {
+                    fallback = choice;
+                }
+
                 if (choice.Mode == mode)
                 {
                     return choice;
                 }
             }
 
-            return PermissionChoices.Count > 0 ? PermissionChoices[0] : null;
+            return fallback;
+        }
+
+        /// <summary>
+        /// 权限菜单的勾选：计划模式与两档互斥——进了计划模式就不再标权限档位。
+        /// 任一状态变化后都调它，菜单下次展开就是正确的。
+        /// </summary>
+        private void SyncPermissionChoiceSelection()
+        {
+            bool plan = IsPlanMode;
+            PermissionMode mode = PermissionPolicy.Normalize(_permissionMode);
+            foreach (PermissionChoice choice in PermissionChoices)
+            {
+                bool selected = choice.IsPlanMode
+                    ? plan
+                    : (!plan && choice.Mode == mode);
+                choice.SetSelected(selected);
+            }
         }
 
         /// <summary>
@@ -979,10 +1215,7 @@ namespace MiaoWu.App.ViewModels
             bool changed = _permissionMode != next;
             _permissionMode = next;
 
-            foreach (PermissionChoice choice in PermissionChoices)
-            {
-                choice.SetSelected(choice.Mode == next);
-            }
+            SyncPermissionChoiceSelection();
 
             if (updateSession)
             {
@@ -1257,7 +1490,10 @@ namespace MiaoWu.App.ViewModels
             get { return !string.IsNullOrEmpty(_sessionId); }
         }
 
-        /// <summary>计划模式：开启后只暴露只读工具与 exit_plan_mode，批准后恢复完整工具集。</summary>
+        /// <summary>
+        /// 计划模式：开启后只暴露只读工具，模型只调研并给出计划方案。
+        /// 入口是权限菜单里的「计划模式」一行，不再是 `/` 命令；退出也只能由权限菜单切换。
+        /// </summary>
         public bool IsPlanMode
         {
             get
@@ -1267,9 +1503,10 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>计划模式行的常驻文案；状态靠勾选与胶囊文字表达。</summary>
         public string PlanModeLabel
         {
-            get { return IsPlanMode ? "计划中" : "计划"; }
+            get { return "计划模式"; }
         }
 
         public string PlanModeToolTip
@@ -1277,8 +1514,8 @@ namespace MiaoWu.App.ViewModels
             get
             {
                 return IsPlanMode
-                    ? "计划模式：只允许只读工具；让模型先给计划，批准后再改文件"
-                    : "进入计划模式：先调研并提交计划，批准后再改文件";
+                    ? "计划模式已开启：模型只读调研并给出计划方案，不会编辑或修改任何内容；再选一档权限即可回到可写"
+                    : "开启计划模式：只调研并给出计划方案，不编辑文件、不修改任何内容";
             }
         }
 
@@ -1316,7 +1553,9 @@ namespace MiaoWu.App.ViewModels
         {
             get
             {
+                // 子智能体会话只读：没有输入卡，也不能从这里发消息（docs/07 §9.2）。
                 return _workspace != null
+                    && !_isSubagentSession
                     && !_isBusy
                     && (_isPaused
                         || !string.IsNullOrWhiteSpace(_draft)
@@ -1368,9 +1607,13 @@ namespace MiaoWu.App.ViewModels
             SetPlanMode(!IsPlanMode);
         }
 
-        /// <summary>`/plan` 与 `/work` 都走这里；状态同步到 `IsPlanMode` 与状态行（工具行不再有 chip）。</summary>
+        /// <summary>
+        /// 权限菜单里的「计划模式」一行：已挂载的会话直接改运行时状态；还没发过消息的新会话先记住，
+        /// 等首次发送创建会话时再应用。胶囊文字、图标与菜单勾选一起同步。
+        /// </summary>
         public void SetPlanMode(bool active)
         {
+            bool changed = IsPlanMode != active;
             IAgentSession session = CurrentSession;
             if (session == null)
             {
@@ -1381,11 +1624,30 @@ namespace MiaoWu.App.ViewModels
                 session.SetPlanMode(active);
             }
 
+            SyncPlanModeSurface();
+            if (changed)
+            {
+                StatusText = active
+                    ? "已进入计划模式，模型只调研并给出方案"
+                    : "已回到工作模式";
+            }
+        }
+
+        /// <summary>
+        /// 计划模式的全部投影：开关文案、权限胶囊与菜单勾选。
+        /// 切换会话、新建会话与收到 <see cref="PlanModeChangedEvent"/> 都走这里。
+        /// </summary>
+        private void SyncPlanModeSurface()
+        {
             OnPropertyChanged(nameof(IsPlanMode));
             OnPropertyChanged(nameof(PlanModeLabel));
             OnPropertyChanged(nameof(PlanModeToolTip));
+            OnPropertyChanged(nameof(SelectedPermissionLabel));
+            OnPropertyChanged(nameof(SelectedPermissionIconKey));
+            OnPropertyChanged(nameof(IsFullAccess));
+            OnPropertyChanged(nameof(PermissionToolTip));
+            SyncPermissionChoiceSelection();
             CommandManager.InvalidateRequerySuggested();
-            StatusText = active ? "已进入计划模式" : "已回到工作模式";
         }
 
         public void SetWorkspace(Workspace workspace)
@@ -1446,6 +1708,7 @@ namespace MiaoWu.App.ViewModels
             DetachCore();
             _workspace = workspace;
             _sessionId = sessionId;
+            RefreshSubagentFacts();
 
             try
             {
@@ -1475,6 +1738,7 @@ namespace MiaoWu.App.ViewModels
                 }
 
                 _pendingPlanMode = false;
+                SyncPlanModeSurface();
 
                 // Start() 返回的就是它已经应用过的那份快照：这里只补标题 / 模型等附加字段，
                 // 不再 Snapshot() 一次并把全部消息与 Markdown 重建第二遍。
@@ -1517,6 +1781,10 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(SessionId));
             OnPropertyChanged(nameof(HasSession));
             OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(IsSubagentSession));
+            OnPropertyChanged(nameof(IsReadOnlySubagent));
+            OnPropertyChanged(nameof(SubagentBreadcrumb));
+            OnPropertyChanged(nameof(SubagentDisplayName));
             OnPropertyChanged(nameof(SessionSubtitle));
             OnPropertyChanged(nameof(CanSend));
             OnPropertyChanged(nameof(IsEmpty));
@@ -1544,9 +1812,15 @@ namespace MiaoWu.App.ViewModels
             _isAttached = false;
             _sessionId = null;
             _title = null;
+            _isSubagentSession = false;
+            _subagentParentSessionId = null;
+            _subagentBreadcrumb = null;
+            _subagentDisplayName = null;
+            _noticeMessages.Clear();
             ClearJobs();
             Items.Clear();
             _userItems.Clear();
+            _noticeMessages.Clear();
             _assistantItems.Clear();
             _toolCards.Clear();
             _groupOf.Clear();
@@ -1565,9 +1839,7 @@ namespace MiaoWu.App.ViewModels
             ApplySessionFlags(false, false);
             OnPropertyChanged(nameof(SessionId));
             OnPropertyChanged(nameof(HasSession));
-            OnPropertyChanged(nameof(IsPlanMode));
-            OnPropertyChanged(nameof(PlanModeLabel));
-            OnPropertyChanged(nameof(PlanModeToolTip));
+            SyncPlanModeSurface();
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(IsEmpty));
             OnPropertyChanged(nameof(CanSend));
@@ -2401,7 +2673,7 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>视图在菜单选中命令后调用。</summary>
+        /// <summary>视图在菜单选中命令后调用；计划模式不在这里。</summary>
         public void ExecuteComposerCommand(ComposerCommand command)
         {
             if (command == null)
@@ -2411,12 +2683,6 @@ namespace MiaoWu.App.ViewModels
 
             switch (command.Kind)
             {
-                case ComposerCommandKind.Plan:
-                    SetPlanMode(true);
-                    break;
-                case ComposerCommandKind.Work:
-                    SetPlanMode(false);
-                    break;
                 case ComposerCommandKind.Compact:
                     FireAndForget(CompactConversationAsync());
                     break;
@@ -2946,6 +3212,7 @@ namespace MiaoWu.App.ViewModels
 
             Items.Clear();
             _userItems.Clear();
+            _noticeMessages.Clear();
             _assistantItems.Clear();
             _toolCards.Clear();
             _groupOf.Clear();
@@ -3139,15 +3406,12 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            // 计划模式可能被 exit_plan_mode 在轮次中改掉：事件到达时同步按钮状态。
+            // 计划模式由会话侧切换（例如在别处切了菜单）时，同步胶囊与菜单勾选。
             var planModeChanged = evt as PlanModeChangedEvent;
             if (planModeChanged != null)
             {
                 _pendingPlanMode = false;
-                OnPropertyChanged(nameof(IsPlanMode));
-                OnPropertyChanged(nameof(PlanModeLabel));
-                OnPropertyChanged(nameof(PlanModeToolTip));
-                CommandManager.InvalidateRequerySuggested();
+                SyncPlanModeSurface();
                 return;
             }
 
@@ -3366,9 +3630,28 @@ namespace MiaoWu.App.ViewModels
             switch (message.Role)
             {
                 case AgentMessageRole.User:
-                    if (!_userItems.ContainsKey(message.Id))
+                    if (!_userItems.ContainsKey(message.Id) && !_noticeMessages.Contains(message.Id))
                     {
                         CloseProcessGroup(true, message.CreatedAt);
+                        if (IsSubagentSource(message.Source))
+                        {
+                            // 子智能体通知 / relay：左对齐通知行，不是用户气泡（docs/07 §9.3）。
+                            var notice = new SubagentNoticeChatItemViewModel(
+                                message.Id,
+                                string.IsNullOrWhiteSpace(message.SourceSummary)
+                                    ? message.GetText()
+                                    : message.SourceSummary,
+                                message.GetText(),
+                                ResolveSenderName(message),
+                                message.CreatedAt);
+                            notice.SenderSessionId = message.SenderSessionId;
+                            notice.OpenSenderRequested += OnNoticeOpenSender;
+                            Items.Add(notice);
+                            _noticeMessages.Add(message.Id);
+                            OnPropertyChanged(nameof(IsEmpty));
+                            break;
+                        }
+
                         var item = new UserChatItemViewModel(message.Id, message.GetText(), message.CreatedAt, _clipboard);
                         item.SetImagesFromBlocks(message.Blocks);
                         item.IsContinuation = string.Equals(
@@ -3974,6 +4257,7 @@ namespace MiaoWu.App.ViewModels
         {
             Items.Clear();
             _userItems.Clear();
+            _noticeMessages.Clear();
             _assistantItems.Clear();
             _toolCards.Clear();
             _groupOf.Clear();

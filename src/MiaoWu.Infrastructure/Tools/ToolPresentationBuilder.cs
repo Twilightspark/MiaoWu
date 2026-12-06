@@ -87,9 +87,6 @@ namespace MiaoWu.Infrastructure.Tools
                         }
 
                         break;
-                    case ToolNames.ExitPlanMode:
-                        summary = FirstLine(Read(root, "plan"), 60);
-                        break;
                     case ToolNames.ScheduleCreate:
                         summary = Read(root, "title");
                         break;
@@ -168,10 +165,6 @@ namespace MiaoWu.Infrastructure.Tools
                     return "已交付 " + CountMatches(content, "^- ") + " 个文件";
                 case ToolNames.AskUserQuestion:
                     return content.IndexOf("跳过", StringComparison.Ordinal) >= 0 ? "已跳过" : "已回答";
-                case ToolNames.ExitPlanMode:
-                    return content.IndexOf("已退出计划模式", StringComparison.Ordinal) >= 0
-                        ? "已退出计划模式"
-                        : "计划已记录";
                 case ToolNames.ScheduleCreate:
                     return "已创建";
                 case ToolNames.ScheduleEdit:
@@ -227,7 +220,6 @@ namespace MiaoWu.Infrastructure.Tools
                 case ToolNames.GetGoal: return "读取目标";
                 case ToolNames.UpdateGoal: return "更新目标";
                 case ToolNames.AskUserQuestion: return "向你提问";
-                case ToolNames.ExitPlanMode: return "退出计划模式";
                 case ToolNames.ScheduleCreate: return "新建定时任务";
                 case ToolNames.ScheduleEdit: return "编辑定时任务";
                 case ToolNames.ScheduleList: return "列出定时任务";

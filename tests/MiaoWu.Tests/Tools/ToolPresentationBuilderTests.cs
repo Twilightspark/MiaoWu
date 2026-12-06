@@ -12,7 +12,6 @@ namespace MiaoWu.Tests.Tools
         [InlineData(ToolNames.Read, "读取文件")]
         [InlineData(ToolNames.Pwsh, "执行命令")]
         [InlineData(ToolNames.WebSearch, "搜索网页")]
-        [InlineData(ToolNames.ExitPlanMode, "退出计划模式")]
         [InlineData(ToolNames.ScheduleCreate, "新建定时任务")]
         public void TitlesMatchToolNames(string toolName, string expected)
         {
@@ -32,11 +31,6 @@ namespace MiaoWu.Tests.Tools
                 ToolPresentationBuilder.ProjectCall(ToolNames.ScheduleCreate, "{\"title\":\"日报\",\"prompt\":\"x\"}").Summary);
             Assert.Equal("2 个文件",
                 ToolPresentationBuilder.ProjectCall(ToolNames.Present, "{\"files\":[{\"path\":\"a\"},{\"path\":\"b\"}]}").Summary);
-
-            // 计划模式只显示计划首行，不铺整段计划。
-            Assert.Equal("先读再改", ToolPresentationBuilder.ProjectCall(
-                ToolNames.ExitPlanMode,
-                "{\"plan\":\"## 先读再改\\n细节\"}").Summary);
 
             // 参数不是合法 JSON 时仍要有标题，摘要留空。
             ToolPresentation broken = ToolPresentationBuilder.ProjectCall(ToolNames.Read, "{ not json");
@@ -81,10 +75,6 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal("退出码 2", ToolPresentationBuilder.ProjectResult(
                 ToolNames.Pwsh,
                 ToolResult.Success(new ToolCall { Id = "c", Name = ToolNames.Pwsh }, "boom\n[exit code: 2]", null, true, false)));
-
-            Assert.Equal("已退出计划模式", ToolPresentationBuilder.ProjectResult(
-                ToolNames.ExitPlanMode,
-                ToolResult.Success(new ToolCall { Id = "c", Name = ToolNames.ExitPlanMode }, "计划已获批准，已退出计划模式", null, true, false)));
 
             Assert.Equal("已创建", ToolPresentationBuilder.ProjectResult(
                 ToolNames.ScheduleCreate,

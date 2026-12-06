@@ -75,7 +75,7 @@ namespace MiaoWu.Tests.Tools
                 names.Add(tools[i].Name);
             }
 
-            Assert.Equal(20, names.Count);
+            Assert.Equal(19, names.Count);
             Assert.Contains(ToolNames.Read, names);
             Assert.Contains(ToolNames.Write, names);
             Assert.Contains(ToolNames.Edit, names);
@@ -86,7 +86,6 @@ namespace MiaoWu.Tests.Tools
             Assert.Contains(ToolNames.WorkingDirectory, names);
             Assert.Contains(ToolNames.WebFetch, names);
             Assert.Contains(ToolNames.WebSearch, names);
-            Assert.Contains(ToolNames.ExitPlanMode, names);
             Assert.Contains(ToolNames.JobList, names);
             Assert.Contains(ToolNames.JobOutput, names);
             Assert.Contains(ToolNames.JobKill, names);
@@ -156,7 +155,7 @@ namespace MiaoWu.Tests.Tools
             var provider = new BuiltInToolDefinitionProvider(_registry);
             IReadOnlyList<ToolDefinition> definitions = provider.GetDefinitions();
 
-            Assert.Equal(20, definitions.Count);
+            Assert.Equal(19, definitions.Count);
             for (int i = 0; i < definitions.Count; i++)
             {
                 ToolDefinition definition = definitions[i];
@@ -164,7 +163,6 @@ namespace MiaoWu.Tests.Tools
                 if (definition.Name != ToolNames.WorkingDirectory
                     && definition.Name != ToolNames.WebFetch
                     && definition.Name != ToolNames.WebSearch
-                    && definition.Name != ToolNames.ExitPlanMode
                     && definition.Name != ToolNames.CreateGoal
                     && definition.Name != ToolNames.GetGoal
                     && definition.Name != ToolNames.UpdateGoal

@@ -928,9 +928,10 @@ namespace MiaoWu.Tests.Agents
             string prompt = _api.LastRequest.SystemPrompt;
             Assert.DoesNotContain("<plan-mode>", prompt);
             string context = JoinRequestText(_api.LastRequest);
-            Assert.Contains("计划模式：你现在只能读、不能写", context);
+            Assert.Contains("计划模式：这一轮只做调研与方案设计", context);
             Assert.Contains("这是计划模式的限制，不是工具缺失", context);
-            Assert.Contains("exit_plan_mode", context);
+            Assert.Contains("由用户在权限菜单里换成", context);
+            Assert.DoesNotContain("exit_plan_mode", context);
             Assert.Contains("不要声称已经写入", context);
             Assert.Contains("- read:", prompt);
             Assert.DoesNotContain("- write:", prompt);
@@ -1033,23 +1034,21 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
-        public async Task ToolCatalogRefreshesAfterLeavingPlanMode()
+        public async Task ToolCatalogRefreshesAfterUserLeavesPlanMode()
         {
-            var executor = new PlanExitingExecutor();
-            IAgentSession session = await CreateSessionAsync(executor, new ReadWriteDefinitions());
-            executor.Session = session;
+            IAgentSession session = await CreateSessionAsync(new ImmediateExecutor(), new ReadWriteDefinitions());
 
             session.SetPlanMode(true);
-            _api.EnqueueToolCalls(new ScriptedModelApi.ToolCallScript
-            {
-                Id = "call_1",
-                Name = "read",
-                ArgumentsJson = "{\"path\":\"a.txt\"}"
-            });
-            _api.EnqueueText("已退出计划模式，继续执行。");
+            _api.EnqueueText("先给方案。");
+            AgentRun planRun = await session.SendAsync(TextInput("先调研"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(planRun.Completion);
+            await WaitIdleAsync(session);
 
-            AgentRun run = await session.SendAsync(TextInput("先调研"), AgentSendMode.Queue, CancellationToken.None);
-            await WaitAsync(run.Completion);
+            // 用户从权限菜单切走计划模式；下一轮请求立刻能看到写工具。
+            session.SetPlanMode(false);
+            _api.EnqueueText("开始动手。");
+            AgentRun workRun = await session.SendAsync(TextInput("按方案执行"), AgentSendMode.Queue, CancellationToken.None);
+            await WaitAsync(workRun.Completion);
             await WaitIdleAsync(session);
 
             LlmRequest[] requests = _api.Requests.ToArray();
@@ -1061,10 +1060,9 @@ namespace MiaoWu.Tests.Agents
                 requests[1].Tools ?? new List<ToolDeclaration>(),
                 t => t.Name == "write");
 
-            // 计划模式在同一轮里被退出：第二步的请求要追加一份“取代”快照，
-            // 而不是改写系统提示，也不是重复一份旧状态。
+            // 模式变化不回写系统提示：下一轮追加一份“取代”快照，旧快照留在历史里。
             Assert.Equal(1, CountRuntimeContextMessages(requests[0]));
-            Assert.Contains("计划模式：你现在只能读、不能写", JoinRequestText(requests[0]));
+            Assert.Contains("计划模式：这一轮只做调研与方案设计", JoinRequestText(requests[0]));
             Assert.Equal(2, CountRuntimeContextMessages(requests[1]));
             string superseding = LastRuntimeContextMessage(requests[1]);
             Assert.Contains("取代先前的快照", superseding);
@@ -1258,31 +1256,6 @@ namespace MiaoWu.Tests.Agents
                         Risk = ToolRisk.High
                     }
                 };
-            }
-        }
-
-        private sealed class PlanExitingExecutor : IToolExecutor
-        {
-            public IAgentSession Session { get; set; }
-
-            public Task<ToolExecution> ExecuteAsync(
-                ToolCall call,
-                ToolContext context,
-                CancellationToken cancellationToken)
-            {
-                // 模拟 exit_plan_mode 获批：上一步的工具执行后退出计划模式。
-                if (Session != null)
-                {
-                    Session.SetPlanMode(false);
-                }
-
-                return Task.FromResult(new ToolExecution
-                {
-                    Call = call,
-                    Risk = ToolRisk.Low,
-                    Decision = ToolExecutionDecision.Auto,
-                    Result = ToolResult.Success(call, "读到了", call.Name, true, false)
-                });
             }
         }
 

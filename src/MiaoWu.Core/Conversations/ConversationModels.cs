@@ -7,6 +7,58 @@ using MiaoWu.Core.Models;
 namespace MiaoWu.Core.Conversations
 {
     /// <summary>
+    /// 会话种类。分叉与委派都写「从哪来」，但语义不同，必须分开：
+    /// 分叉是同级的复制，委派是下级的成员，删除与展示规则完全不一样。
+    /// </summary>
+    public enum ConversationKind
+    {
+        /// <summary>用户新建（含旧数据里没有 kind 字段的会话）。</summary>
+        Root = 0,
+
+        /// <summary>版本分叉（编辑历史提问）。</summary>
+        Fork = 1,
+
+        /// <summary>子智能体会话。</summary>
+        Subagent = 2
+    }
+
+    /// <summary>会话种类的 JSON 文本；未知值回放为 <see cref="ConversationKind.Root"/>。</summary>
+    public static class ConversationKindText
+    {
+        public const string Root = "root";
+        public const string Fork = "fork";
+        public const string Subagent = "subagent";
+
+        public static string ToJson(ConversationKind kind)
+        {
+            switch (kind)
+            {
+                case ConversationKind.Fork:
+                    return Fork;
+                case ConversationKind.Subagent:
+                    return Subagent;
+                default:
+                    return Root;
+            }
+        }
+
+        public static ConversationKind Parse(string text)
+        {
+            if (string.Equals(text, Fork, StringComparison.OrdinalIgnoreCase))
+            {
+                return ConversationKind.Fork;
+            }
+
+            if (string.Equals(text, Subagent, StringComparison.OrdinalIgnoreCase))
+            {
+                return ConversationKind.Subagent;
+            }
+
+            return ConversationKind.Root;
+        }
+    }
+
+    /// <summary>
     /// 一条会话的完整内容。加载时由 JSONL 事件日志重放得到，
     /// 不是磁盘上的原样结构；写盘只有追加事件一种形式。
     /// </summary>
@@ -18,6 +70,7 @@ namespace MiaoWu.Core.Conversations
             TurnSnapshots = new Dictionary<string, string>(StringComparer.Ordinal);
             TurnChanges = new Dictionary<int, MiaoWu.Core.Versions.TurnChanges>();
             RuntimeContexts = new List<MiaoWu.Core.Context.RuntimeContextSnapshot>();
+            SubagentChildren = new List<MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry>();
         }
 
         public string SessionId { get; set; }
@@ -30,6 +83,46 @@ namespace MiaoWu.Core.Conversations
         public string ParentSessionId { get; set; }
 
         public string ForkedFromMessageId { get; set; }
+
+        // ---- 子智能体（docs/07）：全部可空，旧数据回放为 Root ----
+
+        /// <summary>会话种类；缺省 <see cref="ConversationKind.Root"/>。</summary>
+        public ConversationKind Kind { get; set; }
+
+        /// <summary>
+        /// <b>直接创建者</b>会话 id（不是树根）。与 <see cref="ParentSessionId"/> 分开：
+        /// 后者表达“我复制了谁的前缀”，前者表达“我在谁下面干活”。
+        /// </summary>
+        public string SubagentParentSessionId { get; set; }
+
+        /// <summary>子级的单段名字（1–32 字符规则同 docs/07 §2.3）；无名子级为 <c>null</c>。</summary>
+        public string SubagentName { get; set; }
+
+        /// <summary>深度：根 0，直接子级 1。</summary>
+        public int SubagentDepth { get; set; }
+
+        /// <summary>子级后端：<c>spawn</c> / <c>fork</c>。</summary>
+        public string SubagentMode { get; set; }
+
+        /// <summary>fork 子级为 true（带父级已完成轮次的前缀）。</summary>
+        public bool IsSeeded { get; set; }
+
+        /// <summary>创建时的展示标签（工具参数 description）。</summary>
+        public string SubagentLabel { get; set; }
+
+        /// <summary>
+        /// 父日志里的 <c>subagent.catalog</c>：直接子级成员关系（有序，按记录顺序）。
+        /// 它不占消息计数，也不进模型请求；目录树与冷恢复都从这里重建。
+        /// </summary>
+        public List<MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry> SubagentChildren { get; set; }
+
+        /// <summary>
+        /// 子日志里的 <c>subagent.descriptor</c>（首条权威）与 <c>subagent.policy</c>。
+        /// 两者都缺失时这个会话按非委派处理（保守：宁可当普通会话，也不凭空加权限限制）。
+        /// </summary>
+        public MiaoWu.Core.Agents.Subagents.SubagentDescriptor SubagentDescriptor { get; set; }
+
+        public MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope DelegatedScope { get; set; }
 
         /// <summary>
         /// 重放时把每一轮 <c>turn.checkpoint</c> 绑定到它之后的第一条用户消息，
@@ -159,6 +252,29 @@ namespace MiaoWu.Core.Conversations
         /// <summary>分叉来源：被编辑的那条用户消息 id。</summary>
         public string ForkedFromMessageId { get; set; }
 
+        // ---- 子智能体（docs/07）：全部可空，旧数据回放为 Root ----
+
+        /// <summary>会话种类；缺省 <see cref="ConversationKind.Root"/>。</summary>
+        public ConversationKind Kind { get; set; }
+
+        /// <summary>子智能体的直接创建者会话 id；普通会话为空。</summary>
+        public string SubagentParentSessionId { get; set; }
+
+        /// <summary>子智能体的单段名字。</summary>
+        public string SubagentName { get; set; }
+
+        /// <summary>子智能体的深度（根 0，直接子级 1）。</summary>
+        public int SubagentDepth { get; set; }
+
+        /// <summary>子智能体的展示标签。</summary>
+        public string SubagentLabel { get; set; }
+
+        /// <summary>
+        /// 这个会话有多少个直接子级（catalog 成员数）。左栏父行的计数用它，
+        /// 避免每次展开都读盘；索引是派生数据，损坏可从 JSONL 重建。
+        /// </summary>
+        public int SubagentCount { get; set; }
+
         public ConversationIndexEntry Clone()
         {
             return new ConversationIndexEntry
@@ -175,7 +291,13 @@ namespace MiaoWu.Core.Conversations
                 LastModel = LastModel,
                 Preview = Preview,
                 ParentSessionId = ParentSessionId,
-                ForkedFromMessageId = ForkedFromMessageId
+                ForkedFromMessageId = ForkedFromMessageId,
+                Kind = Kind,
+                SubagentParentSessionId = SubagentParentSessionId,
+                SubagentName = SubagentName,
+                SubagentDepth = SubagentDepth,
+                SubagentLabel = SubagentLabel,
+                SubagentCount = SubagentCount
             };
         }
     }
@@ -227,6 +349,23 @@ namespace MiaoWu.Core.Conversations
         public string ModelId { get; set; }
 
         public DateTimeOffset? CreatedAt { get; set; }
+
+        /// <summary>会话种类；<see cref="ConversationKind.Root"/> 时不写额外字段。</summary>
+        public ConversationKind Kind { get; set; }
+
+        /// <summary>子智能体的直接创建者会话 id。</summary>
+        public string SubagentParentSessionId { get; set; }
+
+        public string SubagentName { get; set; }
+
+        public int SubagentDepth { get; set; }
+
+        /// <summary><c>spawn</c> / <c>fork</c>；仅 <see cref="ConversationKind.Subagent"/> 时有意义。</summary>
+        public string SubagentMode { get; set; }
+
+        public bool IsSeeded { get; set; }
+
+        public string SubagentLabel { get; set; }
     }
 
     /// <summary>
@@ -346,10 +485,38 @@ namespace MiaoWu.Core.Conversations
             System.Threading.CancellationToken cancellationToken);
 
         /// <summary>
-        /// 删除会话。如果它是某个分支的父会话，会连同整棵子树一起删除（见 docs/01 §11.3）。
+        /// 删除会话。如果它是某个分支或子智能体树的父会话，会连同整棵子树一起删除
+        /// （见 docs/01 §11.3 与 docs/07 §10）。
         /// </summary>
         System.Threading.Tasks.Task DeleteAsync(
             string sessionId,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 追加一条父日志的成员记录（<c>subagent.catalog</c>）：一次创建写一条，
+        /// 只记成员关系、不记状态。它不占消息计数，也不进模型请求。
+        /// </summary>
+        System.Threading.Tasks.Task AppendSubagentCatalogAsync(
+            string parentSessionId,
+            MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry entry,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 追加一条子会话身份记录（<c>subagent.descriptor</c>）：写在子会话自己的日志里，
+        /// log-only，首条权威（后写的同类型记录不改写组装）。
+        /// </summary>
+        System.Threading.Tasks.Task AppendSubagentDescriptorAsync(
+            string childSessionId,
+            MiaoWu.Core.Agents.Subagents.SubagentDescriptor descriptor,
+            System.Threading.CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 追加一条子会话策略快照（<c>subagent.policy</c>）：委派边界上抓到的权限档位与
+        /// 固定的 <c>approval = deny</c>。子级的有效策略只从它自己的日志就能重建。
+        /// </summary>
+        System.Threading.Tasks.Task AppendSubagentPolicyAsync(
+            string childSessionId,
+            MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope scope,
             System.Threading.CancellationToken cancellationToken);
     }
 }

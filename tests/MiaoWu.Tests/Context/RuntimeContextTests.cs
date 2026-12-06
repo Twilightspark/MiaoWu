@@ -207,11 +207,12 @@ namespace MiaoWu.Tests.Context
             Assert.Null(source.Build(new RuntimeContextRequest()));
 
             string text = source.Build(new RuntimeContextRequest { PlanMode = true });
-            Assert.Contains("只能读、不能写", text);
+            Assert.Contains("不要编辑或修改任何内容", text);
             Assert.Contains("这是计划模式的限制，不是工具缺失", text);
-            Assert.Contains("exit_plan_mode", text);
+            Assert.DoesNotContain("exit_plan_mode", text);
             Assert.Contains("不要声称已经写入", text);
-            Assert.Contains("/work", text);
+            Assert.Contains("由用户在权限菜单里换成", text);
+            Assert.DoesNotContain("/work", text);
             Assert.DoesNotContain("<", text);
         }
 

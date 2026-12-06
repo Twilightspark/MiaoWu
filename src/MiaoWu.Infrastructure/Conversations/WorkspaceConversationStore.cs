@@ -147,6 +147,28 @@ namespace MiaoWu.Infrastructure.Conversations
                 JsonValue body = JsonValue.NewObject();
                 body["title"] = JsonValue.From(title);
                 body["workspaceId"] = JsonValue.From(_workspaceId);
+                if (descriptor.Kind != ConversationKind.Root)
+                {
+                    body["kind"] = JsonValue.From(ConversationKindText.ToJson(descriptor.Kind));
+                }
+
+                if (descriptor.Kind == ConversationKind.Subagent)
+                {
+                    AddIfNotEmpty(body, "subagentParentSessionId", descriptor.SubagentParentSessionId);
+                    AddIfNotEmpty(body, "subagentName", descriptor.SubagentName);
+                    if (descriptor.SubagentDepth > 0)
+                    {
+                        body["subagentDepth"] = JsonValue.From(descriptor.SubagentDepth);
+                    }
+
+                    AddIfNotEmpty(body, "subagentMode", descriptor.SubagentMode);
+                    if (descriptor.IsSeeded)
+                    {
+                        body["seeded"] = JsonValue.From(true);
+                    }
+
+                    AddIfNotEmpty(body, "subagentLabel", descriptor.SubagentLabel);
+                }
 
                 if (!string.IsNullOrEmpty(descriptor.ProviderId)
                     || !string.IsNullOrEmpty(descriptor.ModelId))
@@ -170,7 +192,12 @@ namespace MiaoWu.Infrastructure.Conversations
                     IsArchived = false,
                     MessageCount = 0,
                     LastModel = BuildModelRef(descriptor.ProviderId, descriptor.ModelId),
-                    Preview = string.Empty
+                    Preview = string.Empty,
+                    Kind = descriptor.Kind,
+                    SubagentParentSessionId = descriptor.SubagentParentSessionId,
+                    SubagentName = descriptor.SubagentName,
+                    SubagentDepth = descriptor.SubagentDepth,
+                    SubagentLabel = descriptor.SubagentLabel
                 };
 
                 UpsertEntry(entry, true);
@@ -868,6 +895,7 @@ namespace MiaoWu.Infrastructure.Conversations
                 JsonValue created = JsonValue.NewObject();
                 created["title"] = JsonValue.From(newTitle);
                 created["workspaceId"] = JsonValue.From(_workspaceId);
+                created["kind"] = JsonValue.From(ConversationKindText.Fork);
 
                 if (!string.IsNullOrEmpty(source.ProviderId) || !string.IsNullOrEmpty(source.ModelId))
                 {
@@ -1001,7 +1029,8 @@ namespace MiaoWu.Infrastructure.Conversations
                     LastModel = BuildModelRef(source.ProviderId, source.ModelId),
                     Preview = BuildPrefixPreview(prefix),
                     ParentSessionId = sessionId,
-                    ForkedFromMessageId = atMessageId
+                    ForkedFromMessageId = atMessageId,
+                    Kind = ConversationKind.Fork
                 };
 
                 UpsertEntry(entry, true);
@@ -1010,8 +1039,146 @@ namespace MiaoWu.Infrastructure.Conversations
         }
 
         /// <summary>
-        /// 删除会话；如果它是某个分支的父会话，会连同整棵子树一起删除（docs/01 §11.3）。
-        /// 运行中的分支由调用方（运行时 / 左栏）先拒绝，存储层不做静默取消。
+        /// 追加一条 <c>subagent.catalog</c>（父日志，成员关系）。与 <c>turn.changes</c> 一样
+        /// 不占消息计数，只顺带刷新父会话的更新时间与子级计数；同一 childId 重复追加不会
+        /// 产生第二个成员（重放按 childId 去重）。
+        /// </summary>
+        public Task AppendSubagentCatalogAsync(
+            string parentSessionId,
+            MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry entry,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(parentSessionId);
+            MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry normalized =
+                MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry.Normalize(entry);
+            if (normalized == null)
+            {
+                throw new ArgumentException("成员记录缺少合法的子会话 id。", nameof(entry));
+            }
+
+            string path = RequireSessionFile(parentSessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
+            lock (GetSessionGate(parentSessionId))
+            {
+                // 先判断这条成员记录是不是新的：重放按 childId 去重，索引计数必须同口径，
+                // 重复追加同一条不能把父行数字越加越大（否则左栏在下次加载前会多算）。
+                bool isNewMember = !HasCatalogChild(path, normalized.ChildSessionId);
+
+                JsonValue body = ConversationJson.WriteSubagentCatalog(normalized);
+                AppendEvent(parentSessionId, path, now, "subagent.catalog", body);
+
+                lock (_indexGate)
+                {
+                    ConversationIndex index = GetIndexUnsafe();
+                    ConversationIndexEntry indexEntry = FindEntry(index, parentSessionId);
+                    if (indexEntry != null)
+                    {
+                        indexEntry.UpdatedAt = now;
+                        if (isNewMember)
+                        {
+                            indexEntry.SubagentCount = indexEntry.SubagentCount + 1;
+                        }
+
+                        MarkIndexDirty(index, persist: true);
+                    }
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 追加一条 <c>subagent.descriptor</c>（子日志，log-only）。首条权威：
+        /// 日志里已经有同类型记录时不再写第二条，避免后写的内容改写组装。
+        /// </summary>
+        public Task AppendSubagentDescriptorAsync(
+            string childSessionId,
+            MiaoWu.Core.Agents.Subagents.SubagentDescriptor descriptor,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(childSessionId);
+            MiaoWu.Core.Agents.Subagents.SubagentDescriptor normalized =
+                MiaoWu.Core.Agents.Subagents.SubagentDescriptor.Normalize(descriptor);
+            if (normalized == null)
+            {
+                throw new ArgumentException("身份记录缺少父会话 id。", nameof(descriptor));
+            }
+
+            string path = RequireSessionFile(childSessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
+            lock (GetSessionGate(childSessionId))
+            {
+                if (HasEvent(path, "subagent.descriptor"))
+                {
+                    return Task.CompletedTask;
+                }
+
+                JsonValue body = ConversationJson.WriteSubagentDescriptor(normalized);
+                AppendEvent(childSessionId, path, now, "subagent.descriptor", body);
+
+                lock (_indexGate)
+                {
+                    ConversationIndex index = GetIndexUnsafe();
+                    ConversationIndexEntry indexEntry = FindEntry(index, childSessionId);
+                    if (indexEntry != null)
+                    {
+                        indexEntry.Kind = ConversationKind.Subagent;
+                        indexEntry.SubagentParentSessionId = normalized.ParentSessionId;
+                        indexEntry.SubagentName = normalized.Name;
+                        indexEntry.SubagentDepth = normalized.Depth;
+                        indexEntry.SubagentLabel = normalized.Label;
+                        indexEntry.UpdatedAt = now;
+                        MarkIndexDirty(index, persist: true);
+                    }
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 追加一条 <c>subagent.policy</c>（子日志，委派边界上冻结的权限范围）。
+        /// 与 descriptor 一样首条权威：重复调用不会改写已经落盘的边界。
+        /// </summary>
+        public Task AppendSubagentPolicyAsync(
+            string childSessionId,
+            MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope scope,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequireSessionId(childSessionId);
+            MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope normalized =
+                MiaoWu.Core.Agents.Subagents.SubagentDelegatedScope.Normalize(scope);
+            if (normalized == null)
+            {
+                throw new ArgumentNullException(nameof(scope));
+            }
+
+            string path = RequireSessionFile(childSessionId);
+            DateTimeOffset now = _clock.UtcNow;
+
+            lock (GetSessionGate(childSessionId))
+            {
+                if (HasEvent(path, "subagent.policy"))
+                {
+                    return Task.CompletedTask;
+                }
+
+                JsonValue body = ConversationJson.WriteSubagentPolicy(normalized);
+                AppendEvent(childSessionId, path, now, "subagent.policy", body);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 删除会话；如果它是某个分支或子智能体树的父会话，会连同整棵子树一起删除
+        /// （docs/01 §11.3 / docs/07 §10）。
+        /// 运行中的分支与子级由调用方（运行时 / 协调器）先取消，存储层不做静默取消。
         /// </summary>
         public Task DeleteAsync(string sessionId, CancellationToken cancellationToken)
         {
@@ -1349,6 +1516,79 @@ namespace MiaoWu.Infrastructure.Conversations
                             ApplyMessageRemoved(evt, byId, ordered, ref total);
                             break;
 
+                        // ---- 子智能体记录（docs/07 §5）----
+                        case "subagent.catalog":
+                            {
+                                MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry child =
+                                    ConversationJson.ReadSubagentCatalog(evt);
+                                if (child != null)
+                                {
+                                    var existing = new MiaoWu.Core.Agents.Subagents.SubagentChildList();
+                                    existing.Children.AddRange(transcript.SubagentChildren);
+                                    existing.Add(child);
+                                    transcript.SubagentChildren = existing.Children;
+                                }
+
+                                break;
+                            }
+
+                        case "subagent.descriptor":
+                            {
+                                // 首条权威：后写的同类型记录不能改写组装。
+                                if (transcript.SubagentDescriptor == null)
+                                {
+                                    transcript.SubagentDescriptor = ConversationJson
+                                        .ReadSubagentDescriptor(evt);
+                                    if (transcript.SubagentDescriptor != null)
+                                    {
+                                        if (transcript.Kind == ConversationKind.Root)
+                                        {
+                                            transcript.Kind = ConversationKind.Subagent;
+                                        }
+
+                                        // descriptor 是身份与可恢复组装的权威：session.created 漏写的
+                                        // 字段（外部调用方直接用公共 API 时可能发生）在这里补齐，
+                                        // 否则索引重建会把父链接丢掉。
+                                        if (string.IsNullOrEmpty(transcript.SubagentParentSessionId))
+                                        {
+                                            transcript.SubagentParentSessionId =
+                                                transcript.SubagentDescriptor.ParentSessionId;
+                                        }
+
+                                        if (string.IsNullOrEmpty(transcript.SubagentName))
+                                        {
+                                            transcript.SubagentName = transcript.SubagentDescriptor.Name;
+                                        }
+
+                                        if (transcript.SubagentDepth <= 0)
+                                        {
+                                            transcript.SubagentDepth =
+                                                transcript.SubagentDescriptor.Depth;
+                                        }
+
+                                        if (string.IsNullOrEmpty(transcript.SubagentLabel))
+                                        {
+                                            transcript.SubagentLabel = transcript.SubagentDescriptor.Label;
+                                        }
+
+                                        transcript.IsSeeded = transcript.IsSeeded
+                                            || transcript.SubagentDescriptor.Seeded;
+                                    }
+                                }
+
+                                break;
+                            }
+
+                        case "subagent.policy":
+                            {
+                                if (transcript.DelegatedScope == null)
+                                {
+                                    transcript.DelegatedScope = ConversationJson.ReadSubagentPolicy(evt);
+                                }
+
+                                break;
+                            }
+
                         // 未知类型按向前兼容规则跳过。
                     }
                 }
@@ -1468,6 +1708,39 @@ namespace MiaoWu.Infrastructure.Conversations
             {
                 transcript.ParentSessionId = ConversationJson.GetString(fork, "from");
                 transcript.ForkedFromMessageId = ConversationJson.GetString(fork, "at");
+                transcript.Kind = ConversationKind.Fork;
+            }
+
+            // 子智能体会话：kind + 直接在父级下面干活的事实（与分叉的前缀来源分开）。
+            string kind = ConversationJson.GetString(evt, "kind");
+            if (!string.IsNullOrEmpty(kind))
+            {
+                ConversationKind parsed = ConversationKindText.Parse(kind);
+                if (parsed != ConversationKind.Root)
+                {
+                    transcript.Kind = parsed;
+                }
+            }
+            else if (string.Equals(
+                ConversationJson.GetString(evt, "subagentMode"),
+                MiaoWu.Core.Agents.Subagents.SubagentModeText.Fork,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                // 旧数据可能只有 subagentMode 而没有 kind。
+                transcript.IsSeeded = true;
+            }
+
+            transcript.SubagentParentSessionId =
+                ConversationJson.GetString(evt, "subagentParentSessionId");
+            transcript.SubagentName = ConversationJson.GetString(evt, "subagentName");
+            transcript.SubagentDepth = ConversationJson.GetInt(evt, "subagentDepth");
+            transcript.SubagentMode = ConversationJson.GetString(evt, "subagentMode");
+            transcript.IsSeeded = transcript.IsSeeded || ConversationJson.GetBoolean(evt, "seeded");
+            transcript.SubagentLabel = ConversationJson.GetString(evt, "subagentLabel");
+            if (transcript.SubagentParentSessionId != null
+                && transcript.Kind == ConversationKind.Root)
+            {
+                transcript.Kind = ConversationKind.Subagent;
             }
 
             ApplyModel(transcript, evt.Get("model"));
@@ -1860,9 +2133,18 @@ namespace MiaoWu.Infrastructure.Conversations
                     || entry.IsPinned != fresh.IsPinned
                     || entry.IsArchived != fresh.IsArchived
                     || entry.IsPaused != fresh.IsPaused
+                    || entry.Kind != fresh.Kind
+                    || entry.SubagentCount != fresh.SubagentCount
+                    || entry.SubagentDepth != fresh.SubagentDepth
                     || !string.Equals(entry.Title, fresh.Title, StringComparison.Ordinal)
                     || !string.Equals(entry.Preview, fresh.Preview, StringComparison.Ordinal)
                     || !string.Equals(entry.LastModel, fresh.LastModel, StringComparison.Ordinal)
+                    || !string.Equals(
+                        entry.SubagentParentSessionId,
+                        fresh.SubagentParentSessionId,
+                        StringComparison.Ordinal)
+                    || !string.Equals(entry.SubagentName, fresh.SubagentName, StringComparison.Ordinal)
+                    || !string.Equals(entry.SubagentLabel, fresh.SubagentLabel, StringComparison.Ordinal)
                     || entry.UpdatedAt != fresh.UpdatedAt;
 
                 if (!changed)
@@ -1879,6 +2161,12 @@ namespace MiaoWu.Infrastructure.Conversations
                 entry.IsPinned = fresh.IsPinned;
                 entry.IsArchived = fresh.IsArchived;
                 entry.IsPaused = fresh.IsPaused;
+                entry.Kind = fresh.Kind;
+                entry.SubagentParentSessionId = fresh.SubagentParentSessionId;
+                entry.SubagentName = fresh.SubagentName;
+                entry.SubagentDepth = fresh.SubagentDepth;
+                entry.SubagentLabel = fresh.SubagentLabel;
+                entry.SubagentCount = fresh.SubagentCount;
                 MarkIndexDirty(index, persist: true);
             }
         }
@@ -1994,7 +2282,15 @@ namespace MiaoWu.Infrastructure.Conversations
                 LastModel = BuildModelRef(transcript.ProviderId, transcript.ModelId),
                 Preview = string.Empty,
                 ParentSessionId = transcript.ParentSessionId,
-                ForkedFromMessageId = transcript.ForkedFromMessageId
+                ForkedFromMessageId = transcript.ForkedFromMessageId,
+                Kind = transcript.Kind,
+                SubagentParentSessionId = transcript.SubagentParentSessionId,
+                SubagentName = transcript.SubagentName,
+                SubagentDepth = transcript.SubagentDepth,
+                SubagentLabel = transcript.SubagentLabel,
+                SubagentCount = transcript.SubagentChildren == null
+                    ? 0
+                    : transcript.SubagentChildren.Count
             };
 
             for (int i = transcript.Messages.Count - 1; i >= 0; i--)
@@ -2219,7 +2515,10 @@ namespace MiaoWu.Infrastructure.Conversations
             return AgentWorkspaceLayout.CreateSessionId(_clock.UtcNow.AddSeconds(1));
         }
 
-        /// <summary>收集父会话与它的全部后代；用已收集集合防环。</summary>
+        /// <summary>
+        /// 收集父会话与它的全部后代（版本分叉与子智能体成员两类边都跟）；
+        /// 用已收集集合防环。
+        /// </summary>
         private static void CollectSubtree(
             ConversationIndex index,
             string rootSessionId,
@@ -2237,10 +2536,19 @@ namespace MiaoWu.Infrastructure.Conversations
                 string parent = doomed[scan];
                 foreach (ConversationIndexEntry entry in index.Sessions)
                 {
-                    if (entry == null
-                        || string.IsNullOrEmpty(entry.ParentSessionId)
-                        || !string.Equals(entry.ParentSessionId, parent, StringComparison.Ordinal)
-                        || doomed.Contains(entry.SessionId))
+                    if (entry == null || doomed.Contains(entry.SessionId))
+                    {
+                        continue;
+                    }
+
+                    bool isForkChild = !string.IsNullOrEmpty(entry.ParentSessionId)
+                        && string.Equals(entry.ParentSessionId, parent, StringComparison.Ordinal);
+                    bool isSubagentChild = !string.IsNullOrEmpty(entry.SubagentParentSessionId)
+                        && string.Equals(
+                            entry.SubagentParentSessionId,
+                            parent,
+                            StringComparison.Ordinal);
+                    if (!isForkChild && !isSubagentChild)
                     {
                         continue;
                     }
@@ -2277,7 +2585,127 @@ namespace MiaoWu.Infrastructure.Conversations
             }
         }
 
-        /// <summary>读取文件尾部最后一个可解析事件的 seq；文件不存在或损坏时返回 0。</summary>
+        /// <summary>
+        /// 文件里是否已经有这个 childId 的成员记录（重放按 childId 去重，索引计数必须同口径）。
+        /// </summary>
+        private static bool HasCatalogChild(string path, string childSessionId)
+        {
+            if (!File.Exists(path) || string.IsNullOrEmpty(childSessionId))
+            {
+                return false;
+            }
+
+            try
+            {
+                using (var reader = new StreamReader(path, Utf8NoBom, true))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        if (line.Length == 0 || line.IndexOf(childSessionId, StringComparison.Ordinal) < 0)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            JsonValue evt = JsonParser.Parse(line);
+                            if (evt == null || evt.Kind != JsonKind.Object)
+                            {
+                                continue;
+                            }
+
+                            if (!string.Equals(
+                                ConversationJson.GetString(evt, "type"),
+                                "subagent.catalog",
+                                StringComparison.Ordinal))
+                            {
+                                continue;
+                            }
+
+                            if (string.Equals(
+                                ConversationJson.GetString(evt, "childId"),
+                                childSessionId,
+                                StringComparison.Ordinal))
+                            {
+                                return true;
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            // 半行 / 坏行：继续看下一行。
+                        }
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 文件里是否已经有指定类型的事件。descriptor / policy 的“首条权威”靠它：
+        /// 只扫文件，不重放（重放要读全量消息，代价不值得）。
+        /// </summary>
+        private static bool HasEvent(string path, string type)
+        {
+            if (!File.Exists(path) || string.IsNullOrEmpty(type))
+            {
+                return false;
+            }
+
+            try
+            {
+                using (var reader = new StreamReader(path, Utf8NoBom, true))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        if (line.Length == 0 || line.IndexOf(type, StringComparison.Ordinal) < 0)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            JsonValue evt = JsonParser.Parse(line);
+                            if (evt != null
+                                && evt.Kind == JsonKind.Object
+                                && string.Equals(
+                                    ConversationJson.GetString(evt, "type"),
+                                    type,
+                                    StringComparison.Ordinal))
+                            {
+                                return true;
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            // 半行 / 坏行：继续看下一行。
+                        }
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+
+            return false;
+        }
+
+        /// <summary>读文件尾部最后一个可解析事件的 seq；文件不存在或损坏时返回 0。</summary>
         private static long ReadLastSequence(string path)
         {
             if (!File.Exists(path))

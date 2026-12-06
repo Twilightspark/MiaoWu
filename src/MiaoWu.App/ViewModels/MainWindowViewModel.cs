@@ -327,6 +327,9 @@ namespace MiaoWu.App.ViewModels
                 Conversation.SessionPinRequested += OnConversationSessionPinRequested;
                 Conversation.SessionArchiveRequested += OnConversationSessionArchiveRequested;
                 Conversation.TurnChangesOpenRequested += OnConversationTurnChangesOpen;
+                Conversation.SubagentOpenRequested += OnSubagentOpenRequested;
+                Conversation.SubagentParentOpenRequested += OnSubagentOpenRequested;
+                services.SubagentEventReceived += OnSubagentEventReceived;
                 Left.SessionSelectionChanged += OnSessionSelectionChanged;
                 Left.NewSessionRequested += (sender, args) => RequestNewSession();
                 services.Runtime.SessionChanged += OnRuntimeSessionChanged;
@@ -1182,6 +1185,12 @@ namespace MiaoWu.App.ViewModels
 
             try
             {
+                // 子智能体树先停稳再删：删除会连整棵子树一起删（docs/07 §6.6），
+                // 运行中的子级必须先取消，否则它们的收尾会写到已经被删掉的文件上。
+                await _services.Subagents.DrainAsync(
+                    e.SessionId,
+                    System.Threading.CancellationToken.None);
+
                 await _services.Runtime.CloseAsync(e.SessionId, System.Threading.CancellationToken.None);
 
                 if (Conversation != null
@@ -1191,6 +1200,11 @@ namespace MiaoWu.App.ViewModels
                 }
 
                 await _services.GetStore(e.Workspace.Model).DeleteAsync(
+                    e.SessionId,
+                    System.Threading.CancellationToken.None);
+
+                // 文件已经删掉：把子级会话从运行时摘掉，别留下指向不存在文件的实例。
+                await _services.Subagents.CloseSubtreeAsync(
                     e.SessionId,
                     System.Threading.CancellationToken.None);
 
@@ -1409,9 +1423,57 @@ namespace MiaoWu.App.ViewModels
             IsRightPaneCollapsed = !IsRightPaneCollapsed;
         }
 
-        private void OnSessionSelectionChanged(object sender, EventArgs e)
+        /// <summary>
+        /// 子智能体生命周期事件（后台线程）：左栏要重画父行下面的子树与状态点。
+        /// 只刷新会话活动，不整表重读索引——catalog 已经由父会话的刷新覆盖。
+        /// </summary>
+        private void OnSubagentEventReceived(object sender, MiaoWu.App.Services.SubagentEventArgs args)
         {
-            if (Conversation == null)
+            if (args == null || args.Event == null)
+            {
+                return;
+            }
+
+            Action refresh = () =>
+            {
+                try
+                {
+                    Left.RefreshSessionActivity();
+                    Left.ActiveWorkspace?.RefreshSessions();
+                }
+                catch (Exception)
+                {
+                }
+            };
+
+            System.Windows.Threading.Dispatcher dispatcher = System.Windows.Application.Current == null
+                ? System.Windows.Threading.Dispatcher.CurrentDispatcher
+                : System.Windows.Application.Current.Dispatcher;
+            if (dispatcher.CheckAccess())
+            {
+                refresh();
+                return;
+            }
+
+            dispatcher.BeginInvoke(refresh);
+        }
+
+        /// <summary>点左栏子行 / 通知行名字 / 面包屑返回：选中对应会话（子会话按只读渲染）。</summary>
+        private void OnSubagentOpenRequested(object sender, SubagentOpenRequestedEventArgs args)
+        {
+            if (args == null || string.IsNullOrWhiteSpace(args.SessionId))
+            {
+                return;
+            }
+
+            if (!Left.SelectSessionAcrossWorkspaces(args.SessionId))
+            {
+                Left.SelectSession(args.SessionId);
+            }
+        }
+
+        private void OnSessionSelectionChanged(object sender, EventArgs e)
+        {            if (Conversation == null)
             {
                 return;
             }

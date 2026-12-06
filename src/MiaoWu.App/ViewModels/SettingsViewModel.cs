@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -103,6 +104,34 @@ namespace MiaoWu.App.ViewModels
         }
 
         public bool Enabled { get; }
+
+        public string Title { get; }
+    }
+
+    /// <summary>子智能体设置里的数字选项（委派深度 / 同时在线上限）。</summary>
+    public sealed class SubagentNumberChoice
+    {
+        public SubagentNumberChoice(int value, string title)
+        {
+            Value = value;
+            Title = title;
+        }
+
+        public int Value { get; }
+
+        public string Title { get; }
+    }
+
+    /// <summary>完成通知的文案语言选项。</summary>
+    public sealed class SubagentLocaleChoice
+    {
+        public SubagentLocaleChoice(string locale, string title)
+        {
+            Locale = locale;
+            Title = title;
+        }
+
+        public string Locale { get; }
 
         public string Title { get; }
     }
@@ -272,6 +301,26 @@ namespace MiaoWu.App.ViewModels
                 new AutoUpdateChoice(true, "开"),
                 new AutoUpdateChoice(false, "关")
             };
+            SubagentDepthOptions = new[]
+            {
+                new SubagentNumberChoice(0, "禁止委派"),
+                new SubagentNumberChoice(1, "1 层（默认）"),
+                new SubagentNumberChoice(2, "2 层"),
+                new SubagentNumberChoice(3, "3 层"),
+                new SubagentNumberChoice(4, "4 层")
+            };
+            var maxActive = new List<SubagentNumberChoice>();
+            for (int n = 1; n <= 16; n++)
+            {
+                maxActive.Add(new SubagentNumberChoice(n, n.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            SubagentMaxActiveOptions = maxActive;
+            SubagentLocaleOptions = new[]
+            {
+                new SubagentLocaleChoice(SubagentSettings.LocaleChinese, "中文"),
+                new SubagentLocaleChoice(SubagentSettings.LocaleEnglish, "英文")
+            };
             // 桌宠四行：开关 / 大小 / 自动睡觉 / 是否置顶。
             PetToggleOptions = new[]
             {
@@ -368,6 +417,15 @@ namespace MiaoWu.App.ViewModels
         public IReadOnlyList<GoalContinuationChoice> GoalContinuationOptions { get; }
 
         public IReadOnlyList<AutoUpdateChoice> AutoUpdateOptions { get; }
+
+        /// <summary>子智能体委派深度：0–4（0 禁止委派，1 只允许直接子级）。</summary>
+        public IReadOnlyList<SubagentNumberChoice> SubagentDepthOptions { get; }
+
+        /// <summary>子智能体同时在线上限：1–16。</summary>
+        public IReadOnlyList<SubagentNumberChoice> SubagentMaxActiveOptions { get; }
+
+        /// <summary>完成通知的文案语言。</summary>
+        public IReadOnlyList<SubagentLocaleChoice> SubagentLocaleOptions { get; }
 
         /// <summary>个人知识三行开关：开 / 关，复用同一个选项类型。</summary>
         public IReadOnlyList<AutoUpdateChoice> KnowledgeToggleOptions
@@ -621,9 +679,134 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>启用个人知识：关闭后知识页入口隐藏、工具返回不可用，文件保留。</summary>
-        public AutoUpdateChoice SelectedKnowledgeEnabled
+        // ---- 子智能体（docs/07 §8）：开关 / 委派深度 / 同时在线上限 / 通知文案语言 ----
+
+        /// <summary>子智能体开关：关掉后 subagent 系列工具不注册（模型看不到）。</summary>
+        public AutoUpdateChoice SelectedSubagentEnabled
         {
+            get
+            {
+                bool current = _app.Settings.Agent.Subagents.Enabled;
+                foreach (AutoUpdateChoice choice in KnowledgeToggleOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return KnowledgeToggleOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Subagents.Enabled == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Subagents.Enabled = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
+                _app.Logger.Info("settings.subagents", value.Enabled
+                    ? "子智能体已开启（工具清单在下次启动后生效）。"
+                    : "子智能体已关闭（工具清单在下次启动后生效）。");
+            }
+        }
+
+        /// <summary>委派深度上限：0 禁止委派，1 只允许直接子级（默认），最多 4。</summary>
+        public SubagentNumberChoice SelectedSubagentMaxDepth
+        {
+            get
+            {
+                int current = _app.Settings.Agent.Subagents.MaxDepth;
+                foreach (SubagentNumberChoice choice in SubagentDepthOptions)
+                {
+                    if (choice.Value == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return SubagentDepthOptions[1];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Subagents.MaxDepth == value.Value)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Subagents.MaxDepth = value.Value;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>每棵协作树在线子级的容量（1–16）；满员不排队，直接拒绝。</summary>
+        public SubagentNumberChoice SelectedSubagentMaxActive
+        {
+            get
+            {
+                int current = _app.Settings.Agent.Subagents.MaxActive;
+                foreach (SubagentNumberChoice choice in SubagentMaxActiveOptions)
+                {
+                    if (choice.Value == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return SubagentMaxActiveOptions[7];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Subagents.MaxActive == value.Value)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Subagents.MaxActive = value.Value;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>完成通知的文案语言（中文 / 英文对照）。</summary>
+        public SubagentLocaleChoice SelectedSubagentNoticeLocale
+        {
+            get
+            {
+                string current = SubagentSettings.NormalizeLocale(
+                    _app.Settings.Agent.Subagents.NoticeLocale);
+                foreach (SubagentLocaleChoice choice in SubagentLocaleOptions)
+                {
+                    if (string.Equals(choice.Locale, current, StringComparison.Ordinal))
+                    {
+                        return choice;
+                    }
+                }
+
+                return SubagentLocaleOptions[0];
+            }
+            set
+            {
+                if (value == null
+                    || string.Equals(
+                        _app.Settings.Agent.Subagents.NoticeLocale,
+                        value.Locale,
+                        StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Subagents.NoticeLocale = value.Locale;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>启用个人知识：关闭后知识页入口隐藏、工具返回不可用，文件保留。</summary>
+        public AutoUpdateChoice SelectedKnowledgeEnabled        {
             get
             {
                 bool current = _app.Settings.Agent.Knowledge.Enabled;

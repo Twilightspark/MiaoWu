@@ -28,11 +28,17 @@ namespace MiaoWu.App.ViewModels
         private FileTreeRowViewModel _selectedFile;
         private bool _showAllSessions;
         private bool _showArchivedSessions;
-        private bool _hasMoreSessions;
-        private bool _hasArchivedSessions;
+        private bool _hasMoreSessions;        private bool _hasArchivedSessions;
         private int _archivedCount;
         private bool _isRenaming;
         private string _renameDraft;
+
+        /// <summary>已经展开子智能体子树的父会话 id（只影响左栏排版，不落盘）。</summary>
+        private readonly HashSet<string> _expandedSubagents = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>父会话 id → 直接子级（每次 RefreshSessions 重建）。</summary>
+        private Dictionary<string, List<SessionSummary>> _subagentChildren =
+            new Dictionary<string, List<SessionSummary>>(StringComparer.Ordinal);
 
         /// <summary>重建会话行期间列表会临时清空选中项，这不是用户切走，不要向外层发选择事件。</summary>
         private bool _suppressSelectionEvents;
@@ -595,9 +601,39 @@ namespace MiaoWu.App.ViewModels
             int archivedCount = 0;
             var visible = new List<SessionSummary>(all.Count);
 
+            // 子智能体会话不进平铺列表（否则每委派一次就多一行噪声），
+            // 而是挂在父行下面；这里先把成员关系整理成 父 → 直接子级 的有序表。
+            var childrenByParent = new Dictionary<string, List<SessionSummary>>(StringComparer.Ordinal);
             foreach (SessionSummary session in all)
             {
-                if (session == null)
+                if (session == null
+                    || session.Kind != MiaoWu.Core.Conversations.ConversationKind.Subagent
+                    || string.IsNullOrEmpty(session.SubagentParentSessionId))
+                {
+                    continue;
+                }
+
+                List<SessionSummary> siblings;
+                if (!childrenByParent.TryGetValue(session.SubagentParentSessionId, out siblings))
+                {
+                    siblings = new List<SessionSummary>();
+                    childrenByParent[session.SubagentParentSessionId] = siblings;
+                }
+
+                siblings.Add(session);
+            }
+
+            foreach (List<SessionSummary> siblings in childrenByParent.Values)
+            {
+                siblings.Sort((left, right) => left.UpdatedAt.CompareTo(right.UpdatedAt));
+            }
+
+            _subagentChildren = childrenByParent;
+
+            foreach (SessionSummary session in all)
+            {
+                if (session == null
+                    || session.Kind == MiaoWu.Core.Conversations.ConversationKind.Subagent)
                 {
                     continue;
                 }
@@ -634,6 +670,29 @@ namespace MiaoWu.App.ViewModels
                         row,
                         LeftPaneViewModel.GetGroupHeaderText(row.Group),
                         _left.Now));
+
+                    // 展开的父行后面紧接着它的子级行（仍按会话行参与选中，点开就是该子会话）。
+                    List<SessionSummary> children;
+                    if (!row.IsHeader
+                        && row.Session != null
+                        && _expandedSubagents.Contains(row.Session.Id)
+                        && childrenByParent.TryGetValue(row.Session.Id, out children))
+                    {
+                        IReadOnlyList<SessionListRow> childRows = SessionGroupPolicy.Build(children, _left.Now);
+                        foreach (SessionListRow childRow in childRows)
+                        {
+                            if (childRow == null || childRow.IsHeader || childRow.Session == null)
+                            {
+                                continue;
+                            }
+
+                            SessionRows.Add(new SessionRowViewModel(
+                                this,
+                                childRow,
+                                string.Empty,
+                                _left.Now));
+                        }
+                    }
                 }
             }
             finally
@@ -663,15 +722,95 @@ namespace MiaoWu.App.ViewModels
             RefreshViewState();
         }
 
+        /// <summary>父行下面有没有子智能体（决定计数 chip 与展开箭头）。</summary>
+        public bool HasSubagents(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId) || _subagentChildren == null)
+            {
+                return false;
+            }
+
+            List<SessionSummary> children;
+            return _subagentChildren.TryGetValue(sessionId, out children) && children.Count > 0;
+        }
+
+        /// <summary>父行下面是否有子级正在跑（计数前叠呼吸点、不显示下拉箭头）。</summary>
+        public bool IsAnySubagentRunning(string sessionId)
+        {
+            return CountRunningSubagents(sessionId) > 0;
+        }
+
+        public int CountRunningSubagents(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId) || _subagentChildren == null)
+            {
+                return 0;
+            }
+
+            List<SessionSummary> children;
+            if (!_subagentChildren.TryGetValue(sessionId, out children))
+            {
+                return 0;
+            }
+
+            int running = 0;
+            foreach (SessionSummary child in children)
+            {
+                if (child != null && _left.GetSessionActivity(child.Id) == SessionActivityKind.Running)
+                {
+                    running++;
+                }
+            }
+
+            return running;
+        }
+
+        /// <summary>展开 / 收起某条父行的子智能体子树。</summary>
+        public void ToggleSubagents(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return;
+            }
+
+            if (!_expandedSubagents.Remove(sessionId))
+            {
+                _expandedSubagents.Add(sessionId);
+            }
+
+            RefreshSessions();
+        }
+
+        /// <summary>点开子会话：它就是一条会话行，选中即打开（中栏按子会话只读渲染）。</summary>
+        public void OpenSubagentSession(SessionRowViewModel row)
+        {
+            if (row == null || !row.IsSubagentRow)
+            {
+                return;
+            }
+
+            SelectedSession = row;
+        }
+
         public void SelectSessionById(string sessionId)
         {
             SessionRowViewModel match = SessionRows.FirstOrDefault(
                 r => !r.IsHeader && string.Equals(r.Session.Id, sessionId, StringComparison.Ordinal));
 
+            // 子智能体会话只在父行展开时才有行：先自动展开它所在的父行，再选中。
+            if (match == null && ExpandParentOfSubagent(sessionId))
+            {
+                match = SessionRows.FirstOrDefault(
+                    r => !r.IsHeader && string.Equals(r.Session.Id, sessionId, StringComparison.Ordinal));
+            }
+
             SelectedSession = match ?? SelectedSession;
         }
 
-        /// <summary>按 id 找会话行；没加载或不在可见集合（被归档隐藏）时返回 null。</summary>
+        /// <summary>
+        /// 按 id 找会话行；没加载或不在可见集合（被归档隐藏）时返回 null。
+        /// 子智能体行在父行收起时也会按需展开父行再找。
+        /// </summary>
         public SessionRowViewModel FindSessionRow(string sessionId)
         {
             if (string.IsNullOrEmpty(sessionId))
@@ -679,8 +818,46 @@ namespace MiaoWu.App.ViewModels
                 return null;
             }
 
-            return SessionRows.FirstOrDefault(
+            SessionRowViewModel match = SessionRows.FirstOrDefault(
                 r => !r.IsHeader && string.Equals(r.Session.Id, sessionId, StringComparison.Ordinal));
+            if (match != null)
+            {
+                return match;
+            }
+
+            return ExpandParentOfSubagent(sessionId)
+                ? SessionRows.FirstOrDefault(
+                    r => !r.IsHeader && string.Equals(r.Session.Id, sessionId, StringComparison.Ordinal))
+                : null;
+        }
+
+        /// <summary>如果这个 id 是某条父行的直接子级，就展开那条父行并重建行；返回是否发生了展开。</summary>
+        private bool ExpandParentOfSubagent(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId) || _subagentChildren == null)
+            {
+                return false;
+            }
+
+            foreach (KeyValuePair<string, List<SessionSummary>> pair in _subagentChildren)
+            {
+                foreach (SessionSummary child in pair.Value)
+                {
+                    if (child == null || !string.Equals(child.Id, sessionId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (_expandedSubagents.Add(pair.Key))
+                    {
+                        RefreshSessions();
+                    }
+
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public void EnsureTreeLoaded()
@@ -730,6 +907,7 @@ namespace MiaoWu.App.ViewModels
             int seen = 0;
             SessionRowViewModel header = null;
             bool headerHasVisible = false;
+            bool parentHidden = false;
 
             foreach (SessionRowViewModel row in SessionRows)
             {
@@ -742,6 +920,16 @@ namespace MiaoWu.App.ViewModels
 
                     header = row;
                     headerHasVisible = false;
+                    parentHidden = false;
+                    continue;
+                }
+
+                // 子智能体行跟在父行后面：父行被「最近 6 条」裁掉时它一起收起，
+                // 也不单独占一条名额（否则展开一次就把别的会话挤出视野）。
+                if (row.IsSubagentRow)
+                {
+                    row.IsHidden = parentHidden;
+                    headerHasVisible |= !row.IsHidden;
                     continue;
                 }
 
@@ -749,6 +937,7 @@ namespace MiaoWu.App.ViewModels
                 // 归档组只要展开就完整显示，不受“最近 6 条”影响。
                 bool archivedRow = row.Group == SessionGroup.Archived;
                 row.IsHidden = !ShowAllSessions && !archivedRow && seen > RecentSessionLimit;
+                parentHidden = row.IsHidden;
                 headerHasVisible |= !row.IsHidden;
             }
 
