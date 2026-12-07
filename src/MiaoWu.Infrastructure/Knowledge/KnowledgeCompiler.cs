@@ -806,7 +806,7 @@ namespace MiaoWu.Infrastructure.Knowledge
             }
 
             // 8. 记录：索引、日志、概览、派生索引。
-            store.WriteText("wiki\\index.md", BuildIndexMarkdown(book.Pages), false);
+            store.WriteText("wiki\\index.md", KnowledgeIndexMarkdown.Build(book.Pages), false);
             AppendLog(store, now, title, rawPath, apply, jobId);
             UpdateOverview(store, now, apply, sourcePage);
             store.WritePagesIndex(book.Pages);
@@ -999,69 +999,6 @@ namespace MiaoWu.Infrastructure.Knowledge
         }
 
         // ------------------------------------------------------------------ 记录
-
-        private static string BuildIndexMarkdown(IReadOnlyList<KnowledgePage> pages)
-        {
-            var order = new[]
-            {
-                KnowledgePageType.Overview,
-                KnowledgePageType.Source,
-                KnowledgePageType.Entity,
-                KnowledgePageType.Concept,
-                KnowledgePageType.Comparison,
-                KnowledgePageType.Synthesis,
-                KnowledgePageType.Query,
-                KnowledgePageType.Template
-            };
-
-            var builder = new StringBuilder();
-            builder.Append("# 知识索引\n\n> 由编译器维护；请勿手工编辑本文件。\n");
-            foreach (KnowledgePageType type in order)
-            {
-                var group = new List<KnowledgePage>();
-                foreach (KnowledgePage page in pages)
-                {
-                    if (page != null
-                        && page.Type == type
-                        && !string.IsNullOrWhiteSpace(page.Id))
-                    {
-                        group.Add(page);
-                    }
-                }
-
-                if (group.Count == 0)
-                {
-                    continue;
-                }
-
-                group.Sort(delegate(KnowledgePage left, KnowledgePage right)
-                {
-                    return string.Compare(left.Title, right.Title, StringComparison.CurrentCulture);
-                });
-
-                builder.Append("\n## ").Append(KnowledgePageTypes.DisplayName(type))
-                    .Append("（").Append(group.Count).Append("）\n");
-                foreach (KnowledgePage page in group)
-                {
-                    builder.Append("- ").Append(KnowledgeLinks.Render(page.Id, page.Title));
-                    if (!string.IsNullOrWhiteSpace(page.Summary))
-                    {
-                        builder.Append(" — ").Append(page.Summary);
-                    }
-
-                    if (page.Updated != default(DateTimeOffset))
-                    {
-                        builder.Append("（更新 ")
-                            .Append(page.Updated.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
-                            .Append("）");
-                    }
-
-                    builder.Append('\n');
-                }
-            }
-
-            return builder.ToString();
-        }
 
         private static void AppendLog(
             KnowledgeStore store,

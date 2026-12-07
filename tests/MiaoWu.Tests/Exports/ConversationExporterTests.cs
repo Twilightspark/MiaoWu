@@ -13,7 +13,7 @@ namespace MiaoWu.Tests.Exports
     public sealed class ConversationExporterTests
     {
         [Fact]
-        public void ExportsMarkdownJsonAndAttachmentsWithoutKeys()
+        public void ExportAllWritesMarkdownJsonAndAttachmentsWithoutKeys()
         {
             string root = Path.Combine(Path.GetTempPath(), "miaowu-export-" + Guid.NewGuid().ToString("N"));
             try
@@ -61,19 +61,19 @@ namespace MiaoWu.Tests.Exports
                     null));
 
                 var exporter = new ConversationExporter(root);
-                string folder = exporter.ExportSession(transcript, "D:\\work");
+                string folder = exporter.ExportAll(new[] { transcript }, "D:\\work");
 
-                Assert.True(File.Exists(Path.Combine(folder, "conversation.md")));
-                Assert.True(File.Exists(Path.Combine(folder, "conversation.json")));
+                Assert.True(File.Exists(Path.Combine(folder, "conversations.md")));
+                Assert.True(File.Exists(Path.Combine(folder, "conversations.json")));
                 Assert.True(Directory.Exists(Path.Combine(folder, "attachments")));
 
-                string markdown = File.ReadAllText(Path.Combine(folder, "conversation.md"));
+                string markdown = File.ReadAllText(Path.Combine(folder, "conversations.md"));
                 Assert.Contains("导出测试", markdown);
                 Assert.Contains("回答内容", markdown);
                 Assert.Contains("read", markdown);
                 Assert.DoesNotContain("sk-abcdefgh12345678", markdown);
 
-                string json = File.ReadAllText(Path.Combine(folder, "conversation.json"));
+                string json = File.ReadAllText(Path.Combine(folder, "conversations.json"));
                 Assert.DoesNotContain("sk-abcdefgh12345678", json);
                 JsonValue parsed = JsonParser.Parse(json);
                 Assert.NotNull(parsed);
@@ -90,6 +90,61 @@ namespace MiaoWu.Tests.Exports
                     if (Directory.Exists(root))
                     {
                         Directory.Delete(root, true);
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        /// <summary>会话菜单的「导出」：在用户挑的文件夹里只落一个 Markdown 文件，重名加序号。</summary>
+        [Fact]
+        public void ExportSessionMarkdownWritesSingleFileIntoSelectedFolder()
+        {
+            string target = Path.Combine(Path.GetTempPath(), "miaowu-export-md-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var transcript = new ConversationTranscript
+                {
+                    SessionId = "s1",
+                    Title = "会话标题",
+                    ProviderId = "p",
+                    ModelId = "m"
+                };
+                transcript.Messages.Add(AgentMessage.CreateUser("m1", "你好 sk-abcdefgh12345678"));
+
+                var exporter = new ConversationExporter(Path.Combine(target, "unused"));
+
+                string first = exporter.ExportSessionMarkdown(transcript, "D:\\work", target);
+                Assert.Equal(Path.Combine(target, "会话标题.md"), first);
+                Assert.True(File.Exists(first));
+
+                // 只写这一个文件：不生成 JSON，也不建 attachments 目录。
+                Assert.Single(Directory.GetFiles(target));
+                Assert.False(Directory.Exists(Path.Combine(target, "attachments")));
+
+                string markdown = File.ReadAllText(first);
+                Assert.Contains("你好", markdown);
+                Assert.DoesNotContain("sk-abcdefgh12345678", markdown);
+
+                // 同名会话再导一次不覆盖，追加 -2。
+                string second = exporter.ExportSessionMarkdown(transcript, "D:\\work", target);
+                Assert.Equal(Path.Combine(target, "会话标题-2.md"), second);
+                Assert.True(File.Exists(second));
+
+                // 没有标题时退回「会话」。
+                transcript.Title = string.Empty;
+                string third = exporter.ExportSessionMarkdown(transcript, "D:\\work", target);
+                Assert.Equal(Path.Combine(target, "会话.md"), third);
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(target))
+                    {
+                        Directory.Delete(target, true);
                     }
                 }
                 catch (Exception)

@@ -14,7 +14,7 @@ using MiaoWu.Infrastructure.Logging;
 namespace MiaoWu.Infrastructure.Exports
 {
     /// <summary>
-    /// 会话导出：Markdown + JSON（+ 图片附件目录）。
+    /// 会话导出：单会话 Markdown 单文件（用户挑目录），以及整包 Markdown + JSON（+ 图片附件目录）。
     /// 不包含 API Key、Authorization 或 Provider 请求头。
     /// </summary>
     public sealed class ConversationExporter
@@ -31,19 +31,39 @@ namespace MiaoWu.Infrastructure.Exports
             _exportsDirectory = exportsDirectory;
         }
 
-        public string ExportSession(ConversationTranscript transcript, string workspacePath)
+        /// <summary>
+        /// 把单个会话导出成用户选定目录里的一个 Markdown 文件：文件名取会话标题（清洗后），
+        /// 重名时追加 -2 / -3；不写 JSON、不复制附件目录。返回落盘路径。
+        /// </summary>
+        public string ExportSessionMarkdown(
+            ConversationTranscript transcript,
+            string workspacePath,
+            string targetDirectory)
         {
             if (transcript == null)
             {
                 throw new ArgumentNullException(nameof(transcript));
             }
 
-            string label = string.IsNullOrWhiteSpace(transcript.Title) ? "会话" : transcript.Title;
-            string folder = CreateUniqueDirectory(label);
-            WriteMarkdown(Path.Combine(folder, "conversation.md"), new[] { transcript }, workspacePath);
-            WriteJson(Path.Combine(folder, "conversation.json"), new[] { transcript }, workspacePath);
-            WriteAttachments(folder, new[] { transcript });
-            return folder;
+            if (string.IsNullOrWhiteSpace(targetDirectory))
+            {
+                throw new ArgumentException("导出目录不能为空。", nameof(targetDirectory));
+            }
+
+            Directory.CreateDirectory(targetDirectory);
+            string baseName = SanitizeFileName(transcript.Title);
+            string path = Path.Combine(targetDirectory, baseName + ".md");
+            int index = 2;
+            while (File.Exists(path))
+            {
+                path = Path.Combine(
+                    targetDirectory,
+                    baseName + "-" + index.ToString(CultureInfo.InvariantCulture) + ".md");
+                index++;
+            }
+
+            WriteMarkdown(path, new[] { transcript }, workspacePath);
+            return path;
         }
 
         public string ExportAll(IEnumerable<ConversationTranscript> transcripts, string workspacePath)

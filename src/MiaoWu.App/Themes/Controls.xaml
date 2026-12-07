@@ -247,6 +247,16 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
+    <!-- 文字按钮里的文字：颜色不写死，跟随所在按钮的 Foreground（悬停 / 按下时由按钮换色）。 -->
+    <Style x:Key="Text.Link" TargetType="TextBlock" BasedOn="{StaticResource Text.Base}">
+        <Setter Property="FontSize" Value="{StaticResource Font.Meta.Size}" />
+        <Setter Property="LineHeight" Value="{StaticResource Font.Meta.Line}" />
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+        <Setter Property="Foreground"
+                Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+    </Style>
+
     <Style x:Key="Text.Time" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="FontSize" Value="{StaticResource Font.Group.Size}" />
         <Setter Property="LineHeight" Value="{StaticResource Font.Group.Line}" />
@@ -376,6 +386,44 @@
     <Style x:Key="Button.Toolbar" TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
         <Setter Property="Height" Value="{StaticResource Metric.Hit.Min}" />
         <Setter Property="Padding" Value="{StaticResource Pad.Button.Toolbar}" />
+    </Style>
+
+    <!-- 文字按钮：只有文字，没有底色 / 边框 / 悬停方块，悬停只把文字从次级色提到正文色、按下转 accent。
+         用于列表底部的「查看全部 N 条会话 / 查看已归档 N 条」这类次级入口（2026-12-07 起）。
+         内容里的 TextBlock 用 Text.Link，颜色才会跟着按钮的 Foreground 走（隐式 TextBlock 样式会写死正文色）。 -->
+    <Style x:Key="Button.Link" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource Font.Family}" />
+        <Setter Property="FontSize" Value="{StaticResource Font.Button.Size}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Transparent}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter Margin="{TemplateBinding Padding}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      TextElement.Foreground="{TemplateBinding Foreground}"
+                                      RecognizesAccessKey="True" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="Button.NavItem" TargetType="Button" BasedOn="{StaticResource Button.Base}">
@@ -1060,7 +1108,7 @@
                 <Path Style="{StaticResource Icon.Menu}" Data="{StaticResource Ico.ArrowDownToLine}" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="导出 Markdown / JSON"
+        <MenuItem Header="导出"
                   Command="{Binding PlacementTarget.DataContext.ExportCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <Path Style="{StaticResource Icon.Menu}" Data="{StaticResource Ico.Download}" />

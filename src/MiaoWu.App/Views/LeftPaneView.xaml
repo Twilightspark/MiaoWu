@@ -208,14 +208,22 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 会话行状态：运行中是转圈缺口圆环，其余状态是 6px 小点。
-             当前激活会话不显示（行数据里 VisibleActivity 已经返回 None）。 -->
-        <Style x:Key="SessionRunSpinner" TargetType="Ellipse">
-            <Setter Property="Width" Value="10" />
-            <Setter Property="Height" Value="10" />
+        <!-- 会话行状态：运行中是缺口圆环（12px、270° 圆弧 + 圆头，整体旋转），其余状态是 6px 小点。
+             当前激活会话不显示（行数据里 VisibleActivity 已经返回 None）。
+             旧版是 10px 的虚线椭圆：在 100% DPI 下圆周只够画两三段浅浅的短划，看起来像“没画全”。 -->
+        <Style x:Key="SessionRunSpinner" TargetType="Path">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="Data" Value="M 6,1.5 A 4.5,4.5 0 1 1 1.5,6" />
+            <Setter Property="Fill" Value="{x:Null}" />
             <Setter Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
-            <Setter Property="StrokeThickness" Value="1.4" />
-            <Setter Property="StrokeDashArray" Value="2.2 1.6" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
@@ -309,7 +317,7 @@
             </Button>
 
             <!-- 个人知识：定时任务下方 4px，与任务页 / 能力市场页互斥；
-                 有未处理体检结果时图标右上角 6px 琥珀点。 -->
+                 有未处理体检结果时按钮最右侧、垂直居中显示 6px 琥珀点。 -->
             <Button Margin="0,4,0,0"
                     Command="{Binding OpenPersonalKnowledgeCommand}"
                     Visibility="{Binding IsKnowledgeEnabled, Converter={StaticResource BoolToVisibility}}"
@@ -332,24 +340,26 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Grid Width="{StaticResource Metric.Icon}" Height="{StaticResource Metric.Icon}">
-                        <Path Style="{StaticResource NavKnowledgeIcon}"
-                              Data="{StaticResource Ico.Browse}" />
-                        <Ellipse Width="{StaticResource Metric.Chat.StatusDot}"
-                                 Height="{StaticResource Metric.Chat.StatusDot}"
-                                 Margin="0,-1,-5,0"
-                                 HorizontalAlignment="Right"
-                                 VerticalAlignment="Top"
-                                 Fill="{DynamicResource Brush.Warning}"
-                                 Visibility="{Binding HasKnowledgeAttention, Converter={StaticResource BoolToVisibility}}" />
-                    </Grid>
+                    <Path Style="{StaticResource NavKnowledgeIcon}"
+                          Data="{StaticResource Ico.Browse}" />
                     <TextBlock Grid.Column="1"
                                Margin="8,0,0,0"
                                VerticalAlignment="Center"
                                Text="{x:Static res:Strings.PersonalKnowledge}"
                                Style="{StaticResource Text.LeftRowLabel}"
                                Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    <!-- 提醒点贴按钮内容区右缘：与工作区行的行尾元素同一条竖线，
+                         垂直居中；点不占位时整列收成 0，文字不会被挤动。 -->
+                    <Ellipse x:Name="KnowledgeAttentionDot"
+                             Grid.Column="2"
+                             Width="{StaticResource Metric.Chat.StatusDot}"
+                             Height="{StaticResource Metric.Chat.StatusDot}"
+                             Margin="8,0,0,0"
+                             VerticalAlignment="Center"
+                             Fill="{DynamicResource Brush.Warning}"
+                             Visibility="{Binding HasKnowledgeAttention, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
             </Button>
         </StackPanel>
@@ -437,14 +447,27 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="12" />
                                         </Grid.ColumnDefinitions>
 
-                                        <Path x:Name="WorkspaceIcon"
-                                              Grid.Column="0"
-                                              Style="{StaticResource Icon}"
-                                              Data="{StaticResource Ico.Folder}"
-                                              Fill="{DynamicResource Brush.Text3}" />
+                                        <!-- 左侧图标：常态是文件夹（展开为打开态），hover / 键盘焦点时
+                                             换成展开箭头。行尾不再有单独的展开箭头与会话数。 -->
+                                        <Grid Grid.Column="0"
+                                              Width="{StaticResource Metric.Icon}"
+                                              Height="{StaticResource Metric.Icon}">
+                                            <Path x:Name="WorkspaceIcon"
+                                                  Style="{StaticResource Icon}"
+                                                  Data="{StaticResource Ico.Folder}"
+                                                  Fill="{DynamicResource Brush.Text3}" />
+                                            <Path x:Name="WorkspaceHoverChevron"
+                                                  Width="12"
+                                                  Height="12"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource Icon}"
+                                                  Data="{StaticResource Ico.ChevronRight}"
+                                                  Fill="{DynamicResource Brush.AccentText}"
+                                                  Visibility="Collapsed" />
+                                        </Grid>
 
                                         <TextBlock x:Name="WorkspaceName"
                                                    Grid.Column="1"
@@ -473,20 +496,18 @@
                                         <Grid Grid.Column="2"
                                               HorizontalAlignment="Right"
                                               VerticalAlignment="Center">
+                                            <!-- 行尾只留固定标记：pin。会话数不再显示（展开后左侧
+                                                 文件夹图标会在 hover 时变成展开箭头）。 -->
                                             <StackPanel x:Name="WorkspaceMeta"
                                                         Orientation="Horizontal"
                                                         HorizontalAlignment="Right"
                                                         VerticalAlignment="Center">
                                                 <Path Width="12"
                                                       Height="12"
-                                                      Margin="0,0,4,0"
                                                       Style="{StaticResource Icon}"
                                                       Data="{StaticResource Ico.Pin}"
                                                       Fill="{DynamicResource Brush.Text3}"
                                                       Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}" />
-                                                <TextBlock VerticalAlignment="Center"
-                                                           Text="{Binding SessionCountText}"
-                                                           Style="{StaticResource Text.Time}" />
                                             </StackPanel>
 
                                             <StackPanel x:Name="WorkspaceActions"
@@ -507,16 +528,6 @@
                                             </StackPanel>
                                         </Grid>
 
-                                        <!-- ????????????? 20 / ?? 44 ????? -->
-                                        <Path x:Name="WorkspaceChevron"
-                                              Grid.Column="3"
-                                              Width="12"
-                                              Height="12"
-                                              HorizontalAlignment="Right"
-                                              VerticalAlignment="Center"
-                                              Style="{StaticResource Icon}"
-                                              Data="{StaticResource Ico.ChevronRight}"
-                                              Fill="{DynamicResource Brush.Text3}" />
                                     </Grid>
                                 </Border>
 
@@ -643,28 +654,30 @@
                                                               Margin="{StaticResource Pad.SessionRow}"
                                                               ContextMenu="{StaticResource SessionRowMenu}">
                                                             <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="14" />
+                                                                <ColumnDefinition Width="16" />
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="*" />
                                                                 <ColumnDefinition Width="Auto" />
                                                                 <ColumnDefinition Width="44" />
                                                             </Grid.ColumnDefinitions>
 
-                                                            <!-- 会话行最前面的状态位：固定 14 宽，标题不会因为出现 /
-                                                                 消失的状态点左右跳动。 -->
+                                                            <!-- 会话行最前面的状态位：列宽就取 16（状态盒的整宽），
+                                                                 6px 的间隔放到标题自己的左外边距上——列宽再窄于盒子时，
+                                                                 溢出的一部分会被后画的标题压住，看起来像“图标被文字挡住”。
+                                                                 状态盒定宽后，出现 / 消失状态也不会让标题左右跳动。 -->
                                                             <Grid Grid.Column="0"
-                                                                  Width="14"
-                                                                  Height="14"
-                                                                  Margin="0,0,4,0"
+                                                                  Width="16"
+                                                                  Height="16"
+                                                                  HorizontalAlignment="Left"
                                                                   VerticalAlignment="Center"
                                                                   ToolTip="{Binding ActivityText}"
                                                                   AutomationProperties.Name="{Binding ActivityText}"
                                                                   Visibility="{Binding ShowActivity, Converter={StaticResource BoolToVisibility}}">
-                                                                <Ellipse Style="{StaticResource SessionRunSpinner}">
-                                                                    <Ellipse.RenderTransform>
+                                                                <Path Style="{StaticResource SessionRunSpinner}">
+                                                                    <Path.RenderTransform>
                                                                         <RotateTransform />
-                                                                    </Ellipse.RenderTransform>
-                                                                </Ellipse>
+                                                                    </Path.RenderTransform>
+                                                                </Path>
                                                                 <Ellipse Width="6"
                                                                          Height="6"
                                                                          Fill="{DynamicResource Brush.Warning}"
@@ -690,6 +703,7 @@
 
                                                             <TextBlock x:Name="SessionTitle"
                                                                        Grid.Column="2"
+                                                                       Margin="6,0,0,0"
                                                                        VerticalAlignment="Center"
                                                                        Text="{Binding Title}"
                                                                        ToolTip="{Binding ToolTip}"
@@ -701,7 +715,7 @@
                                                             <TextBox x:Name="SessionTitleBox"
                                                                      Grid.Column="2"
                                                                      Height="24"
-                                                                     Margin="0,0,6,0"
+                                                                     Margin="6,0,6,0"
                                                                      Padding="{StaticResource Pad.Button.Toolbar}"
                                                                      VerticalAlignment="Center"
                                                                      Text="{Binding RenameDraft, UpdateSourceTrigger=PropertyChanged}"
@@ -821,31 +835,32 @@
                                             </ListBox.ItemTemplate>
                                         </ListBox>
 
-                                        <!-- 最近几条之外的会话 -->
+                                        <!-- 最近几条之外的会话。两个次级入口是文字按钮（Button.Link：没有底色，
+                                             悬停也不加深方块，只把字提到正文色），与会话标题同一条左基线：
+                                             左缘不吃外边距，靠 Pad.Left.SessionAction 的 37 内衬把「查」/「收」
+                                             字放到 57，与首条会话标题的第一个字齐。 -->
                                         <Button Height="28"
-                                                Margin="8,8,8,4"
-                                                Padding="9,0"
+                                                Margin="0,8,0,4"
+                                                Padding="{StaticResource Pad.Left.SessionAction}"
                                                 HorizontalAlignment="Left"
-                                                Style="{StaticResource Button.Ghost}"
+                                                Style="{StaticResource Button.Link}"
                                                 Command="{Binding ToggleAllSessionsCommand}"
                                                 Visibility="{Binding ShowSessionMore, Converter={StaticResource BoolToVisibility}}"
                                                 AutomationProperties.AutomationId="SessionMore">
                                             <TextBlock Text="{Binding SessionMoreText}"
-                                                       Style="{StaticResource Text.Meta}"
-                                                       Foreground="{DynamicResource Brush.Text2}" />
+                                                       Style="{StaticResource Text.Link}" />
                                         </Button>
 
                                         <Button Height="28"
                                                 Margin="0,0,0,4"
-                                                Padding="9,0"
+                                                Padding="{StaticResource Pad.Left.SessionAction}"
                                                 HorizontalAlignment="Left"
-                                                Style="{StaticResource Button.Ghost}"
+                                                Style="{StaticResource Button.Link}"
                                                 Command="{Binding ToggleArchivedSessionsCommand}"
                                                 Visibility="{Binding ShowArchivedToggle, Converter={StaticResource BoolToVisibility}}"
                                                 AutomationProperties.AutomationId="ArchivedSessionsToggle">
                                             <TextBlock Text="{Binding ArchivedToggleText}"
-                                                       Style="{StaticResource Text.Meta}"
-                                                       Foreground="{DynamicResource Brush.Text2}" />
+                                                       Style="{StaticResource Text.Link}" />
                                         </Button>
 
                                         <ListBox x:Name="TreeList"
@@ -1003,19 +1018,23 @@
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding IsExpanded}" Value="True">
                                     <Setter TargetName="WorkspaceRow" Property="Background" Value="{DynamicResource Brush.Sel}" />
-                                    <Setter TargetName="WorkspaceChevron" Property="Data" Value="{StaticResource Ico.ChevronDown}" />
                                     <Setter TargetName="WorkspaceIcon" Property="Data" Value="{StaticResource Ico.FolderOpen}" />
                                     <Setter TargetName="WorkspaceIcon" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
+                                    <Setter TargetName="WorkspaceHoverChevron" Property="Data" Value="{StaticResource Ico.ChevronDown}" />
                                     <Setter TargetName="WorkspaceName" Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                     <Setter TargetName="WorkspaceName" Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
                                 </DataTrigger>
                                 <Trigger SourceName="WorkspaceRow" Property="IsMouseOver" Value="True">
                                     <Setter TargetName="WorkspaceMeta" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="WorkspaceActions" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="WorkspaceIcon" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="WorkspaceHoverChevron" Property="Visibility" Value="Visible" />
                                 </Trigger>
                                 <Trigger SourceName="WorkspaceRow" Property="IsKeyboardFocusWithin" Value="True">
                                     <Setter TargetName="WorkspaceMeta" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="WorkspaceActions" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="WorkspaceIcon" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="WorkspaceHoverChevron" Property="Visibility" Value="Visible" />
                                 </Trigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

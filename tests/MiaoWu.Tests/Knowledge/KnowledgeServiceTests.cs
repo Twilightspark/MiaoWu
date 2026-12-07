@@ -155,9 +155,94 @@ namespace MiaoWu.Tests.Knowledge
             Assert.True(_service.EnsureTemplates() >= 4);
             Assert.True(_service.EnsureTemplates() == 0);
 
+            // 模板由宿主直接落盘，索引页必须同时补齐，否则每次体检都报「不在 index.md 里」。
+            string indexPath = Path.Combine(_dataDirectory, "knowledge", "wiki", "index.md");
+            string index = File.ReadAllText(indexPath);
+            Assert.Contains("kn_overview_overview", index);
+            Assert.Contains("kn_template_weekly-report", index);
+
             KnowledgeLintReport report = _service.Lint("all");
             Assert.NotNull(report);
             Assert.True(File.Exists(Path.Combine(_dataDirectory, "knowledge", ".state", "lint", "latest.json")));
+            Assert.Empty(report.Findings);
+
+            KnowledgeStats stats = _service.GetStats();
+            Assert.Equal(0, stats.LastLintFindings);
+            Assert.False(stats.HasUnresolvedLint);
+        }
+
+        [Fact]
+        public void RebuildsStaleWikiIndexOnlyWhenItDiffers()
+        {
+            _service.EnsureTemplates();
+            string indexPath = Path.Combine(_dataDirectory, "knowledge", "wiki", "index.md");
+            File.WriteAllText(indexPath, "# 知识索引\n\n> 由编译器维护；请勿手工编辑本文件。\n");
+
+            Assert.True(_service.EnsurePageIndex());
+            Assert.Contains("kn_template_weekly-report", File.ReadAllText(indexPath));
+            Assert.False(_service.EnsurePageIndex());
+        }
+
+        [Fact]
+        public void IgnoredLintFindingsPersistAndClearAttention()
+        {
+            _service.EnsureTemplates();
+
+            // 把索引换回空壳：5 条页面各产生一条 KL-06 警告。
+            string indexPath = Path.Combine(_dataDirectory, "knowledge", "wiki", "index.md");
+            File.WriteAllText(indexPath, "# 知识索引\n");
+
+            KnowledgeLintReport report = _service.Lint("all");
+            Assert.Equal(5, report.WarningCount);
+
+            KnowledgeStats before = _service.GetStats();
+            Assert.True(before.HasUnresolvedLint);
+            Assert.Equal(5, before.UnresolvedLintFindings);
+            Assert.Equal(0, before.IgnoredLintFindings);
+
+            for (int i = 0; i < report.Findings.Count; i++)
+            {
+                _service.IgnoreLintFinding(report.Findings[i]);
+            }
+
+            KnowledgeStats after = _service.GetStats();
+            Assert.False(after.HasUnresolvedLint);
+            Assert.Equal(0, after.UnresolvedLintFindings);
+            Assert.Equal(5, after.IgnoredLintFindings);
+
+            // 重启（新建服务实例）后忽略项仍然生效。
+            var restarted = new KnowledgeService(new KnowledgeServiceOptions
+            {
+                DataDirectory = _dataDirectory,
+                BackupsDirectory = Path.Combine(_dataDirectory, "backups"),
+                Settings = () => _settings,
+                ModelClient = new FakeModelClient(),
+                Log = null
+            });
+
+            Assert.Equal(5, restarted.GetIgnoredLintKeys().Count);
+            Assert.False(restarted.GetStats().HasUnresolvedLint);
+            Assert.Empty(restarted.Lint("all").Findings);
+        }
+
+        [Fact]
+        public void InfoOnlyFindingsDoNotRaiseAttention()
+        {
+            _service.EnsureTemplates();
+
+            string rawDirectory = Path.Combine(_dataDirectory, "knowledge", "raw");
+            Directory.CreateDirectory(rawDirectory);
+            File.WriteAllText(Path.Combine(rawDirectory, "todo.md"), "# 还没编译的来源\n");
+
+            KnowledgeLintReport report = _service.Lint("all");
+            Assert.Equal(1, report.InfoCount);
+            Assert.Equal(0, report.WarningCount);
+            Assert.Equal(0, report.ErrorCount);
+
+            KnowledgeStats stats = _service.GetStats();
+            Assert.Equal(1, stats.LastLintFindings);
+            Assert.Equal(0, stats.UnresolvedLintFindings);
+            Assert.False(stats.HasUnresolvedLint);
         }
 
         private sealed class FakeModelClient : IKnowledgeModelClient

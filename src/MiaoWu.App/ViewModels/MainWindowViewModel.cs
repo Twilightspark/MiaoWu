@@ -36,6 +36,7 @@ namespace MiaoWu.App.ViewModels
         private readonly AppSettings _settings;
         private readonly AppServices _services;
         private readonly IDialogService _dialogs;
+        private readonly IFolderPicker _folderPicker;
         private readonly IFileEditor _fileEditor;
         private readonly UpdateCoordinator _updates;
         private readonly ISystemNotificationService _systemNotifications;
@@ -153,6 +154,7 @@ namespace MiaoWu.App.ViewModels
             Func<DateTime> now = clock ?? (() => DateTime.Now);
             _services = services;
             _dialogs = dialogs;
+            _folderPicker = folderPicker;
             _fileEditor = fileEditor;
             _systemNotifications = systemNotifications;
             if (services != null)
@@ -1123,10 +1125,20 @@ namespace MiaoWu.App.ViewModels
             FireAndForget(ExportSessionAsync(e));
         }
 
-        /// <summary>左栏 / 右栏会话菜单共用：读取 transcript 后交给 Exporter 落盘。</summary>
+        /// <summary>
+        /// 左栏 / 右栏会话菜单共用：先让用户挑一个文件夹，再把这一条会话导出成那份目录里的
+        /// 单个 Markdown 文件（不再写 JSON 与附件目录），完成后在资源管理器里选中它。
+        /// </summary>
         private async System.Threading.Tasks.Task ExportSessionAsync(SessionActionRequestedEventArgs e)
         {
             if (_services == null || e == null || e.Workspace == null)
+            {
+                return;
+            }
+
+            string workspacePath = e.Workspace.Model.Path;
+            string target = _folderPicker.PickFolder("选择导出文件夹", workspacePath);
+            if (string.IsNullOrWhiteSpace(target))
             {
                 return;
             }
@@ -1143,8 +1155,8 @@ namespace MiaoWu.App.ViewModels
                     return;
                 }
 
-                string folder = _services.Exporter.ExportSession(transcript, e.Workspace.Model.Path);
-                Process.Start("explorer.exe", "\"" + folder + "\"");
+                string file = _services.Exporter.ExportSessionMarkdown(transcript, workspacePath, target);
+                Process.Start("explorer.exe", "/select,\"" + file + "\"");
             }
             catch (Exception exception)
             {

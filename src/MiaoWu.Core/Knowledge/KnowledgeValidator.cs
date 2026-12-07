@@ -389,11 +389,13 @@ namespace MiaoWu.Core.Knowledge
                         used.Add(match.Groups[1].Value);
                     }
 
+                    // 模板变量属于写作用的元信息，不是页面内容完整性问题：
+                    // 两个方向都记提示级，避免内置模板让左栏提醒点常年亮着。
                     foreach (string variable in used)
                     {
                         if (!declared.Contains(variable))
                         {
-                            Add(report, snapshot, TemplateVariables, KnowledgeLintSeverity.Warning, page, "模板使用了未声明的变量：{{" + variable + "}}");
+                            Add(report, snapshot, TemplateVariables, KnowledgeLintSeverity.Info, page, "模板使用了未声明的变量：{{" + variable + "}}");
                         }
                     }
 

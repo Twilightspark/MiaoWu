@@ -955,6 +955,9 @@ namespace MiaoWu.App.ViewModels
             {
                 _searchTimer = null;
             }
+
+            // 忽略项落在服务端的 lint-ignore.json 里，启动时先读回来，体检面板与左栏提醒点才一致。
+            LoadIgnoredLintKeys();
         }
 
         public ObservableCollection<KnowledgePageRowViewModel> Items
@@ -1696,6 +1699,7 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            LoadIgnoredLintKeys();
             _info = null;
             _stats = null;
             _all.Clear();
@@ -2298,13 +2302,86 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            bool repaired = false;
             try
             {
-                _service.EnsureTemplates();
+                repaired = _service.EnsureTemplates() > 0;
             }
             catch (Exception ex)
             {
                 SetStatus("模板初始化失败：" + ex.Message);
+                return;
+            }
+
+            try
+            {
+                repaired = _service.EnsurePageIndex() || repaired;
+            }
+            catch (Exception ex)
+            {
+                SetStatus("索引重建失败：" + ex.Message);
+            }
+
+            // 模板或索引刚被补齐时静默重跑一次体检：否则报告还停在旧状态，
+            // 左栏提醒点会因为早已消失的「不在 index.md 里」一直亮着。
+            if (repaired)
+            {
+                RefreshLintQuietly();
+            }
+        }
+
+        /// <summary>打开页面时的一次静默体检：只刷新报告与统计，不写状态行、不弹面板。</summary>
+        private void RefreshLintQuietly()
+        {
+            if (_service == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _lintReport = _service.Lint("all");
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            LoadIgnoredLintKeys();
+            RebuildLintGroups();
+            RefreshStats();
+        }
+
+        /// <summary>从服务读取持久化的忽略键；读取失败时保留当前集合。</summary>
+        private void LoadIgnoredLintKeys()
+        {
+            if (_service == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<string> keys;
+            try
+            {
+                keys = _service.GetIgnoredLintKeys();
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            _ignoredFindings.Clear();
+            if (keys == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(keys[i]))
+                {
+                    _ignoredFindings.Add(keys[i]);
+                }
             }
         }
 
@@ -2995,21 +3072,32 @@ namespace MiaoWu.App.ViewModels
         private void IgnoreFinding(object parameter)
         {
             KnowledgeLintFindingViewModel row = parameter as KnowledgeLintFindingViewModel;
-            if (row == null || row.Finding == null)
+            if (row == null || row.Finding == null || _service == null)
             {
+                return;
+            }
+
+            try
+            {
+                _service.IgnoreLintFinding(row.Finding);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("忽略失败：" + ex.Message);
                 return;
             }
 
             _ignoredFindings.Add(FindingKey(row.Finding));
             RebuildLintGroups();
             OnPropertyChanged(nameof(LintSummary));
+            // 忽略要立刻反映到「未处理」计数，左栏提醒点才会跟着灭。
+            RefreshStats();
+            SetStatus("已忽略这条发现，之后体检不再计入。");
         }
 
         private static string FindingKey(KnowledgeLintFinding finding)
         {
-            return (finding.Code ?? string.Empty)
-                + "|" + (finding.PageId ?? string.Empty)
-                + "|" + (finding.Detail ?? string.Empty);
+            return KnowledgeLintKeys.For(finding);
         }
 
         /// <summary>导出当前体检报告为 Markdown，落知识根的 wiki 目录。</summary>

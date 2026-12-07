@@ -49,7 +49,7 @@ namespace MiaoWu.Core.Knowledge
                 WeeklyReportId,
                 "周报",
                 "一周工作、进展、风险与下周计划。",
-                new[] { "period_start", "period_end", "audience" });
+                new[] { "period_start", "period_end", "summary" });
             page.Tags.Add("周报");
             page.Body =
 @"## 适用场景
@@ -58,7 +58,7 @@ namespace MiaoWu.Core.Knowledge
 ## 变量
 - period_start：周期开始日期
 - period_end：周期结束日期
-- audience：读者（默认直属上级）
+- summary：本周概览正文
 
 ## 写作要求
 - 先结论后细节；每项写清「做了什么、结果、影响」。
@@ -101,7 +101,7 @@ namespace MiaoWu.Core.Knowledge
                 MonthlyReportId,
                 "月报",
                 "一个月的目标、成果、数据与下月重点。",
-                new[] { "period", "audience" });
+                new[] { "period" });
             page.Tags.Add("月报");
             page.Body =
 @"## 适用场景
@@ -109,7 +109,6 @@ namespace MiaoWu.Core.Knowledge
 
 ## 变量
 - period：月份（例如 2026-11）
-- audience：读者
 
 ## 写作要求
 - 用数据说明结果；没有数据时写清判断依据。

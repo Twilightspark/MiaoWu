@@ -257,4 +257,32 @@ namespace MiaoWu.Tests.Knowledge
             Assert.Empty(index.Search("不存在的词", null, null, 5));
         }
     }
+
+    public sealed class KnowledgeLintKeysTests
+    {
+        [Fact]
+        public void BuildsStableKeyAndNormalizesWhitespace()
+        {
+            string key = KnowledgeLintKeys.For("kn_a", "KL-06", "index.md 里\n没有这一页。");
+            Assert.Equal("kn_a|KL-06|index.md 里 没有这一页。", key);
+            Assert.Equal(key, KnowledgeLintKeys.For(" kn_a ", " KL-06 ", "index.md 里  没有这一页。 "));
+        }
+
+        [Fact]
+        public void MatchesExactPageRuleAndBareRuleKeys()
+        {
+            var finding = new KnowledgeLintFinding
+            {
+                Code = "KL-06",
+                PageId = "kn_a",
+                Detail = "index.md 里没有这一页。"
+            };
+
+            Assert.True(KnowledgeLintKeys.Matches(KnowledgeLintKeys.For(finding), finding));
+            Assert.True(KnowledgeLintKeys.Matches("kn_a|KL-06", finding));
+            Assert.True(KnowledgeLintKeys.Matches("KL-06", finding));
+            Assert.False(KnowledgeLintKeys.Matches("kn_b|KL-06", finding));
+            Assert.False(KnowledgeLintKeys.Matches(string.Empty, finding));
+        }
+    }
 }

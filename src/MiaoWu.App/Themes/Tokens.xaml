@@ -501,6 +501,12 @@
     <Thickness x:Key="Margin.Pane.Right">0,8,8,8</Thickness>
     <Thickness x:Key="Pad.WorkspaceRow">8,0,8,0</Thickness>
     <Thickness x:Key="Pad.SessionRow">12,0,12,0</Thickness>
+    <!-- 会话列表底部的次级入口（「查看全部 N 条会话」/「查看已归档 N 条」）：第一个字要与会话标题的
+         第一个字落在同一条左基线。会话标题左缘实测 57（96 DPI）= 20（面板）+ 3（列表与列表项给
+         选中短线预留的容器内缩，实测 1 + 2）+ 12（行内衬）+ 16（状态位）+ 6（标题自己的左间距）；
+         按钮不吃外边距（悬停底色与列表同宽），靠左侧 37 的内衬把字推到 57，右侧 9 沿用旧内衬。
+         探针 LEFT_SESSION_ACTION_ALIGN 按列宽反推标题基线，钉住这个值。 -->
+    <Thickness x:Key="Pad.Left.SessionAction">37,0,9,0</Thickness>
     <Thickness x:Key="Pad.ActionBar">10,0,10,0</Thickness>
     <!-- 左栏四条脊柱（docs/PLAN §5.3.2）：行选中背景从 8 起，图标左缘 20，文字 44。 -->
     <Thickness x:Key="Pad.LeftHeader">20,0,12,0</Thickness>
@@ -508,11 +514,10 @@
     <Thickness x:Key="Pad.Left.Nav">12,8,12,12</Thickness>
     <Thickness x:Key="Pad.Left.Content">0,0,0,4</Thickness>
     <Thickness x:Key="Margin.Left.WorkspaceRow">12,0,12,0</Thickness>
-    <!-- 会话 / 文件面板在工作区行左缘（12）基础上左右各留 2px padding（等效 14），
-         列表胶囊与文件行的底色不再顶到栏边。 -->
-    <!-- 会话 / 文件面板：行选中背景从 8 起（docs/PLAN §5.3.2），
-         行内再留 12，状态点在 20、会话标题在 38（会话行专用次脊柱）。 -->
-    <Thickness x:Key="Margin.Left.Content">8,4,12,12</Thickness>
+    <!-- 会话 / 文件面板：工作区行左右各从 12 起，面板收到 20 起，比工作区行窄一圈
+          （左右各窄 8），展开后从行里「陷」进去一层；纵向节奏保持原来的 4 / 12。
+          docs/PLAN §5.3.2 的次脊柱：行内再留 12，状态位在 32（16 盒），会话标题在 54（标题自己留 6 左外边距）。 -->
+    <Thickness x:Key="Margin.Left.Content">20,4,20,12</Thickness>
     <Thickness x:Key="Pad.TreeRow">6,0,10,0</Thickness>
     <Thickness x:Key="Pad.TableCell">12,6</Thickness>
     <Thickness x:Key="Pad.MarkdownCode">12,8,12,10</Thickness>

@@ -188,6 +188,8 @@ namespace MiaoWu.Infrastructure.Knowledge
                 stats.TemplateCount = CountTemplates(store);
                 stats.LastLintAt = lint.GeneratedAt;
                 stats.LastLintFindings = lint.Total;
+                stats.IgnoredLintFindings = lint.Ignored;
+                stats.UnresolvedLintFindings = lint.Unresolved;
                 return stats;
             }
             catch (Exception exception)
@@ -1162,13 +1164,14 @@ namespace MiaoWu.Infrastructure.Knowledge
         {
             KnowledgeStore store = RequireStore();
             List<KnowledgePage> pages = store.ScanPages();
+            HashSet<string> ignored = store.LoadLintIgnore();
 
             var snapshot = new KnowledgeLibrarySnapshot
             {
                 Pages = pages,
                 RawPaths = new HashSet<string>(store.EnumerateRawFiles(), StringComparer.OrdinalIgnoreCase),
                 IndexMarkdown = store.ReadTextOrEmpty("wiki\\index.md"),
-                IgnoredCodes = store.LoadLintIgnore(),
+                IgnoredCodes = ignored,
                 Now = DateTimeOffset.Now,
                 MaxPageBytes = KnowledgeStore.MaxPageBytes,
                 StaleAfterDays = 365
@@ -1176,6 +1179,13 @@ namespace MiaoWu.Infrastructure.Knowledge
 
             KnowledgeLintReport report = KnowledgeValidator.Validate(snapshot);
             report.Scope = string.IsNullOrWhiteSpace(scope) ? "all" : scope.Trim();
+
+            // 旧的 <页面id|规则> / 裸规则键由 validator 过滤；精确键（含发现正文）在这里统一剔除，
+            // 这样「忽略」只压掉真正点过的那一条，同一页同规则的其他发现仍然出现。
+            if (ignored.Count > 0)
+            {
+                report.Findings.RemoveAll(finding => IsIgnored(ignored, finding));
+            }
 
             var root = JsonValue.NewObject();
             root["version"] = JsonValue.From(1);
@@ -1209,6 +1219,70 @@ namespace MiaoWu.Infrastructure.Knowledge
             root["findings"] = findings;
             store.WriteText(".state\\lint\\latest.json", JsonWriter.WriteIndented(root) + "\n", false);
             return report;
+        }
+
+        public IReadOnlyList<string> GetIgnoredLintKeys()
+        {
+            KnowledgeStore store = RequireStore();
+            var keys = new List<string>(store.LoadLintIgnore());
+            keys.Sort(StringComparer.Ordinal);
+            return keys;
+        }
+
+        public void IgnoreLintFinding(KnowledgeLintFinding finding)
+        {
+            if (finding == null)
+            {
+                return;
+            }
+
+            KnowledgeStore store = RequireStore();
+            HashSet<string> keys = store.LoadLintIgnore();
+            if (keys.Add(KnowledgeLintKeys.For(finding)))
+            {
+                store.SaveLintIgnore(keys);
+            }
+        }
+
+        public bool EnsurePageIndex()
+        {
+            KnowledgeStore store = RequireStore();
+            List<KnowledgePage> pages = GetPages(store);
+            if (pages == null || pages.Count == 0)
+            {
+                return false;
+            }
+
+            string built = KnowledgeIndexMarkdown.Build(pages);
+            string current = store.ReadTextOrEmpty("wiki\\index.md") ?? string.Empty;
+            if (string.Equals(
+                current.Replace("\r\n", "\n"),
+                built.Replace("\r\n", "\n"),
+                StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            store.WriteText("wiki\\index.md", built, false);
+            return true;
+        }
+
+        private static bool IsIgnored(HashSet<string> keys, KnowledgeLintFinding finding)
+        {
+            if (keys == null || keys.Count == 0 || finding == null)
+            {
+                return false;
+            }
+
+            foreach (string key in keys)
+            {
+                if (KnowledgeLintKeys.Matches(key, finding))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public void RebuildIndex()
@@ -1293,6 +1367,9 @@ namespace MiaoWu.Infrastructure.Knowledge
                 RebuildIndex();
             }
 
+            // 模板与概览页是宿主直接落盘的，不经过编译器；索引页因此可能一直是空壳，
+            // 让每条页面都被体检判成「不在 index.md 里」。这里按实际页面补一次。
+            EnsurePageIndex();
             return written;
         }
 
@@ -2553,6 +2630,43 @@ namespace MiaoWu.Infrastructure.Knowledge
                 summary.Summary = summary.Total == 0
                     ? "没有发现问题"
                     : summary.Total + " 条发现（" + errors + " 错误 / " + warnings + " 警告 / " + infos + " 提示）";
+
+                HashSet<string> ignored = store.LoadLintIgnore();
+                JsonValue findings = root.Get("findings");
+                if (findings != null && findings.Kind == JsonKind.Array)
+                {
+                    foreach (JsonValue item in findings.Items)
+                    {
+                        if (item == null)
+                        {
+                            continue;
+                        }
+
+                        var finding = new KnowledgeLintFinding
+                        {
+                            Code = GetText(item, "code"),
+                            Severity = ParseSeverity(GetText(item, "severity")),
+                            PageId = GetText(item, "pageId"),
+                            PagePath = GetText(item, "pagePath"),
+                            Title = GetText(item, "title"),
+                            Detail = GetText(item, "detail")
+                        };
+
+                        if (IsIgnored(ignored, finding))
+                        {
+                            summary.Ignored++;
+                        }
+                        else if (finding.Severity != KnowledgeLintSeverity.Info)
+                        {
+                            summary.Unresolved++;
+                        }
+                    }
+                }
+                else
+                {
+                    // 早于 findings 明细的旧报告：没有忽略信息可用，只按严重级别兜底。
+                    summary.Unresolved = errors + warnings;
+                }
             }
             catch (JsonParseException)
             {
@@ -2560,6 +2674,27 @@ namespace MiaoWu.Infrastructure.Knowledge
             }
 
             return summary;
+        }
+
+        private static string GetText(JsonValue value, string name)
+        {
+            JsonValue member = value == null ? null : value.Get(name);
+            return member == null ? null : member.AsString(null);
+        }
+
+        private static KnowledgeLintSeverity ParseSeverity(string text)
+        {
+            if (string.Equals(text, "error", StringComparison.OrdinalIgnoreCase))
+            {
+                return KnowledgeLintSeverity.Error;
+            }
+
+            if (string.Equals(text, "warning", StringComparison.OrdinalIgnoreCase))
+            {
+                return KnowledgeLintSeverity.Warning;
+            }
+
+            return KnowledgeLintSeverity.Info;
         }
 
         private void Log(string message)
@@ -2613,6 +2748,10 @@ namespace MiaoWu.Infrastructure.Knowledge
             public DateTimeOffset? GeneratedAt { get; set; }
 
             public int Total { get; set; }
+
+            public int Ignored { get; set; }
+
+            public int Unresolved { get; set; }
 
             public string Summary { get; set; }
         }

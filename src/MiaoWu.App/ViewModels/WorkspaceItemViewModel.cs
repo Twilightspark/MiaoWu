@@ -14,8 +14,10 @@ namespace MiaoWu.App.ViewModels
     /// <summary>
     /// 一个工作区在左栏中的状态：展开/收起、当前视图、会话行、文件树行、选中项与滚动位置。
     /// 每个工作区各自持有一份行集合，切换工作区时只换内容源，不重建左栏可视树。
+    /// 行内重命名走 <see cref="IInlineRenameRow"/>：左栏的 Enter / Esc / 失焦三个入口
+    /// 都按这个接口取行，工作区行不实现它就会“改了名字按回车没反应、点别处也退不出去”。
     /// </summary>
-    public sealed class WorkspaceItemViewModel : ObservableObject
+    public sealed class WorkspaceItemViewModel : ObservableObject, IInlineRenameRow
     {
         private readonly LeftPaneViewModel _left;
         private readonly ISessionCatalog _sessionCatalog;
@@ -122,11 +124,6 @@ namespace MiaoWu.App.ViewModels
         public string Path
         {
             get { return Model.Path; }
-        }
-
-        public string SessionCountText
-        {
-            get { return Model.SessionCount.ToString(System.Globalization.CultureInfo.InvariantCulture); }
         }
 
         public bool IsExpanded
@@ -476,7 +473,7 @@ namespace MiaoWu.App.ViewModels
             _left.RequestDeleteSession(this, row.Session.Id, row.Title);
         }
 
-        /// <summary>由会话行调用：把会话导出为 Markdown / JSON。</summary>
+        /// <summary>由会话行调用：挑一个文件夹，把会话导出成那里的 Markdown 文件。</summary>
         public void ExportSession(SessionRowViewModel row)
         {
             if (row == null || row.Session == null)
@@ -539,7 +536,7 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>不构建行，只取数量，供收起的工作区显示右侧数字。</summary>
+        /// <summary>不构建行，只取数量，供「查看全部 N 条会话」文案使用。</summary>
         public void LoadSessionCount()
         {
             // 右侧数字只算未归档的活跃会话；归档会话在展开后单独查看。
@@ -553,7 +550,6 @@ namespace MiaoWu.App.ViewModels
             }
 
             Model.SessionCount = count;
-            OnPropertyChanged(nameof(SessionCountText));
         }
 
         public void Activate()
@@ -706,7 +702,6 @@ namespace MiaoWu.App.ViewModels
             }
 
             _sessionsLoaded = true;
-            OnPropertyChanged(nameof(SessionCountText));
             OnPropertyChanged(nameof(ShowArchivedToggle));
             OnPropertyChanged(nameof(ArchivedToggleText));
 

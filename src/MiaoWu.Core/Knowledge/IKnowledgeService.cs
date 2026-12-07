@@ -38,12 +38,22 @@ namespace MiaoWu.Core.Knowledge
 
         public DateTimeOffset? LastLintAt { get; set; }
 
+        /// <summary>最近一次体检报告里的发现总数（写入报告时已排除当时的忽略项）。</summary>
         public int LastLintFindings { get; set; }
 
-        /// <summary>是否有未处理体检结果（页面入口琥珀点）。</summary>
+        /// <summary>最近一次体检里已被忽略的发现数（详情面板与入口提醒都不再计入）。</summary>
+        public int IgnoredLintFindings { get; set; }
+
+        /// <summary>
+        /// 未处理的体检发现数：只算错误与警告，且排除已忽略项。
+        /// 提示级（孤儿页、模板变量说明这类）不进这个计数，避免默认库常年亮着提醒点。
+        /// </summary>
+        public int UnresolvedLintFindings { get; set; }
+
+        /// <summary>是否有未处理体检结果（左栏入口琥珀点）。</summary>
         public bool HasUnresolvedLint
         {
-            get { return LastLintFindings > 0; }
+            get { return UnresolvedLintFindings > 0; }
         }
     }
 
@@ -83,6 +93,21 @@ namespace MiaoWu.Core.Knowledge
 
         /// <summary>跑 21 条确定性体检并把报告写到 <c>.state/lint/latest.json</c>。</summary>
         KnowledgeLintReport Lint(string scope);
+
+        /// <summary>
+        /// 已忽略的体检发现键（<see cref="KnowledgeLintKeys.For(KnowledgeLintFinding)"/>），
+        /// 持久化在 <c>.state/lint-ignore.json</c>，重启后仍然生效。
+        /// </summary>
+        IReadOnlyList<string> GetIgnoredLintKeys();
+
+        /// <summary>持久化忽略一条体检发现；同一条再次出现时不再计入报告与提醒点。</summary>
+        void IgnoreLintFinding(KnowledgeLintFinding finding);
+
+        /// <summary>
+        /// 按实际页面重建 <c>wiki/index.md</c>（只在内容不一致时写入），返回是否发生写入。
+        /// 首次释放模板、或索引页还是空壳时由页面调用，避免每条页面都被体检判成「不在索引里」。
+        /// </summary>
+        bool EnsurePageIndex();
 
         /// <summary>重建派生索引（pages / links / search）；损坏时页面与工具都会调用。</summary>
         void RebuildIndex();

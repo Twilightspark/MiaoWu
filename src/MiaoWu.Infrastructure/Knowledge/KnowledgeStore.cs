@@ -805,7 +805,10 @@ namespace MiaoWu.Infrastructure.Knowledge
             WriteText(".state\\raw.json", JsonWriter.WriteIndented(root) + "\n", false);
         }
 
-        /// <summary>读取体检忽略项（<c>页面id|KL-xx</c>）；损坏返回空集合。</summary>
+        /// <summary>
+        /// 读取体检忽略项（<see cref="KnowledgeLintKeys"/> 生成的键：<c>页面id|规则|正文</c>，
+        /// 兼容旧的 <c>页面id|KL-xx</c> 与裸 <c>KL-xx</c>）；损坏返回空集合。
+        /// </summary>
         public HashSet<string> LoadLintIgnore()
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

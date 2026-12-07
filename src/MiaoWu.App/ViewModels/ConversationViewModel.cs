@@ -2982,6 +2982,12 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            string target = _folderPicker.PickFolder("选择导出文件夹", _workspace.Path);
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                return;
+            }
+
             try
             {
                 ConversationTranscript transcript = await _app.GetStore(_workspace)
@@ -2993,9 +2999,9 @@ namespace MiaoWu.App.ViewModels
                     return;
                 }
 
-                string folder = _app.Exporter.ExportSession(transcript, _workspace.Path);
-                StatusText = "已导出到 " + folder;
-                Process.Start("explorer.exe", "\"" + folder + "\"");
+                string file = _app.Exporter.ExportSessionMarkdown(transcript, _workspace.Path, target);
+                StatusText = "已导出 " + System.IO.Path.GetFileName(file);
+                Process.Start("explorer.exe", "/select,\"" + file + "\"");
             }
             catch (Exception exception)
             {
