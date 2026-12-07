@@ -22,7 +22,7 @@ using Xunit;
 namespace MiaoWu.Tests.Agents
 {
     /// <summary>
-    /// 子智能体协调器的端到端契约（docs/07 §4.3 / §4.4 / §12.1）：
+    /// 子智能体协调器的端到端契约（docs/01 §16 / §4.4 / §12.1）：
     /// 委派落 catalog + descriptor + policy、结算后通知回到父级、容量与命名、子级权限拒绝。
     /// </summary>
     public sealed class SubagentCoordinatorTests : IDisposable

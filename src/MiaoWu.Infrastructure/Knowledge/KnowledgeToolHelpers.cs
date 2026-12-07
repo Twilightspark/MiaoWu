@@ -10,7 +10,7 @@ using MiaoWu.Infrastructure.Tools;
 namespace MiaoWu.Infrastructure.Knowledge
 {
     /// <summary>
-    /// 知识工具共用的文案、错误映射与参数解析。失败结果统一按 docs/06 §6.9 追加
+    /// 知识工具共用的文案、错误映射与参数解析。失败结果统一按 docs/01 §15 追加
     /// <c>[下一步建议]</c>：错误码到「下一步做什么」的映射集中在这里，避免七个工具各写一份。
     /// </summary>
     public static class KnowledgeToolHelpers

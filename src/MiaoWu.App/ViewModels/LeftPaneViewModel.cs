@@ -150,6 +150,12 @@ namespace MiaoWu.App.ViewModels
         /// <summary>用户要求清空工作区会话；由主窗口统一关停并删除。</summary>
         public event EventHandler<WorkspaceActionRequestedEventArgs> ClearSessionsRequested;
 
+        /// <summary>
+        /// 用户确认删除工作区（整个文件夹移入回收站）；由主窗口先关停该工作区的会话，
+        /// 再把文件夹移入回收站，成功后调用 <see cref="CompleteWorkspaceRemoval"/> 收掉列表项。
+        /// </summary>
+        public event EventHandler<WorkspaceActionRequestedEventArgs> WorkspaceDeleteRequested;
+
         /// <summary>文件重命名/删除后通知主窗口同步中栏标签。</summary>
         public event EventHandler<FileRenamedEventArgs> FileRenamed;
 
@@ -1010,6 +1016,7 @@ namespace MiaoWu.App.ViewModels
             RemoveWorkspaceItem(parameter as WorkspaceItemViewModel);
         }
 
+        /// <summary>移除工作区：确认后只从工作区列表移除，磁盘上的文件一个都不动。</summary>
         public void RemoveWorkspaceItem(WorkspaceItemViewModel workspace)
         {
             if (workspace == null || !_workspaces.Contains(workspace))
@@ -1018,7 +1025,7 @@ namespace MiaoWu.App.ViewModels
             }
 
             bool confirmed = _dialogs.Confirm(
-                Strings.RemoveWorkspaceConfirmTitle,
+                Strings.RemoveWorkspace,
                 Strings.RemoveWorkspaceConfirmBody,
                 Strings.Remove,
                 Strings.Cancel,
@@ -1029,10 +1036,79 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
+            CompleteWorkspaceRemoval(workspace);
+        }
+
+        /// <summary>
+        /// 删除工作区：确认后交给主窗口处理——先关停该工作区里运行中的会话，
+        /// 再把工作区文件夹整个移到回收站，成功才从列表移除。
+        /// </summary>
+        public void DeleteWorkspaceItem(WorkspaceItemViewModel workspace)
+        {
+            if (workspace == null || !_workspaces.Contains(workspace))
+            {
+                return;
+            }
+
+            // 另一个工作区就落在这个文件夹里面：整只搬进回收站会把它一起带走，
+            // 列表里却还留着一条指向已消失目录的记录。
+            WorkspaceItemViewModel nested = FindWorkspaceInside(workspace);
+            if (nested != null)
+            {
+                InlineError = "“" + nested.Name + "”就在这个工作区文件夹里面，先移除或删除它，再删除本工作区。";
+                return;
+            }
+
+            bool confirmed = _dialogs.Confirm(
+                Strings.DeleteWorkspaceConfirmTitle,
+                "“" + workspace.Name + "”" + Strings.DeleteWorkspaceConfirmBody,
+                Strings.Delete,
+                Strings.Cancel);
+
+            if (!confirmed)
+            {
+                return;
+            }
+
+            WorkspaceDeleteRequested?.Invoke(
+                this,
+                new WorkspaceActionRequestedEventArgs(workspace));
+        }
+
+        /// <summary>找出落在给定工作区文件夹里面的其它工作区（嵌套工作区），没有时返回 null。</summary>
+        private WorkspaceItemViewModel FindWorkspaceInside(WorkspaceItemViewModel workspace)
+        {
+            string folder = (workspace.Path ?? string.Empty).TrimEnd('\\') + "\\";
+            if (folder.Length <= 1)
+            {
+                return null;
+            }
+
+            return _workspaces.FirstOrDefault(
+                other => !ReferenceEquals(other, workspace)
+                    && (other.Path ?? string.Empty).StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// 从列表里收掉一个工作区并切换活动工作区。移除工作区直接调它；
+        /// 删除工作区要等文件夹移入回收站之后由主窗口调它。
+        /// </summary>
+        public void CompleteWorkspaceRemoval(WorkspaceItemViewModel workspace)
+        {
+            if (workspace == null || !_workspaces.Contains(workspace))
+            {
+                return;
+            }
+
             int index = _workspaces.IndexOf(workspace);
             bool wasActive = ReferenceEquals(_activeWorkspace, workspace);
             _workspaces.Remove(workspace);
             WorkspacePolicy.Renumber(_workspaces.Select(w => w.Model).ToList());
+
+            // 工作区没了，它下面已经打开的文件的“已打开”标记同时失效。
+            string prefix = (workspace.Path ?? string.Empty).TrimEnd('\\') + "\\";
+            _openedFiles.RemoveWhere(
+                path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
             if (wasActive)
             {

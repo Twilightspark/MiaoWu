@@ -3851,7 +3851,7 @@ namespace MiaoWu.Core.Agents
         }
 
         /// <summary>
-        /// 每轮提问前的工作区检查点（docs/01 §11.3）：拍到快照后往会话 JSONL 追加
+        /// 每轮提问前的工作区检查点（docs/04 §11.3）：拍到快照后往会话 JSONL 追加
         /// <c>turn.checkpoint</c>，供「编辑历史提问」回退到当时的现场。
         /// 未开启版本历史或快照失败时只记日志，不阻塞发送。
         /// </summary>
@@ -4185,7 +4185,7 @@ namespace MiaoWu.Core.Agents
             PermissionMode next = PermissionPolicy.Normalize(mode);
             if (_options.IsDelegatedChild)
             {
-                // 子级的权限范围在委派时就已冻结（docs/07 §10.1）：会话内没有任何入口能放宽它。
+                // 子级的权限范围在委派时就已冻结（docs/01 §16）：会话内没有任何入口能放宽它。
                 if (next != PermissionPolicy.Normalize(_options.PermissionMode))
                 {
                     _services.Logger.Warn(

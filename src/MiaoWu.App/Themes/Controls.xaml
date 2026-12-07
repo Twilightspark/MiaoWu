@@ -13,19 +13,13 @@
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <conv:BooleanToScrollBarVisibilityConverter x:Key="BoolToScrollBarVisibility" />
 
-    <!-- 焦点环 -->
-
+    <!-- 键盘焦点不画边框（2026-12-07）：全应用统一用底色 / 内容变化表达焦点，
+         不再出现 1.5px 焦点环。保留三个键名给已有 FocusVisualStyle 引用，
+         模板为空即不产生任何可见 Adorner。 -->
     <Style x:Key="FocusVisual.Button">
         <Setter Property="Control.Template">
             <Setter.Value>
-                <ControlTemplate>
-                    <Rectangle Margin="{StaticResource Margin.Focus}"
-                               RadiusX="{StaticResource Metric.FocusRadius.Button}"
-                               RadiusY="{StaticResource Metric.FocusRadius.Button}"
-                               Stroke="{DynamicResource Brush.Accent}"
-                               StrokeThickness="{StaticResource Metric.Focus.Stroke}"
-                               SnapsToDevicePixels="True" />
-                </ControlTemplate>
+                <ControlTemplate />
             </Setter.Value>
         </Setter>
     </Style>
@@ -33,14 +27,7 @@
     <Style x:Key="FocusVisual.Card">
         <Setter Property="Control.Template">
             <Setter.Value>
-                <ControlTemplate>
-                    <Rectangle Margin="{StaticResource Margin.Focus}"
-                               RadiusX="{StaticResource Metric.FocusRadius.Card}"
-                               RadiusY="{StaticResource Metric.FocusRadius.Card}"
-                               Stroke="{DynamicResource Brush.Accent}"
-                               StrokeThickness="{StaticResource Metric.Focus.Stroke}"
-                               SnapsToDevicePixels="True" />
-                </ControlTemplate>
+                <ControlTemplate />
             </Setter.Value>
         </Setter>
     </Style>
@@ -48,13 +35,17 @@
     <Style x:Key="FocusVisual.WindowButton">
         <Setter Property="Control.Template">
             <Setter.Value>
-                <ControlTemplate>
-                    <Border Margin="{StaticResource Margin.Focus.Inset}"
-                            CornerRadius="{StaticResource Radius.Focus.WindowButton}"
-                            BorderBrush="{DynamicResource Brush.Accent}"
-                            BorderThickness="{StaticResource Thickness.Focus}"
-                            SnapsToDevicePixels="True" />
-                </ControlTemplate>
+                <ControlTemplate />
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 覆盖系统默认的虚线焦点框：没有显式 FocusVisualStyle 的控件（Border / 列表项 /
+         输入框等）同样不画任何焦点边框。 -->
+    <Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate />
             </Setter.Value>
         </Setter>
     </Style>
@@ -164,6 +155,16 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
+    <!-- 展示档：欢迎态 / 引导 / 关于，28/38 半粗；工作区里不出现 hero 大标题。 -->
+    <Style x:Key="Text.Display" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="FontSize" Value="{StaticResource Font.Display.Size}" />
+        <Setter Property="LineHeight" Value="{StaticResource Font.Display.Line}" />
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+        <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+
     <Style x:Key="Text.H2" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">        <Setter Property="FontSize" Value="{StaticResource Font.H2.Size}" />
         <Setter Property="LineHeight" Value="{StaticResource Font.H2.Line}" />
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
@@ -227,7 +228,7 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
-    <!-- 左栏子智能体行（docs/07 §9.5）：12px / 行高 17（自然行高），
+    <!-- 左栏子智能体行（docs/02 §20.5）：12px / 行高 17（自然行高），
          不要用 Text.ListRow 的 20 行盒，否则 6px 状态点与文字会错位。 -->
     <Style x:Key="Text.LeftSubRowLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="FontSize" Value="{StaticResource Font.Meta.Size}" />
@@ -380,7 +381,8 @@
     <Style x:Key="Button.NavItem" TargetType="Button" BasedOn="{StaticResource Button.Base}">
         <Setter Property="Height" Value="{StaticResource Metric.Row.Workspace}" />
         <Setter Property="Margin" Value="0" />
-        <Setter Property="Padding" Value="9,0" />
+        <!-- 左栏脊柱：12 外边距 + 8 内衬 = 图标左缘 20，文字 20 + 16 + 8 = 44。 -->
+        <Setter Property="Padding" Value="8,0" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
     </Style>
@@ -637,7 +639,7 @@
 
     <!-- 列表项 -->
 
-    <!-- 会话行：32 高、7px 胶囊、选中 600；分组标题行禁用并保持 25 + 上间距 10。 -->
+    <!-- 会话行：34 高、8px 胶囊；选中是极浅墨绿的「墨洗」+ 左侧 2px 松墨短线。 -->
     <Style x:Key="ListBoxItem.Session" TargetType="ListBoxItem">
         <Setter Property="Height" Value="{StaticResource Metric.Row.Session}" />
         <Setter Property="Margin" Value="0" />
@@ -655,27 +657,37 @@
                             BorderThickness="{StaticResource Thickness.Focus}"
                             CornerRadius="{StaticResource Radius.Row}"
                             SnapsToDevicePixels="True">
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        <Grid>
+                            <!-- 选中短线画在行背景内侧，不占文字宽度，切换选中时标题不位移。 -->
+                            <Border x:Name="SelectedBar"
+                                    Width="2"
+                                    Height="16"
+                                    Margin="3,0,0,0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource Brush.Accent}"
+                                    CornerRadius="{StaticResource Radius.ScrollThumb}"
+                                    Visibility="Collapsed" />
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Selected}" />
+                            <Setter TargetName="SelectedBar" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsSelected" Value="True" />
                                 <Condition Property="IsMouseOver" Value="True" />
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SelectedStrong}" />
                         </MultiTrigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                         </Trigger>
@@ -697,7 +709,7 @@
                 <Setter Property="Visibility" Value="Collapsed" />
                 <Setter Property="Focusable" Value="False" />
             </DataTrigger>
-            <!-- 子智能体行（docs/07 §9.1）：24 高，比父行矮一档；父行的 34 节距不变。 -->
+            <!-- 子智能体行（docs/02 §20.1）：24 高，比父行矮一档；父行的 34 节距不变。 -->
             <DataTrigger Binding="{Binding IsSubagentRow}" Value="True">
                 <Setter Property="Height" Value="{StaticResource Metric.Subagent.RowHeight}" />
             </DataTrigger>
@@ -740,9 +752,6 @@
                             </MultiTrigger.Conditions>
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel2}" />
                         </MultiTrigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                         </Trigger>
@@ -802,10 +811,6 @@
                                       VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                            <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
-                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                         </Trigger>
@@ -1071,10 +1076,10 @@
         </MenuItem>
     </ContextMenu>
 
-    <!-- 菜单卡片的公共表面：ContextMenu 与其子菜单共用。 -->
+    <!-- 菜单卡片的公共表面：ContextMenu 与其子菜单共用；雾光 85% 暖纸白 + 发丝边。 -->
     <Style x:Key="Menu.Surface" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line2}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Glass.Menu}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.HairlineStrong}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Menu}" />
         <Setter Property="Padding" Value="{StaticResource Pad.Menu}" />
@@ -1151,7 +1156,7 @@
                                       Grid.Column="0"
                                       Style="{StaticResource Icon.Menu}"
                                       Data="{StaticResource Ico.Check}"
-                                      Fill="{DynamicResource Brush.Accent}"
+                                      Fill="{DynamicResource Brush.AccentText}"
                                       Visibility="Collapsed" />
 
                                 <ContentPresenter Grid.Column="1"
@@ -1262,89 +1267,31 @@
            TargetType="Separator"
            BasedOn="{StaticResource Menu.Separator}" />
 
-    <!-- 右栏开始页：功能卡与两行文字。卡片是 96 高的浅色描边块，
-         悬停只换底色与描边，不做投影；键盘焦点用 1px accent 描边。 -->
-    <Style x:Key="Text.Start.Title" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-        <Setter Property="FontSize" Value="{StaticResource Font.Start.Title.Size}" />
-        <Setter Property="LineHeight" Value="{StaticResource Font.Start.Title.Line}" />
-        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
-        <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
-    </Style>
-
-    <Style x:Key="Text.Start.Body" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-        <Setter Property="FontSize" Value="{StaticResource Font.Empty.Size}" />
-        <Setter Property="LineHeight" Value="{StaticResource Font.Empty.Line}" />
-        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-    </Style>
-
-    <Style x:Key="Button.StartCard" TargetType="Button">
-        <Setter Property="Height" Value="{StaticResource Metric.Start.Card.Height}" />
-        <Setter Property="Padding" Value="{StaticResource Pad.Start.Card}" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd"
-                            Background="{DynamicResource Brush.Canvas}"
-                            BorderBrush="{DynamicResource Brush.Line2}"
-                            BorderThickness="1"
-                            CornerRadius="{StaticResource Radius.Start.Card}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Line3}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                            <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <!-- 右栏功能页的页内工具行：40 高、底部一条发丝线，右侧放主操作。 -->
     <Style x:Key="Function.Toolbar" TargetType="Border">
         <Setter Property="Height" Value="{StaticResource Metric.Function.Toolbar.Height}" />
         <Setter Property="Padding" Value="{StaticResource Pad.Function.Toolbar}" />
-        <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Paper}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Hairline}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
     <!-- 栏位内卡片：错误、二进制、设置浮层。不使用投影。 -->
     <Style x:Key="Panel.Card" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line2}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.PaperRaised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.HairlineStrong}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Card}" />
         <Setter Property="Padding" Value="18" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
-    <!-- 中/右栏的内容面板：白色圆角卡片。面板内部各视图必须保持透明底，
-         否则方形底色会盖住圆角（见 ShellView）。 -->
+    <!-- 中/右栏的内容面板：纸面圆角卡片 + 内侧 1px 高光（见 Brush.Paper.Pane）。
+         面板内部各视图必须保持透明底，否则方形底色会盖住圆角（见 ShellView）。 -->
     <Style x:Key="Pane.Card" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line2}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Paper.Pane}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Hairline}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Pane}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -1462,7 +1409,7 @@
                                   Height="10"
                                   Style="{StaticResource Icon}"
                                   Data="{StaticResource Ico.Check}"
-                                  Fill="{DynamicResource Brush.White}"
+                                  Fill="{DynamicResource Brush.OnAccent}"
                                   Visibility="Collapsed" />
                         </Border>
                         <ContentPresenter Grid.Column="1"
@@ -1473,11 +1420,11 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Box" Property="Background" Value="{DynamicResource Brush.Accent}" />
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
                             <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />

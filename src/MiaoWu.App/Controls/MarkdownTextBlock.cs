@@ -118,7 +118,7 @@ namespace MiaoWu.App.Controls
                 TextDecorations = System.Windows.TextDecorations.Underline
             };
 
-            Brush accent = ResolveBrush("Brush.Accent");
+            Brush accent = ResolveBrush("Brush.AccentText");
             if (accent != null)
             {
                 hyperlink.Foreground = accent;

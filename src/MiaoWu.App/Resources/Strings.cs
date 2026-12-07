@@ -168,8 +168,6 @@ namespace MiaoWu.App.Resources
 
         public static string AddWorkspaceTooltip => Get(nameof(AddWorkspaceTooltip));
 
-        public static string RemoveWorkspaceConfirmTitle => Get(nameof(RemoveWorkspaceConfirmTitle));
-
         public static string RemoveWorkspaceConfirmBody => Get(nameof(RemoveWorkspaceConfirmBody));
 
         public static string Remove => Get(nameof(Remove));
@@ -206,7 +204,13 @@ namespace MiaoWu.App.Resources
 
         public static string ClearWorkspaceSessions => Get(nameof(ClearWorkspaceSessions));
 
+        public static string RemoveWorkspace => Get(nameof(RemoveWorkspace));
+
         public static string DeleteWorkspace => Get(nameof(DeleteWorkspace));
+
+        public static string DeleteWorkspaceConfirmTitle => Get(nameof(DeleteWorkspaceConfirmTitle));
+
+        public static string DeleteWorkspaceConfirmBody => Get(nameof(DeleteWorkspaceConfirmBody));
 
         public static string PinSession => Get(nameof(PinSession));
 
@@ -278,25 +282,29 @@ namespace MiaoWu.App.Resources
 
         public static string FileMissingError => Get(nameof(FileMissingError));
 
-        // ===== 右栏工作台：开始页与三个功能页 =====
+        // ===== 右栏工作台：空白页入口与三个功能页 =====
 
-        public static string StartTitle => Get(nameof(StartTitle));
+        public static string RightPaneEmptyAutomation => Get(nameof(RightPaneEmptyAutomation));
 
-        public static string StartAutomation => Get(nameof(StartAutomation));
+        public static string RightPaneOpenFiles => Get(nameof(RightPaneOpenFiles));
 
-        public static string StartOpenFilesTitle => Get(nameof(StartOpenFilesTitle));
+        public static string RightPaneOpenFilesHint => Get(nameof(RightPaneOpenFilesHint));
 
-        public static string StartOpenFilesBody => Get(nameof(StartOpenFilesBody));
+        public static string RightPaneOpenTerminal => Get(nameof(RightPaneOpenTerminal));
 
-        public static string StartTerminalTitle => Get(nameof(StartTerminalTitle));
+        public static string RightPaneOpenTerminalHint => Get(nameof(RightPaneOpenTerminalHint));
 
-        public static string StartTerminalBody => Get(nameof(StartTerminalBody));
+        public static string RightPaneOpenVersions => Get(nameof(RightPaneOpenVersions));
 
-        public static string StartVersionsTitle => Get(nameof(StartVersionsTitle));
+        public static string RightPaneOpenVersionsHint => Get(nameof(RightPaneOpenVersionsHint));
 
-        public static string StartVersionsBody => Get(nameof(StartVersionsBody));
+        /// <summary>右栏开始页标题（工作台）。</summary>
+        public static string RightPaneStartTitle => Get(nameof(RightPaneStartTitle));
 
-        public static string StartNoWorkspace => Get(nameof(StartNoWorkspace));
+        /// <summary>右栏开始页的一句话说明。</summary>
+        public static string RightPaneStartIntro => Get(nameof(RightPaneStartIntro));
+
+        public static string RightPaneNoWorkspace => Get(nameof(RightPaneNoWorkspace));
 
         public static string FileBrowserTitle => Get(nameof(FileBrowserTitle));
 
@@ -430,7 +438,7 @@ namespace MiaoWu.App.Resources
             return string.Format(Get("DurationFormat"), duration);
         }
 
-        // ---- 每轮改动卡片（docs/PLAN-2026-12-03-turn-changes-card.md §8）----
+        // ---- 每轮改动卡片（docs/04 §14.9）----
 
         public static string TurnChangesOpenToolTip => Get(nameof(TurnChangesOpenToolTip));
 
@@ -455,6 +463,141 @@ namespace MiaoWu.App.Resources
         public static string VersionsDiffEmpty => Get(nameof(VersionsDiffEmpty));
 
         public static string VersionsFileDiffHeader => Get(nameof(VersionsFileDiffHeader));
+
+        // ---- 右栏版本页：固定 / 删除 / 分支（versions-ui）----
+
+        public static string VersionsPinnedBadge => Get(nameof(VersionsPinnedBadge));
+
+        public static string VersionsPin => Get(nameof(VersionsPin));
+
+        public static string VersionsUnpin => Get(nameof(VersionsUnpin));
+
+        public static string VersionsPinnedStatus => Get(nameof(VersionsPinnedStatus));
+
+        public static string VersionsUnpinnedStatus => Get(nameof(VersionsUnpinnedStatus));
+
+        public static string VersionsDelete => Get(nameof(VersionsDelete));
+
+        public static string VersionsDeleteTitle => Get(nameof(VersionsDeleteTitle));
+
+        public static string VersionsDeleteMessage => Get(nameof(VersionsDeleteMessage));
+
+        public static string VersionsDeleteConfirm => Get(nameof(VersionsDeleteConfirm));
+
+        public static string VersionsDeleted => Get(nameof(VersionsDeleted));
+
+        public static string VersionsDeletePinned => Get(nameof(VersionsDeletePinned));
+
+        public static string VersionsDeleteCurrent => Get(nameof(VersionsDeleteCurrent));
+
+        public static string VersionsBranchToolTip => Get(nameof(VersionsBranchToolTip));
+
+        public static string VersionsBranchHeader => Get(nameof(VersionsBranchHeader));
+
+        public static string VersionsBranchListAutomation => Get(nameof(VersionsBranchListAutomation));
+
+        public static string VersionsBranchCreate => Get(nameof(VersionsBranchCreate));
+
+        public static string VersionsBranchDelete => Get(nameof(VersionsBranchDelete));
+
+        public static string VersionsBranchDeleteToolTip => Get(nameof(VersionsBranchDeleteToolTip));
+
+        public static string VersionsBranchDeleteBlocked => Get(nameof(VersionsBranchDeleteBlocked));
+
+        public static string VersionsBranchSwitchMessage => Get(nameof(VersionsBranchSwitchMessage));
+
+        public static string VersionsBranchSwitchConfirm => Get(nameof(VersionsBranchSwitchConfirm));
+
+        public static string VersionsBranchDeleteMessage => Get(nameof(VersionsBranchDeleteMessage));
+
+        public static string VersionsBranchDeleteConfirm => Get(nameof(VersionsBranchDeleteConfirm));
+
+        public static string VersionsBranchCreateName => Get(nameof(VersionsBranchCreateName));
+
+        public static string VersionsBranchNameEmpty => Get(nameof(VersionsBranchNameEmpty));
+
+        public static string VersionsBranchNameInvalid => Get(nameof(VersionsBranchNameInvalid));
+
+        public static string VersionsBranchNameDuplicate => Get(nameof(VersionsBranchNameDuplicate));
+
+        public static string VersionsBranchCreateNoHead => Get(nameof(VersionsBranchCreateNoHead));
+
+        public static string VersionsBranchSwitchTitle(string name)
+        {
+            return string.Format(Get("VersionsBranchSwitchTitleFormat"), name);
+        }
+
+        public static string VersionsBranchSwitched(string name)
+        {
+            return string.Format(Get("VersionsBranchSwitchedFormat"), name);
+        }
+
+        public static string VersionsBranchDeleteTitle(string name)
+        {
+            return string.Format(Get("VersionsBranchDeleteTitleFormat"), name);
+        }
+
+        public static string VersionsBranchDeleted(string name)
+        {
+            return string.Format(Get("VersionsBranchDeletedFormat"), name);
+        }
+
+        public static string VersionsBranchCreated(string name)
+        {
+            return string.Format(Get("VersionsBranchCreatedFormat"), name);
+        }
+
+        public static string VersionsBranchNameTooLong(int max)
+        {
+            return string.Format(Get("VersionsBranchNameTooLongFormat"), max);
+        }
+
+        // ---- 设置页「工作区」组（versions-ui）----
+
+        public static string VersionsSettingsGroup => Get(nameof(VersionsSettingsGroup));
+
+        public static string VersionsSettingsEnabled => Get(nameof(VersionsSettingsEnabled));
+
+        public static string VersionsSettingsInterval => Get(nameof(VersionsSettingsInterval));
+
+        public static string VersionsSettingsMaxSnapshots => Get(nameof(VersionsSettingsMaxSnapshots));
+
+        public static string VersionsSettingsMaxBytes => Get(nameof(VersionsSettingsMaxBytes));
+
+        public static string VersionsSettingsMinutes => Get(nameof(VersionsSettingsMinutes));
+
+        public static string VersionsSettingsGb(int gigabytes)
+        {
+            return string.Format(Get("VersionsSettingsGbFormat"), gigabytes);
+        }
+
+        public static string VersionsSettingsInvalidNumber(int min, int max)
+        {
+            return string.Format(Get("VersionsSettingsInvalidNumberFormat"), min, max);
+        }
+
+        public static string VersionsSettingsIntervalClamped(int minutes)
+        {
+            return string.Format(Get("VersionsSettingsIntervalClampedFormat"), minutes);
+        }
+
+        // ---- 设置页「界面材质」行（基础组）----
+
+        public static string SettingsMaterial => Get(nameof(SettingsMaterial));
+
+        public static string SettingsMaterialAuto => Get(nameof(SettingsMaterialAuto));
+
+        public static string SettingsMaterialPaper => Get(nameof(SettingsMaterialPaper));
+
+        public static string SettingsMaterialMist => Get(nameof(SettingsMaterialMist));
+
+        public static string SettingsMaterialGlass => Get(nameof(SettingsMaterialGlass));
+
+        public static string SettingsMaterialAutoTooltip => Get(nameof(SettingsMaterialAutoTooltip));
+
+        public static string SettingsMaterialDowngradedTooltip => Get(nameof(SettingsMaterialDowngradedTooltip));
+
+        public static string SettingsMaterialHighContrastTooltip => Get(nameof(SettingsMaterialHighContrastTooltip));
 
         private static string Get(string key)
         {

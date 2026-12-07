@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using MiaoWu.Core.Documents;
+using MiaoWu.Core.Layout;
 using MiaoWu.Core.Pets;
 
 namespace MiaoWu.Core.Settings
@@ -80,6 +81,12 @@ namespace MiaoWu.Core.Settings
         public string SelectedTabId { get; set; }
 
         public double DocumentScrollOffset { get; set; }
+
+        /// <summary>
+        /// 界面材质：<c>paper</c> / <c>mist</c> / <c>glass</c>，空串表示跟随系统能力
+        /// （普通机器雾光，高对比 / 远程 / Tier 0 自动退回纸感）。见 docs/01 §7。
+        /// </summary>
+        public string Material { get; set; }
 
         /// <summary>桌面宠物：开关、大小、位置与自动睡觉。默认关闭。</summary>
         public PetSettings Pet { get; set; } = new PetSettings();
@@ -345,6 +352,10 @@ namespace MiaoWu.Core.Settings
             ui.ActiveWorkspaceId = Trim(ui.ActiveWorkspaceId);
             ui.ActiveSessionId = Trim(ui.ActiveSessionId);
             ui.ActiveFilePath = Trim(ui.ActiveFilePath);
+
+            // 界面材质：空 = 跟随系统能力；未知值同样回落为自动，不把用户的错字写回。
+            MaterialMode? material = MaterialModes.Parse(ui.Material);
+            ui.Material = material.HasValue ? MaterialModes.ToConfigValue(material.Value) : string.Empty;
 
             ui.Pet = NormalizePet(ui.Pet);
 

@@ -126,6 +126,32 @@ namespace MiaoWu.Core.Updates
         }
 
         /// <summary>
+        /// 下载安装包时的候选地址：**先国内镜像，再原地址（GitHub）**。
+        /// 码云同标签同文件名，国内链路通常几十倍于 GitHub 资产 CDN；GitHub 那份
+        /// 只作为镜像缺失时的兜底（2026-12-06：曾有 6 KB/s 的 GitHub 链路把一次
+        /// 更新拖成“永远下载中”）。检查更新仍用 <see cref="Candidates"/> 的 GitHub 优先。
+        /// </summary>
+        public static IList<string> DownloadCandidates(string primaryUrl, string domesticBase)
+        {
+            var list = new List<string>(2);
+            if (string.IsNullOrWhiteSpace(primaryUrl))
+            {
+                return list;
+            }
+
+            string primary = primaryUrl.Trim();
+            string domestic = ToDomestic(primary, domesticBase);
+            if (!string.IsNullOrEmpty(domestic)
+                && !string.Equals(domestic, primary, StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(domestic);
+            }
+
+            list.Add(primary);
+            return list;
+        }
+
+        /// <summary>
         /// 一次请求的候选地址：先原地址（GitHub），再国内镜像。两者相同或无法换算时只留原地址。
         /// </summary>
         public static IList<string> Candidates(string primaryUrl, string domesticBase)

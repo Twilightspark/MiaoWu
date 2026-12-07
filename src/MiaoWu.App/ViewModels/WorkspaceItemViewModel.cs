@@ -73,6 +73,7 @@ namespace MiaoWu.App.ViewModels
             ClearSessionsCommand = new RelayCommand(() => _left.RequestClearSessions(this));
             NewSessionCommand = new RelayCommand(() => _left.NewSessionFor(this));
             RemoveCommand = new RelayCommand(() => _left.RemoveWorkspaceItem(this));
+            DeleteCommand = new RelayCommand(() => _left.DeleteWorkspaceItem(this));
         }
 
         public Workspace Model { get; }
@@ -366,7 +367,11 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand NewSessionCommand { get; }
 
+        /// <summary>移除工作区：只从列表移除，不动磁盘文件。</summary>
         public RelayCommand RemoveCommand { get; }
+
+        /// <summary>删除工作区：整个文件夹移入回收站，连列表项一起移除。</summary>
+        public RelayCommand DeleteCommand { get; }
 
         public string AutomationName
         {

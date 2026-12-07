@@ -152,7 +152,7 @@ namespace MiaoWu.Core.Settings
         /// <summary>每轮改动卡片的文件数、计行字节与预览行数护栏。</summary>
         public TurnChangesSettings TurnChanges { get; set; }
 
-        /// <summary>上下文管理：尾部临时注入、最近内容预算与自动压缩阈值（docs/01 §11.2）。</summary>
+        /// <summary>上下文管理：尾部临时注入、最近内容预算与自动压缩阈值（docs/04 §11.2）。</summary>
         public ContextSettings Context { get; set; }
 
         /// <summary>个人知识：开关、根目录、自动编译、归档与排除规则（docs/06）。</summary>

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -252,7 +252,7 @@ namespace MiaoWu.App.ViewModels
         /// <summary>已经画成通知行的用户消息 id（子智能体结算通知 / relay），避免重复插入。</summary>
         private readonly HashSet<string> _noticeMessages = new HashSet<string>(StringComparer.Ordinal);
 
-        // ---- 子会话（docs/07 §9.2）：只读、面包屑 ----
+        // ---- 子会话（docs/02 §20.2）：只读、面包屑 ----
         private bool _isSubagentSession;
         private string _subagentParentSessionId;
         private string _subagentBreadcrumb;
@@ -1004,6 +1004,12 @@ namespace MiaoWu.App.ViewModels
             get { return _workspace == null ? "请选择或新建一个工作区再开始" : "开始新的探索"; }
         }
 
+        /// <summary>欢迎态的一句话副标题：低彩度、只做定位，不喊口号。</summary>
+        public string EmptySubtitle
+        {
+            get { return "本地优先的智能体工作台"; }
+        }
+
         public bool CanPickModel
         {
             get { return ModelOptions.Count > 0; }
@@ -1553,7 +1559,7 @@ namespace MiaoWu.App.ViewModels
         {
             get
             {
-                // 子智能体会话只读：没有输入卡，也不能从这里发消息（docs/07 §9.2）。
+                // 子智能体会话只读：没有输入卡，也不能从这里发消息（docs/02 §20.2）。
                 return _workspace != null
                     && !_isSubagentSession
                     && !_isBusy
@@ -3635,7 +3641,7 @@ namespace MiaoWu.App.ViewModels
                         CloseProcessGroup(true, message.CreatedAt);
                         if (IsSubagentSource(message.Source))
                         {
-                            // 子智能体通知 / relay：左对齐通知行，不是用户气泡（docs/07 §9.3）。
+                            // 子智能体通知 / relay：左对齐通知行，不是用户气泡（docs/02 §20.3）。
                             var notice = new SubagentNoticeChatItemViewModel(
                                 message.Id,
                                 string.IsNullOrWhiteSpace(message.SourceSummary)

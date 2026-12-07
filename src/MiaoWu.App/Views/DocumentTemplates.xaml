@@ -213,7 +213,8 @@
     <DataTemplate DataType="{x:Type vm:MarkdownQuoteViewModel}">
         <Border Margin="{Binding Margin}"
                 Padding="{StaticResource Pad.Quote}"
-                BorderBrush="{DynamicResource Brush.Line2}"
+                Background="{DynamicResource Brush.AccentSoft}"
+                BorderBrush="{DynamicResource Brush.Accent}"
                 BorderThickness="2,0,0,0">
             <ItemsControl ItemsSource="{Binding Blocks}" Focusable="False" />
         </Border>

@@ -2,7 +2,7 @@
 
 本页是工具契约：参数、返回、错误码（共 14 个工具：`skill`、7 个 `knowledge_*`、
 2 个 `settings_*`、4 个 `schedule_*`）。**以工具实际声明为准**；本页与
-`docs/06-personal-knowledge.md` §6 / §16B 对齐，若返回与这里不同，按返回。
+`docs/01-features.md` §6 / §16B 对齐，若返回与这里不同，按返回。
 
 通用约定：
 

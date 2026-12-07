@@ -5,7 +5,7 @@ using Xunit;
 
 namespace MiaoWu.Tests.Input
 {
-    /// <summary>触发检测的边界用例：直接对应 docs/01 §11.7 与 docs/03 §8.7 的验收清单。</summary>
+    /// <summary>触发检测的边界用例：直接对应 docs/04 §11.7 与 docs/02 §8.7 的验收清单。</summary>
     public class TriggerDetectorTests
     {
         private static TriggerHit Detect(string draft, int? caret = null, TriggerGuardTier guard = TriggerGuardTier.Plain)

@@ -27,6 +27,24 @@ namespace MiaoWu.App.Services
             "Brush.Hover",
             "Brush.Accent",
             "Brush.AccentSoft",
+            "Brush.AccentText",
+            "Brush.AccentSoftStrong",
+            "Brush.OnAccent",
+            "Brush.OnDanger",
+            "Brush.Ink",
+            "Brush.Ink2",
+            "Brush.Ink3",
+            "Brush.Selected",
+            "Brush.SelectedStrong",
+            "Brush.Hairline",
+            "Brush.HairlineStrong",
+            "Brush.Paper",
+            "Brush.Desk",
+            "Brush.Info",
+            "Brush.InfoSoft",
+            "Brush.Ai",
+            "Brush.AiSoft",
+            "Brush.SwitchOff",
             "Brush.Warning",
             "Brush.WarningSoft",
             "Brush.Danger",
@@ -89,6 +107,24 @@ namespace MiaoWu.App.Services
                 Set("Brush.Hover", SystemColors.HighlightBrush);
                 Set("Brush.Accent", SystemColors.HighlightBrush);
                 Set("Brush.AccentSoft", SystemColors.WindowBrush);
+                Set("Brush.AccentText", SystemColors.HighlightBrush);
+                Set("Brush.AccentSoftStrong", SystemColors.HighlightBrush);
+                Set("Brush.OnAccent", SystemColors.HighlightTextBrush);
+                Set("Brush.OnDanger", SystemColors.WindowBrush);
+                Set("Brush.Ink", SystemColors.WindowTextBrush);
+                Set("Brush.Ink2", SystemColors.WindowTextBrush);
+                Set("Brush.Ink3", SystemColors.WindowTextBrush);
+                Set("Brush.Selected", SystemColors.HighlightBrush);
+                Set("Brush.SelectedStrong", SystemColors.HighlightBrush);
+                Set("Brush.Hairline", SystemColors.WindowTextBrush);
+                Set("Brush.HairlineStrong", SystemColors.WindowTextBrush);
+                Set("Brush.Paper", SystemColors.WindowBrush);
+                Set("Brush.Desk", SystemColors.WindowBrush);
+                Set("Brush.Info", SystemColors.WindowTextBrush);
+                Set("Brush.InfoSoft", SystemColors.WindowBrush);
+                Set("Brush.Ai", SystemColors.WindowTextBrush);
+                Set("Brush.AiSoft", SystemColors.WindowBrush);
+                Set("Brush.SwitchOff", SystemColors.WindowBrush);
                 Set("Brush.Warning", SystemColors.WindowTextBrush);
                 Set("Brush.WarningSoft", SystemColors.WindowBrush);
                 Set("Brush.Danger", SystemColors.WindowTextBrush);

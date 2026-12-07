@@ -9,7 +9,7 @@ $outPath = Join-Path $root 'docs\pet-prompts-all.txt'
 # 而不是让 Get-Content 抛一串路径错误。
 if (-not (Test-Path -LiteralPath $docPath)) {
     Write-Host ("PROMPTS_SOURCE_MISSING " + $docPath)
-    Write-Host "把桌宠提示词源文档放回 docs\16-pet-video-prompts.md 后重试；或直接从 docs/01 §11.4 的素材说明里取用。"
+    Write-Host "把桌宠提示词源文档放回 docs\16-pet-video-prompts.md 后重试；或直接从 docs/04 §11.4 的素材说明里取用。"
     exit 2
 }
 

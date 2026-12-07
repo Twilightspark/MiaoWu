@@ -145,10 +145,6 @@
                                           VerticalScrollBarVisibility="Hidden" />
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
-                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                             </Trigger>
@@ -197,9 +193,6 @@
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                 <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                             </Trigger>
@@ -243,7 +236,7 @@
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.HairlineStrong}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -268,7 +261,7 @@
                             </Trigger>
                             <DataTrigger Binding="{Binding IsEditing}" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
                             </DataTrigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
@@ -306,7 +299,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
@@ -335,7 +328,7 @@
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Bd"
                                 Background="{DynamicResource Brush.Canvas}"
-                                BorderBrush="{DynamicResource Brush.Line2}"
+                                BorderBrush="{DynamicResource Brush.HairlineStrong}"
                                 BorderThickness="1"
                                 CornerRadius="{StaticResource Radius.Card}"
                                 Padding="{TemplateBinding Padding}"
@@ -350,10 +343,7 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
@@ -484,9 +474,6 @@
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                             </Trigger>
@@ -580,7 +567,7 @@
                                 <Setter TargetName="Chevron" Property="Fill" Value="{DynamicResource Brush.Text2}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Chevron" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="Chevron" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
@@ -634,17 +621,17 @@
                 Height="620"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                Background="{DynamicResource Brush.Canvas}"
-                BorderBrush="{DynamicResource Brush.Line2}"
+                Background="{DynamicResource Brush.Glass.Sheet}"
+                BorderBrush="{DynamicResource Brush.HairlineStrong}"
                 BorderThickness="1"
-                CornerRadius="{StaticResource Radius.Notification}">
+                CornerRadius="{StaticResource Radius.Sheet}">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="44" />
+                    <RowDefinition Height="48" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0" Margin="18,0,10,0">
+                <Grid Grid.Row="0" Margin="24,0,10,0">
                     <TextBlock VerticalAlignment="Center"
                                Text="设置"
                                Style="{StaticResource Text.Section}" />
@@ -682,11 +669,11 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <Border Grid.Column="1" Background="{DynamicResource Brush.Line2}" />
+                    <Border Grid.Column="1" Background="{DynamicResource Brush.HairlineStrong}" />
 
                     <ScrollViewer x:Name="SettingsScroller"
                                   Grid.Column="2"
-                                  Padding="18,0,18,18"
+                                  Padding="24,0,24,20"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
                         <Grid>
@@ -696,16 +683,18 @@
 
                                 <TextBlock Text="基础" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,18"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="系统关闭" Style="{StaticResource SettingsRowLabel}" />
@@ -719,10 +708,12 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="自动更新" Style="{StaticResource SettingsRowLabel}" />
@@ -735,21 +726,42 @@
                                                           AutomationProperties.Name="自动更新" />
                                             </Grid>
                                         </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.SettingsMaterial}" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding MaterialOptions}"
+                                                          SelectedItem="{Binding SelectedMaterial, Mode=TwoWay}"
+                                                          IsEnabled="{Binding IsMaterialRowEnabled}"
+                                                          ToolTip="{Binding MaterialTooltip}"
+                                                          AutomationProperties.Name="{x:Static res:Strings.SettingsMaterial}" />
+                                            </Grid>
+                                        </Border>
                                     </StackPanel>
                                 </Border>
 
                                 <TextBlock Text="智能体" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="流程审批" Style="{StaticResource SettingsRowLabel}" />
@@ -763,10 +775,10 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="任务目标" Style="{StaticResource SettingsRowLabel}" />
@@ -784,16 +796,18 @@
 
                                 <TextBlock Text="子智能体" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="允许委派" Style="{StaticResource SettingsRowLabel}" />
@@ -807,12 +821,12 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="委派深度" Style="{StaticResource SettingsRowLabel}" />
@@ -827,12 +841,12 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="同时在线上限" Style="{StaticResource SettingsRowLabel}" />
@@ -847,10 +861,10 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="通知语言" Style="{StaticResource SettingsRowLabel}" />
@@ -869,16 +883,18 @@
 
                                 <TextBlock Text="{x:Static res:Strings.PersonalKnowledge}" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{x:Static res:Strings.KnowledgeEnabled}" Style="{StaticResource SettingsRowLabel}" />
@@ -892,12 +908,12 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{x:Static res:Strings.KnowledgeAutoCompile}" Style="{StaticResource SettingsRowLabel}" />
@@ -911,12 +927,12 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{x:Static res:Strings.KnowledgeArchiveAnswers}" Style="{StaticResource SettingsRowLabel}" />
@@ -931,12 +947,12 @@
                                         </Border>
 
                                         <!-- 知识库位置：只读路径 + 更改 / 打开（迁移只能走这里）。 -->
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
@@ -970,7 +986,7 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <TextBlock Text="{x:Static res:Strings.KnowledgeOpenFolder}" Style="{StaticResource SettingsRowLabel}" />
                                                 <Button HorizontalAlignment="Right"
@@ -986,6 +1002,103 @@
                                         </Border>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 版本历史设置（versions-ui） -->
+                                <TextBlock Text="{x:Static res:Strings.VersionsSettingsGroup}" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.VersionsSettingsEnabled}" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding VersionEnabledOptions}"
+                                                          SelectedItem="{Binding SelectedVersionsEnabled, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsEnabled}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.VersionsSettingsInterval}" Style="{StaticResource SettingsRowLabel}" />
+                                                <TextBox x:Name="VersionsIntervalBox"
+                                                         Grid.Column="1"
+                                                         Width="64"
+                                                         HorizontalAlignment="Right"
+                                                         Style="{StaticResource SettingsInlineNumber}"
+                                                         Text="{Binding VersionsIntervalText, UpdateSourceTrigger=PropertyChanged}"
+                                                         PreviewKeyDown="OnVersionsIntervalKeyDown"
+                                                         LostKeyboardFocus="OnVersionsIntervalLostFocus"
+                                                         AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsInterval}" />
+                                                <TextBlock Grid.Column="2"
+                                                           Margin="6,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Text="{x:Static res:Strings.VersionsSettingsMinutes}"
+                                                           Style="{StaticResource Text.Meta}"
+                                                           Foreground="{DynamicResource Brush.Text3}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.VersionsSettingsMaxSnapshots}" Style="{StaticResource SettingsRowLabel}" />
+                                                <TextBox x:Name="VersionsMaxSnapshotsBox"
+                                                         Grid.Column="1"
+                                                         Width="64"
+                                                         HorizontalAlignment="Right"
+                                                         Style="{StaticResource SettingsInlineNumber}"
+                                                         Text="{Binding VersionsMaxSnapshotsText, UpdateSourceTrigger=PropertyChanged}"
+                                                         PreviewKeyDown="OnVersionsMaxSnapshotsKeyDown"
+                                                         LostKeyboardFocus="OnVersionsMaxSnapshotsLostFocus"
+                                                         AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxSnapshots}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Static res:Strings.VersionsSettingsMaxBytes}" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding VersionMaxBytesOptions}"
+                                                          SelectedItem="{Binding SelectedVersionsMaxBytes, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxBytes}" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                                <!-- /版本历史设置（versions-ui） -->
 
                                 <TextBlock Margin="0,12,0,0"
                                            Text="{Binding StatusText}"
@@ -1056,7 +1169,7 @@
                                             Margin="0,14,0,0"
                                             Visibility="{Binding HasProviderForm, Converter={StaticResource BoolToVisibility}}">
                                     <Border Padding="0,14,0,0"
-                                            BorderBrush="{DynamicResource Brush.Line2}"
+                                            BorderBrush="{DynamicResource Brush.HairlineStrong}"
                                             BorderThickness="0,1,0,0">
                                         <StackPanel>
                                             <StackPanel Visibility="{Binding IsAddingProvider, Converter={StaticResource BoolToVisibility}}">
@@ -1192,7 +1305,7 @@
                                                             <Border Margin="0,0,0,8"
                                                                     Padding="10"
                                                                     Background="{DynamicResource Brush.Canvas}"
-                                                                    BorderBrush="{DynamicResource Brush.Line2}"
+                                                                    BorderBrush="{DynamicResource Brush.HairlineStrong}"
                                                                     BorderThickness="1"
                                                                     CornerRadius="{StaticResource Radius.Card}">
                                                                 <Grid>
@@ -1251,13 +1364,13 @@
                                             <TextBlock Margin="0,12,0,0"
                                                        Text="{Binding ProviderFormStatus}"
                                                        Style="{StaticResource Text.Meta}"
-                                                       Foreground="{DynamicResource Brush.Accent}"
+                                                       Foreground="{DynamicResource Brush.AccentText}"
                                                        TextWrapping="Wrap"
                                                        Visibility="{Binding HasProviderFormStatus, Converter={StaticResource BoolToVisibility}}" />
 
                                             <Border Margin="0,12,0,0"
                                                     Padding="0,10,0,0"
-                                                    BorderBrush="{DynamicResource Brush.Line2}"
+                                                    BorderBrush="{DynamicResource Brush.HairlineStrong}"
                                                     BorderThickness="0,1,0,0">
                                                 <Grid>
                                                     <Button HorizontalAlignment="Left"
@@ -1301,16 +1414,18 @@
                                      四项都即时落盘，没有独立的“保存”按钮。 -->
                                 <TextBlock Text="基本" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="显示宠物" Style="{StaticResource SettingsRowLabel}" />
@@ -1324,12 +1439,12 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="宠物大小" Style="{StaticResource SettingsRowLabel}" />
@@ -1364,10 +1479,10 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="宠物置顶" Style="{StaticResource SettingsRowLabel}" />
@@ -1385,16 +1500,18 @@
 
                                 <TextBlock Text="行为" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9"
-                                                BorderBrush="{DynamicResource Brush.Line3}"
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="抛掷重力" Style="{StaticResource SettingsRowLabel}" />
@@ -1408,10 +1525,10 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="自动睡觉" Style="{StaticResource SettingsRowLabel}" />
@@ -1432,14 +1549,16 @@
                                      索引固定用官方地址，不在这里开放来源。 -->
                                 <TextBlock Text="扩展动作" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
-                                        Padding="14,0"
-                                        Background="{DynamicResource Brush.Sel}"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,9">
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="76" />
+                                                    <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="启用扩展" Style="{StaticResource SettingsRowLabel}" />
@@ -1457,7 +1576,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border Padding="0,8"
-                                                            BorderBrush="{DynamicResource Brush.Line3}"
+                                                            BorderBrush="{DynamicResource Brush.Hairline}"
                                                             BorderThickness="0,0,0,1">
                                                         <Grid>
                                                             <Grid.ColumnDefinitions>
@@ -1468,11 +1587,6 @@
                                                             <StackPanel>
                                                                 <TextBlock Text="{Binding Title}"
                                                                            Style="{StaticResource SettingsRowLabel}" />
-                                                                <TextBlock Margin="0,3,0,0"
-                                                                           Text="{Binding Subtitle}"
-                                                                           Style="{StaticResource Text.Meta}"
-                                                                           Foreground="{DynamicResource Brush.Text3}"
-                                                                           TextWrapping="Wrap" />
                                                                 <TextBlock Margin="0,3,0,0"
                                                                            Text="{Binding Status}"
                                                                            Style="{StaticResource Text.Meta}"

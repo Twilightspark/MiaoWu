@@ -81,7 +81,6 @@ namespace MiaoWu.App.ViewModels
                 () => CloseTab(SelectedTab),
                 () => SelectedTab != null);
             AddTabCommand = new RelayCommand(OpenFileFromPicker);
-            ShowStartCommand = new RelayCommand(ShowStart);
             OpenFileBrowserCommand = new RelayCommand(OpenFileBrowser, HasWorkspace);
             OpenTerminalCommand = new RelayCommand(OpenTerminal, HasWorkspace);
             OpenVersionsCommand = new RelayCommand(OpenVersions, HasWorkspace);
@@ -140,8 +139,8 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(HasTabs));
                 OnPropertyChanged(nameof(IsEmpty));
-                OnPropertyChanged(nameof(IsStartVisible));
-                OnPropertyChanged(nameof(ShowStartHint));
+                OnPropertyChanged(nameof(IsEmptyStateVisible));
+                OnPropertyChanged(nameof(ShowEmptyHint));
                 OnPropertyChanged(nameof(ShowDocumentToolbar));
                 OnPropertyChanged(nameof(ShowFindBar));
                 OnPropertyChanged(nameof(CanFind));
@@ -173,14 +172,14 @@ namespace MiaoWu.App.ViewModels
             get { return _tabs.Count == 0; }
         }
 
-        /// <summary>没有选中标签时右栏显示“开始”页；从开始页点标签会重新选中。</summary>
-        public bool IsStartVisible
+        /// <summary>没有选中标签时右栏是空白页，只在底部留文件 / 终端 / 版本三个入口。</summary>
+        public bool IsEmptyStateVisible
         {
             get { return _selectedTab == null; }
         }
 
-        /// <summary>没有工作区时开始页底部给一行提示，卡片仍可点但功能页会说明原因。</summary>
-        public bool ShowStartHint
+        /// <summary>没有工作区时空白页底部给一行提示，入口仍显示但禁用。</summary>
+        public bool ShowEmptyHint
         {
             get { return CurrentWorkspace() == null; }
         }
@@ -268,9 +267,6 @@ namespace MiaoWu.App.ViewModels
         public RelayCommand CloseSelectedTabCommand { get; }
 
         public RelayCommand AddTabCommand { get; }
-
-        /// <summary>回到右栏“开始”页；标签保持打开，再点标签即可返回。</summary>
-        public RelayCommand ShowStartCommand { get; }
 
         public RelayCommand OpenFileBrowserCommand { get; }
 
@@ -387,13 +383,13 @@ namespace MiaoWu.App.ViewModels
             RaiseStateChanged();
         }
 
-        /// <summary>回到开始页：保留已打开标签，只清空选中项。</summary>
-        public void ShowStart()
+        /// <summary>清空选中项回到空白页；已打开标签保持不动，再点标签即可返回。</summary>
+        public void ShowEmptyState()
         {
             SelectedTab = null;
         }
 
-        /// <summary>开始页“查看文件”：打开工作区文件树页签。</summary>
+        /// <summary>空白页“查看文件”：打开工作区文件树页签。</summary>
         public void OpenFileBrowser()
         {
             if (CurrentWorkspace() == null)
@@ -407,7 +403,7 @@ namespace MiaoWu.App.ViewModels
                 () => new FileBrowserDocumentViewModel(this, _fileCatalog, _workspaceProvider));
         }
 
-        /// <summary>开始页“新建终端”：打开命令面板；命令仍走工具审批与命令沙箱。</summary>
+        /// <summary>空白页“新建终端”：打开命令面板；命令仍走工具审批与命令沙箱。</summary>
         public void OpenTerminal()
         {
             if (CurrentWorkspace() == null)
@@ -425,7 +421,7 @@ namespace MiaoWu.App.ViewModels
                     _permissionProvider));
         }
 
-        /// <summary>开始页“版本历史”：打开当前工作区的版本列表。</summary>
+        /// <summary>空白页“版本历史”：打开当前工作区的版本列表。</summary>
         public void OpenVersions()
         {
             if (CurrentWorkspace() == null)
@@ -473,8 +469,8 @@ namespace MiaoWu.App.ViewModels
                 }
             }
 
-            OnPropertyChanged(nameof(ShowStartHint));
-            OnPropertyChanged(nameof(IsStartVisible));
+            OnPropertyChanged(nameof(ShowEmptyHint));
+            OnPropertyChanged(nameof(IsEmptyStateVisible));
             OnPropertyChanged(nameof(ShowDocumentToolbar));
             CommandManager.InvalidateRequerySuggested();
         }
@@ -619,7 +615,7 @@ namespace MiaoWu.App.ViewModels
             var tabs = new List<DocumentTab>();
             foreach (DocumentTabViewModel tab in _tabs)
             {
-                // 文件树 / 终端 / 版本是会话内的工作面板，不写进配置；重启后回到开始页。
+                // 文件树 / 终端 / 版本是会话内的工作面板，不写进配置；重启后回到空白页。
                 if (tab.IsFunctionTab)
                 {
                     continue;

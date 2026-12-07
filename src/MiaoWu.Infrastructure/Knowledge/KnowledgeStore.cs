@@ -139,7 +139,7 @@ namespace MiaoWu.Infrastructure.Knowledge
     /// </summary>
     public sealed class KnowledgeStore
     {
-        /// <summary>单个页面文件的字节上限（docs/06 §6.4）。</summary>
+        /// <summary>单个页面文件的字节上限（docs/01 §15）。</summary>
         public const int MaxPageBytes = 64 * 1024;
 
         private static readonly string[] WikiFolders =
@@ -965,7 +965,7 @@ namespace MiaoWu.Infrastructure.Knowledge
 
         /// <summary>
         /// 写派生索引 <c>.state/search.json</c>：<c>{"version":1,"docCount":n,"avgLength":x,"terms":{...}}</c>。
-        /// 结构对齐 docs/06 §5.4，供 UI 搜索与体检共用。
+        /// 结构对齐 docs/01 §15，供 UI 搜索与体检共用。
         /// </summary>
         public void WriteSearchIndex(IReadOnlyList<KnowledgePage> pages)
         {

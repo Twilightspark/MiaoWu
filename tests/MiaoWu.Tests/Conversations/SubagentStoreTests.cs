@@ -14,7 +14,7 @@ using Xunit;
 namespace MiaoWu.Tests.Conversations
 {
     /// <summary>
-    /// 子智能体的存储契约（docs/07 §5、§12.2）：<c>kind=subagent</c> 往返、
+    /// 子智能体的存储契约（docs/01 §16、§12.2）：<c>kind=subagent</c> 往返、
     /// <c>subagent.catalog</c> / <c>subagent.descriptor</c> / <c>subagent.policy</c> 三条记录的重放、
     /// 索引派生与重建，以及分叉不复制子树记录。
     /// </summary>

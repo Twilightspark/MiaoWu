@@ -1177,7 +1177,7 @@ namespace MiaoWu.Infrastructure.Conversations
 
         /// <summary>
         /// 删除会话；如果它是某个分支或子智能体树的父会话，会连同整棵子树一起删除
-        /// （docs/01 §11.3 / docs/07 §10）。
+        /// （docs/04 §11.3 / docs/01 §16）。
         /// 运行中的分支与子级由调用方（运行时 / 协调器）先取消，存储层不做静默取消。
         /// </summary>
         public Task DeleteAsync(string sessionId, CancellationToken cancellationToken)
@@ -1516,7 +1516,7 @@ namespace MiaoWu.Infrastructure.Conversations
                             ApplyMessageRemoved(evt, byId, ordered, ref total);
                             break;
 
-                        // ---- 子智能体记录（docs/07 §5）----
+                        // ---- 子智能体记录（docs/01 §16）----
                         case "subagent.catalog":
                             {
                                 MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry child =

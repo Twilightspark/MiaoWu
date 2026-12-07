@@ -99,6 +99,9 @@ namespace MiaoWu.App.Services
             Settings.Agent = AgentSettings.Normalize(Settings.Agent);
             _knowledgeEnabled = Settings.Agent.Knowledge.Enabled;
 
+            // 界面材质：主窗口显示前先把暖纸 / 雾光档位落到应用资源，避免首帧闪一下冷白。
+            MaterialModeService.Initialize(Settings.Ui.Material);
+
             WorkspaceStore = new WorkspaceStore(paths);
             SessionCatalog = new WorkspaceConversationCatalog();
             FileCatalog = new FileSystemCatalog();
@@ -131,7 +134,8 @@ namespace MiaoWu.App.Services
             DomesticBase = ReleaseSources.DomesticBase(Settings.Agent.MirrorUrl);
 
             // 传工厂而不是当前实例：设置里切换代理会重建 Http，更新流程要跟着用新 transport。
-            // 检查与下载都先走 GitHub 两次，再走国内镜像两次（码云同标签、同文件名）。
+            // 检查先走 GitHub 两次、再走国内镜像两次（码云同标签、同文件名）；安装包下载反过来
+            // 先走码云（国内链路通常几十倍于 GitHub 资产 CDN），GitHub 只作兜底，每次尝试都写日志。
             IUpdateService mirrorUpdates = updates != null ? null : CreateMirrorUpdateService();
             Updates = updates ?? new MirrorUpdateService(
                 new GitHubReleaseUpdateService(
@@ -141,7 +145,10 @@ namespace MiaoWu.App.Services
                 mirrorUpdates);
             UpdateDownloader = updateDownloader ?? new MirroredUpdateDownloader(
                 new GitHubUpdateDownloader(() => Http, paths.UpdatesCacheDirectory),
-                DomesticBase);
+                DomesticBase,
+                ReleaseSources.AttemptsPerSource,
+                (category, message) => Logger.Info(category, message),
+                (category, message) => Logger.Warn(category, message));
             UpdateInstaller = updateInstaller ?? new SetupUpdateInstaller();
 
             // 远程动作包：索引与包体都从网上取，落到用户目录（程序目录安装后不可写）。
@@ -1081,7 +1088,7 @@ namespace MiaoWu.App.Services
                 Self = identity,
                 Subagents = delegation,
                 SubagentMaxDepth = subagentSettings.MaxDepth,
-                // 每轮提问前拍一个工作区检查点，供「编辑历史提问」回退（docs/01 §11.3）。
+                // 每轮提问前拍一个工作区检查点，供「编辑历史提问」回退（docs/04 §11.3）。
                 TurnCheckpointProvider = (checkpointSessionId, checkpointTurn, checkpointToken) =>
                     CaptureTurnCheckpointAsync(workspace, checkpointSessionId, checkpointTurn, checkpointToken),
                 // 轮末改动卡片：版本快照对 + 写工具捕获，结果落进 turn.changes 并发布事件。

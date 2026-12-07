@@ -10,7 +10,7 @@ using Xunit;
 namespace MiaoWu.Tests.Tools
 {
     /// <summary>
-    /// 委派控制面工具的契约（docs/07 §7）：参数校验、成功文案、错误码与「下一步建议」、
+    /// 委派控制面工具的契约（docs/01 §16）：参数校验、成功文案、错误码与「下一步建议」、
     /// 宿主没有注入协调器时的降级，以及审计摘要不含整段任务正文。
     /// </summary>
     public sealed class SubagentToolTests

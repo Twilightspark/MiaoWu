@@ -690,7 +690,8 @@ namespace MiaoWu.Core.Versions
     {
         public const string Main = "main";
 
-        private const int MaxLength = 60;
+        /// <summary>分支名最大长度；右栏的输入校验与这里共用同一个上限。</summary>
+        public const int MaxLength = 60;
 
         private static readonly Regex Pattern = new Regex(
             "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$",

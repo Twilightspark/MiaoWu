@@ -51,6 +51,21 @@ namespace MiaoWu.Tests.Updates
         }
 
         [Fact]
+        public void DownloadCandidatesPutTheMirrorFirst()
+        {
+            IList<string> urls = ReleaseSources.DownloadCandidates(SetupUrl, GiteeBase);
+
+            Assert.Equal(2, urls.Count);
+            Assert.Equal(GiteeBase + "/releases/download/v0.10.0/MiaoWu-0.10.0-setup.exe", urls[0]);
+            Assert.Equal(SetupUrl, urls[1]);
+
+            // 原地址已经是码云：只留一个，不重复也不倒推 GitHub。
+            Assert.Single(ReleaseSources.DownloadCandidates(
+                GiteeBase + "/releases/download/v1/a.exe",
+                GiteeBase));
+        }
+
+        [Fact]
         public void DomesticBaseFallsBackWhenTheConfiguredValueIsUnusable()
         {
             Assert.Equal(ReleaseSources.DefaultDomesticBase, ReleaseSources.DomesticBase(null));
@@ -89,11 +104,62 @@ namespace MiaoWu.Tests.Updates
         }
 
         [Fact]
-        public async Task DownloadFallsBackToTheMirrorAfterTwoFailures()
+        public async Task DownloadStartsAtTheMirrorAndDoesNotTouchGitHubWhenItWorks()
         {
             var inner = new RecordingDownloader();
             var downloader = new MirroredUpdateDownloader(inner, GiteeBase);
-            var update = new UpdateCheckResult
+
+            UpdateDownloadResult result = await downloader.DownloadAsync(CreateUpdate(), null, CancellationToken.None);
+
+            Assert.True(result.Succeeded);
+            Assert.Single(inner.Urls);
+            Assert.Equal(GiteeBase + "/releases/download/v0.10.0/MiaoWu-0.10.0-setup.exe", inner.Urls[0]);
+        }
+
+        [Fact]
+        public async Task DownloadFallsBackToGitHubAfterTwoMirrorFailures()
+        {
+            var inner = new RecordingDownloader(failDomestic: true);
+            var downloader = new MirroredUpdateDownloader(inner, GiteeBase);
+
+            UpdateDownloadResult result = await downloader.DownloadAsync(CreateUpdate(), null, CancellationToken.None);
+
+            Assert.True(result.Succeeded);
+            Assert.Equal(3, inner.Urls.Count);
+            Assert.Equal(GiteeBase + "/releases/download/v0.10.0/MiaoWu-0.10.0-setup.exe", inner.Urls[0]);
+            Assert.Equal(GiteeBase + "/releases/download/v0.10.0/MiaoWu-0.10.0-setup.exe", inner.Urls[1]);
+            Assert.Equal(SetupUrl, inner.Urls[2]);
+        }
+
+        [Fact]
+        public async Task DownloadLogsEveryAttemptSoASlowChainIsVisible()
+        {
+            var info = new List<string>();
+            var warnings = new List<string>();
+            var inner = new RecordingDownloader(failDomestic: true);
+            var downloader = new MirroredUpdateDownloader(
+                inner,
+                GiteeBase,
+                ReleaseSources.AttemptsPerSource,
+                (category, message) => info.Add(category + "|" + message),
+                (category, message) => warnings.Add(category + "|" + message));
+
+            await downloader.DownloadAsync(CreateUpdate(), null, CancellationToken.None);
+
+            // 三次尝试各一行「开始下载」，成功再补一行完成日志。
+            Assert.Equal(4, info.Count);
+            Assert.Equal(3, info.FindAll(line => line.Contains("开始下载安装包")).Count);
+            Assert.All(info, line => Assert.StartsWith("update.download|", line));
+            // 前两次（镜像）失败、第三次成功：两条失败日志 + 一条下载完成。
+            Assert.Equal(2, warnings.Count);
+            Assert.Contains(info, line => line.Contains("gitee.com"));
+            Assert.Contains(info, line => line.Contains("github.com"));
+            Assert.Contains(warnings, line => line.Contains("gitee.com"));
+        }
+
+        private static UpdateCheckResult CreateUpdate()
+        {
+            return new UpdateCheckResult
             {
                 Succeeded = true,
                 HasUpdate = true,
@@ -102,14 +168,6 @@ namespace MiaoWu.Tests.Updates
                 AssetUrl = SetupUrl,
                 AssetSize = 42
             };
-
-            UpdateDownloadResult result = await downloader.DownloadAsync(update, null, CancellationToken.None);
-
-            Assert.True(result.Succeeded);
-            Assert.Equal(3, inner.Urls.Count);
-            Assert.Equal(SetupUrl, inner.Urls[0]);
-            Assert.Equal(SetupUrl, inner.Urls[1]);
-            Assert.Equal(GiteeBase + "/releases/download/v0.10.0/MiaoWu-0.10.0-setup.exe", inner.Urls[2]);
         }
 
         [Fact]
@@ -198,8 +256,11 @@ namespace MiaoWu.Tests.Updates
 
         private sealed class RecordingDownloader : IUpdateDownloader
         {
-            public RecordingDownloader()
+            private readonly bool _failDomestic;
+
+            public RecordingDownloader(bool failDomestic = false)
             {
+                _failDomestic = failDomestic;
                 Urls = new List<string>();
             }
 
@@ -211,7 +272,8 @@ namespace MiaoWu.Tests.Updates
                 CancellationToken cancellationToken)
             {
                 Urls.Add(update.AssetUrl);
-                bool ok = update.AssetUrl.IndexOf("gitee.com", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool domestic = update.AssetUrl.IndexOf("gitee.com", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool ok = domestic ? !_failDomestic : true;
                 return Task.FromResult(new UpdateDownloadResult
                 {
                     Succeeded = ok,

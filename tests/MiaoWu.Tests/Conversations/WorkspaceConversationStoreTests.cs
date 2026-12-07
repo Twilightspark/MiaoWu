@@ -621,7 +621,7 @@ namespace MiaoWu.Tests.Conversations
             Assert.Equal(2, transcript.TurnChanges.Count);
             Assert.Equal(5, transcript.TurnChanges[1].Total);
             Assert.Equal(1, transcript.TurnChanges[2].Total);
-            Assert.Equal("docs/05-status.md", transcript.TurnChanges[2].Files[0].Path);
+            Assert.Equal("docs/03-work-plan.md", transcript.TurnChanges[2].Files[0].Path);
             Assert.Equal("v20261203T021401123Z-1a2b3c4d", transcript.TurnChanges[2].BaselineSnapshotId);
 
             // 改动摘要不是消息：不改变消息计数。
@@ -662,8 +662,8 @@ namespace MiaoWu.Tests.Conversations
 
             changes.Files.Add(new MiaoWu.Core.Versions.TurnChangedFile
             {
-                Path = "docs/05-status.md",
-                Display = "docs/05-status.md",
+                Path = "docs/03-work-plan.md",
+                Display = "docs/03-work-plan.md",
                 Kind = MiaoWu.Core.Versions.VersionChangeKind.Modified,
                 Added = 8,
                 Deleted = 3

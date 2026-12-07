@@ -744,7 +744,7 @@ namespace MiaoWu.App.Controls
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 MaxWidth = 180
             };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent");
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Brush.AccentText");
             panel.Children.Add(label);
 
             border.Child = panel;
@@ -804,7 +804,7 @@ namespace MiaoWu.App.Controls
                 Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            path.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Brush.Accent");
+            path.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Brush.AccentText");
             return path;
         }
 

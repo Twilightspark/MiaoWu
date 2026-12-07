@@ -13,8 +13,9 @@ using MiaoWu.Core.Workspaces;
 namespace MiaoWu.App.ViewModels
 {
     /// <summary>
-    /// 右栏「版本历史」页：当前工作区的快照列表、选中版本的变更文件与回退入口。
-    /// 只做只读浏览和「恢复到此版本」；分支树、固定、删除等留给后续版本。
+    /// 右栏「版本历史」页：快照列表、选中版本的变更文件、回退 / 固定 / 删除，
+    /// 以及工具栏上的分支下拉（切换 / 新建 / 删除分支）。
+    /// 存储与写入全部走 <see cref="IWorkspaceVersionService"/>，这里只做编排与文案。
     /// </summary>
     public sealed class VersionsDocumentViewModel : DocumentContentViewModel
     {
@@ -41,6 +42,11 @@ namespace MiaoWu.App.ViewModels
         private bool _isDiffLoading;
         private bool _hasWorkspace;
         private bool _loaded;
+        private bool _isBranchesOpen;
+        private bool _isCreatingBranch;
+        private string _newBranchText;
+        private string _headSnapshotId;
+        private bool _skipAutoSelectOnce;
         private System.Threading.Tasks.Task _detailTask;
 
         public VersionsDocumentViewModel(
@@ -57,6 +63,7 @@ namespace MiaoWu.App.ViewModels
             _diffProvider = diffProvider;
 
             Versions = new ObservableCollection<VersionRowViewModel>();
+            Branches = new ObservableCollection<VersionBranchRowViewModel>();
             Changes = new ObservableCollection<VersionChangeRowViewModel>();
             DiffLines = new ObservableCollection<DiffLineViewModel>();
 
@@ -65,10 +72,29 @@ namespace MiaoWu.App.ViewModels
             RestoreCommand = new RelayCommand(() => _ = RestoreAsync(), () => CanRestore);
             SelectChangeCommand = new RelayCommand(
                 parameter => SelectedChange = parameter as VersionChangeRowViewModel);
+            ToggleBranchesCommand = new RelayCommand(ToggleBranches, () => CanRunCommand);
+            // 当前分支也可点（点了什么都不做）：禁用会让「当前分支」看起来像不可用，
+            // 勾选图标已经表达了「就是这条」。
+            SwitchBranchCommand = new RelayCommand(
+                parameter => _ = SwitchBranchAsync(parameter as VersionBranchRowViewModel),
+                parameter => CanRunCommand && parameter is VersionBranchRowViewModel);
+            DeleteBranchCommand = new RelayCommand(
+                parameter => _ = DeleteBranchAsync(parameter as VersionBranchRowViewModel),
+                parameter => CanRunCommand
+                    && parameter is VersionBranchRowViewModel
+                    && ((VersionBranchRowViewModel)parameter).CanDelete);
+            BeginCreateBranchCommand = new RelayCommand(
+                BeginCreateBranch,
+                () => CanRunCommand && !_isCreatingBranch);
+            TogglePinCommand = new RelayCommand(() => _ = TogglePinAsync(), () => CanTogglePin);
+            DeleteVersionCommand = new RelayCommand(() => _ = DeleteVersionAsync(), () => CanDeleteVersion);
             MetaText = Strings.VersionsTitle;
         }
 
         public ObservableCollection<VersionRowViewModel> Versions { get; }
+
+        /// <summary>工具栏分支下拉里的分支（当前分支带勾选，其余可切换 / 删除）。</summary>
+        public ObservableCollection<VersionBranchRowViewModel> Branches { get; }
 
         public ObservableCollection<VersionChangeRowViewModel> Changes { get; }
 
@@ -84,6 +110,24 @@ namespace MiaoWu.App.ViewModels
         /// <summary>点变更行：加载该文件的统一 diff（参数是 <see cref="VersionChangeRowViewModel"/>）。</summary>
         public RelayCommand SelectChangeCommand { get; }
 
+        /// <summary>开 / 关分支下拉；打开时重新读一次 <c>ListBranchesAsync</c>。</summary>
+        public RelayCommand ToggleBranchesCommand { get; }
+
+        /// <summary>切到另一个分支（参数是 <see cref="VersionBranchRowViewModel"/>），先弹确认。</summary>
+        public RelayCommand SwitchBranchCommand { get; }
+
+        /// <summary>删除分支引用（参数是 <see cref="VersionBranchRowViewModel"/>）；当前分支与 main 不可删。</summary>
+        public RelayCommand DeleteBranchCommand { get; }
+
+        /// <summary>把工具栏换成行内输入框，等待用户填新分支名。</summary>
+        public RelayCommand BeginCreateBranchCommand { get; }
+
+        /// <summary>固定 / 取消固定选中版本。</summary>
+        public RelayCommand TogglePinCommand { get; }
+
+        /// <summary>删除选中版本记录（只删快照，不动工作区文件）。</summary>
+        public RelayCommand DeleteVersionCommand { get; }
+
         public VersionRowViewModel SelectedVersion
         {
             get { return _selectedVersion; }
@@ -96,8 +140,7 @@ namespace MiaoWu.App.ViewModels
 
                 _selectedVersion = value;
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(HasSelection));
-                OnPropertyChanged(nameof(CanRestore));
+                RaiseSelectionActions();
                 CommandManager.InvalidateRequerySuggested();
 
                 if (value == null)
@@ -312,6 +355,46 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>详情区「固定 / 取消固定」按钮文案；没有选中时回落到「固定」。</summary>
+        public string PinButtonText
+        {
+            get
+            {
+                return _selectedVersion != null && _selectedVersion.IsPinned
+                    ? Strings.VersionsUnpin
+                    : Strings.VersionsPin;
+            }
+        }
+
+        public bool CanTogglePin
+        {
+            get { return CanRunCommand && _selectedVersion != null; }
+        }
+
+        /// <summary>
+        /// 「删除版本」只在非当前版本上可用；已固定的版本仍可点，点了在错误行说明要先取消固定
+        /// （按钮变灰会让用户不知道原因）。
+        /// </summary>
+        public bool CanDeleteVersion
+        {
+            get
+            {
+                return CanRunCommand
+                    && _selectedVersion != null
+                    && !_selectedVersion.IsCurrent;
+            }
+        }
+
+        /// <summary>选中项变化时要一起刷新的按钮状态与文案。</summary>
+        private void RaiseSelectionActions()
+        {
+            OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(CanRestore));
+            OnPropertyChanged(nameof(PinButtonText));
+            OnPropertyChanged(nameof(CanTogglePin));
+            OnPropertyChanged(nameof(CanDeleteVersion));
+        }
+
         public bool IsBusy
         {
             get { return _isBusy; }
@@ -322,6 +405,8 @@ namespace MiaoWu.App.ViewModels
                     OnPropertyChanged(nameof(CanRunCommand));
                     OnPropertyChanged(nameof(IsIdle));
                     OnPropertyChanged(nameof(CanRestore));
+                    OnPropertyChanged(nameof(CanTogglePin));
+                    OnPropertyChanged(nameof(CanDeleteVersion));
                     OnPropertyChanged(nameof(ShowEmpty));
                     CommandManager.InvalidateRequerySuggested();
                 }
@@ -371,6 +456,57 @@ namespace MiaoWu.App.ViewModels
         {
             get { return _branchText; }
             private set { SetProperty(ref _branchText, value); }
+        }
+
+        /// <summary>分支下拉是否展开；Popup 的 IsOpen 双向绑定它。</summary>
+        public bool IsBranchesOpen
+        {
+            get { return _isBranchesOpen; }
+            set
+            {
+                if (!SetProperty(ref _isBranchesOpen, value))
+                {
+                    return;
+                }
+
+                if (value)
+                {
+                    // 每次打开都重读一次：分支可能在另一处（设置 / 别的窗口）新建或删除。
+                    _ = RefreshBranchesAsync();
+                }
+                else
+                {
+                    // 下拉收起时顺带放弃没提交的新分支名，避免下次打开还挂着半截输入。
+                    CancelNewBranch();
+                }
+            }
+        }
+
+        /// <summary>工具栏是否处于「新建分支」行内输入态。</summary>
+        public bool IsCreatingBranch
+        {
+            get { return _isCreatingBranch; }
+            private set
+            {
+                if (SetProperty(ref _isCreatingBranch, value))
+                {
+                    OnPropertyChanged(nameof(IsBranchReading));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        /// <summary>给 XAML 的反向可见性用：不在输入态时显示分支按钮。</summary>
+        public bool IsBranchReading
+        {
+            get { return !_isCreatingBranch; }
+        }
+
+        /// <summary>新分支名的行内草稿；Enter 提交、Esc 取消。</summary>
+        public string NewBranchText
+        {
+            get { return _newBranchText; }
+            set { SetProperty(ref _newBranchText, value); }
         }
 
         public string StatusText
@@ -474,14 +610,34 @@ namespace MiaoWu.App.ViewModels
                 IReadOnlyList<VersionSnapshot> snapshots = await service.ListAsync(
                     80,
                     System.Threading.CancellationToken.None);
+                IReadOnlyList<VersionBranch> branches = null;
+                try
+                {
+                    branches = await service.ListBranchesAsync(System.Threading.CancellationToken.None);
+                }
+                catch (VersionStoreException)
+                {
+                    // 分支读不到不影响快照列表；工具栏继续显示状态里的 head 分支。
+                }
+                catch (Exception)
+                {
+                    // 同上：分支只是导航，坏掉的索引不该让整页读不出来。
+                }
 
                 HasWorkspace = true;
                 ApplyStatus(status);
+                RebuildBranches(branches);
                 RebuildRows(snapshots, status == null ? null : status.HeadSnapshotId);
                 _loaded = true;
                 _loadedWorkspacePath = workspace.Path;
 
-                if (Versions.Count == 0)
+                if (_skipAutoSelectOnce)
+                {
+                    // 刚删掉选中的版本：按约定清空选中，不要自动跳回 HEAD。
+                    _skipAutoSelectOnce = false;
+                    SelectedVersion = null;
+                }
+                else if (Versions.Count == 0)
                 {
                     SelectedVersion = null;
                 }
@@ -556,6 +712,7 @@ namespace MiaoWu.App.ViewModels
             BranchText = string.IsNullOrWhiteSpace(status.HeadBranch)
                 ? VersionBranchNames.Main
                 : status.HeadBranch;
+            _headSnapshotId = status.HeadSnapshotId;
 
             if (!status.Enabled)
             {
@@ -620,6 +777,62 @@ namespace MiaoWu.App.ViewModels
             }
 
             OnPropertyChanged(nameof(ShowEmpty));
+        }
+
+        /// <summary>用 <c>ListBranchesAsync</c> 的结果重建下拉；当前分支同步到工具栏文字。</summary>
+        private void RebuildBranches(IReadOnlyList<VersionBranch> branches)
+        {
+            Branches.Clear();
+            string current = null;
+
+            if (branches != null)
+            {
+                foreach (VersionBranch branch in branches)
+                {
+                    if (branch == null)
+                    {
+                        continue;
+                    }
+
+                    var row = new VersionBranchRowViewModel(branch);
+                    Branches.Add(row);
+                    if (row.IsCurrent)
+                    {
+                        current = row.Name;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(current))
+            {
+                BranchText = current;
+            }
+        }
+
+        /// <summary>
+        /// 打开分支下拉时重读一次分支（<c>ListBranchesAsync</c>）。失败不覆盖已有内容：
+        /// 分支只是导航，读不到时保留上次那份比清空更有用。
+        /// </summary>
+        private async System.Threading.Tasks.Task RefreshBranchesAsync()
+        {
+            IWorkspaceVersionService service = GetService();
+            if (service == null || !_hasWorkspace)
+            {
+                return;
+            }
+
+            try
+            {
+                IReadOnlyList<VersionBranch> branches =
+                    await service.ListBranchesAsync(System.Threading.CancellationToken.None);
+                RebuildBranches(branches);
+            }
+            catch (VersionStoreException)
+            {
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private async System.Threading.Tasks.Task LoadDetailAsync(VersionRowViewModel row)
@@ -912,14 +1125,367 @@ namespace MiaoWu.App.ViewModels
             await RefreshAsync();
         }
 
+        /// <summary>工具栏分支按钮：开 / 关下拉（打开时重读分支列表）。</summary>
+        private void ToggleBranches()
+        {
+            if (!CanRunCommand)
+            {
+                return;
+            }
+
+            IsBranchesOpen = !IsBranchesOpen;
+        }
+
+        /// <summary>
+        /// 进入「新建分支」行内输入态：先收下拉（关下拉会顺手放弃草稿），再清空输入。
+        /// 输入框的 Enter / Esc 由 VersionsPanelView 转成 <see cref="CommitNewBranch"/> /
+        /// <see cref="CancelNewBranch"/>。
+        /// </summary>
+        private void BeginCreateBranch()
+        {
+            if (!CanRunCommand)
+            {
+                return;
+            }
+
+            IsBranchesOpen = false;
+            NewBranchText = string.Empty;
+            ErrorText = string.Empty;
+            IsCreatingBranch = true;
+        }
+
+        /// <summary>
+        /// 提交新分支名：先过 <see cref="VersionActionPolicy.EvaluateBranchName"/>（空 / 超长 /
+        /// 非法字符 / 重名），不合格时留在输入态并在错误行说明，不改动任何状态。
+        /// </summary>
+        public void CommitNewBranch()
+        {
+            if (!IsCreatingBranch)
+            {
+                return;
+            }
+
+            VersionBranchNameProblem problem =
+                VersionActionPolicy.EvaluateBranchName(NewBranchText, BranchNames());
+            if (problem != VersionBranchNameProblem.None)
+            {
+                ErrorText = DescribeBranchProblem(problem);
+                return;
+            }
+
+            string name = NewBranchText;
+            NewBranchText = null;
+            IsCreatingBranch = false;
+            _ = CreateBranchAsync(name);
+        }
+
+        /// <summary>放弃输入（Esc / 点到别处 / 关闭下拉），不改动分支。</summary>
+        public void CancelNewBranch()
+        {
+            if (!IsCreatingBranch && NewBranchText == null)
+            {
+                return;
+            }
+
+            NewBranchText = null;
+            IsCreatingBranch = false;
+        }
+
+        private async System.Threading.Tasks.Task TogglePinAsync()
+        {
+            VersionRowViewModel row = _selectedVersion;
+            IWorkspaceVersionService service = GetService();
+            if (row == null || service == null || !CanTogglePin)
+            {
+                return;
+            }
+
+            bool pinned = !row.IsPinned;
+            IsBusy = true;
+            ErrorText = string.Empty;
+
+            try
+            {
+                await service.SetPinnedAsync(
+                    row.Id,
+                    pinned,
+                    System.Threading.CancellationToken.None);
+                StatusText = pinned ? Strings.VersionsPinnedStatus : Strings.VersionsUnpinnedStatus;
+            }
+            catch (VersionStoreException exception)
+            {
+                ErrorText = DescribeError(exception);
+            }
+            catch (Exception exception)
+            {
+                ErrorText = Strings.VersionsLoadFailed + exception.Message;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+
+            // 刷新列表并按 id 保持选中：固定状态与「已固定」标记都来自新的快照摘要。
+            await RefreshAsync();
+        }
+
+        private async System.Threading.Tasks.Task DeleteVersionAsync()
+        {
+            VersionRowViewModel row = _selectedVersion;
+            IWorkspaceVersionService service = GetService();
+            if (row == null || service == null || !CanDeleteVersion)
+            {
+                return;
+            }
+
+            VersionDeleteBlock block = VersionActionPolicy.EvaluateDelete(row.IsPinned, row.IsCurrent);
+            if (block == VersionDeleteBlock.Pinned)
+            {
+                // 固定行仍可点：明确告诉用户先取消固定，而不是让按钮变灰。
+                ErrorText = Strings.VersionsDeletePinned;
+                return;
+            }
+
+            if (block == VersionDeleteBlock.Current)
+            {
+                ErrorText = Strings.VersionsDeleteCurrent;
+                return;
+            }
+
+            string message = Strings.VersionsDeleteMessage
+                + "\n\n" + row.TimeText + " · " + row.TriggerText;
+            if (_confirm != null
+                && !_confirm(
+                    Strings.VersionsDeleteTitle,
+                    message,
+                    Strings.VersionsDeleteConfirm,
+                    Strings.Cancel,
+                    true))
+            {
+                return;
+            }
+
+            IsBusy = true;
+            ErrorText = string.Empty;
+            bool deleted = false;
+
+            try
+            {
+                await service.DeleteAsync(row.Id, System.Threading.CancellationToken.None);
+                StatusText = Strings.VersionsDeleted;
+                deleted = true;
+            }
+            catch (VersionStoreException exception)
+            {
+                ErrorText = DescribeError(exception);
+            }
+            catch (Exception exception)
+            {
+                ErrorText = Strings.VersionsLoadFailed + exception.Message;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+
+            if (!deleted)
+            {
+                return;
+            }
+
+            // 删掉的那条不再存在：先清空选中，再刷新；刷新时也不要自动跳回 HEAD。
+            SelectedVersion = null;
+            _skipAutoSelectOnce = true;
+            await RefreshAsync();
+        }
+
+        private async System.Threading.Tasks.Task CreateBranchAsync(string name)
+        {
+            IWorkspaceVersionService service = GetService();
+            if (service == null || string.IsNullOrEmpty(name))
+            {
+                return;
+            }
+
+            // 新分支默认指向当前 HEAD；没有任何版本时退到选中版本，两者都没有就提示先保存。
+            string fromId = _headSnapshotId;
+            if (string.IsNullOrEmpty(fromId) && _selectedVersion != null)
+            {
+                fromId = _selectedVersion.Id;
+            }
+
+            if (string.IsNullOrEmpty(fromId))
+            {
+                ErrorText = Strings.VersionsBranchCreateNoHead;
+                return;
+            }
+
+            IsBusy = true;
+            ErrorText = string.Empty;
+
+            try
+            {
+                await service.CreateBranchAsync(
+                    name,
+                    fromId,
+                    System.Threading.CancellationToken.None);
+                StatusText = Strings.VersionsBranchCreated(name);
+            }
+            catch (VersionStoreException exception)
+            {
+                ErrorText = DescribeError(exception);
+            }
+            catch (Exception exception)
+            {
+                ErrorText = Strings.VersionsLoadFailed + exception.Message;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+
+            await RefreshAsync();
+        }
+
+        private async System.Threading.Tasks.Task SwitchBranchAsync(VersionBranchRowViewModel branch)
+        {
+            IWorkspaceVersionService service = GetService();
+            if (branch == null || service == null || !CanRunCommand || branch.IsCurrent)
+            {
+                return;
+            }
+
+            IsBranchesOpen = false;
+
+            if (_confirm != null
+                && !_confirm(
+                    Strings.VersionsBranchSwitchTitle(branch.Name),
+                    Strings.VersionsBranchSwitchMessage,
+                    Strings.VersionsBranchSwitchConfirm,
+                    Strings.Cancel,
+                    false))
+            {
+                return;
+            }
+
+            IsBusy = true;
+            ErrorText = string.Empty;
+
+            try
+            {
+                await service.SwitchBranchAsync(
+                    branch.Name,
+                    System.Threading.CancellationToken.None);
+                StatusText = Strings.VersionsBranchSwitched(branch.Name);
+            }
+            catch (VersionStoreException exception)
+            {
+                ErrorText = DescribeError(exception);
+            }
+            catch (Exception exception)
+            {
+                ErrorText = Strings.VersionsLoadFailed + exception.Message;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+
+            await RefreshAsync();
+        }
+
+        private async System.Threading.Tasks.Task DeleteBranchAsync(VersionBranchRowViewModel branch)
+        {
+            IWorkspaceVersionService service = GetService();
+            if (branch == null || service == null || !CanRunCommand)
+            {
+                return;
+            }
+
+            if (!branch.CanDelete)
+            {
+                ErrorText = Strings.VersionsBranchDeleteBlocked;
+                return;
+            }
+
+            IsBranchesOpen = false;
+
+            if (_confirm != null
+                && !_confirm(
+                    Strings.VersionsBranchDeleteTitle(branch.Name),
+                    Strings.VersionsBranchDeleteMessage,
+                    Strings.VersionsBranchDeleteConfirm,
+                    Strings.Cancel,
+                    true))
+            {
+                return;
+            }
+
+            IsBusy = true;
+            ErrorText = string.Empty;
+
+            try
+            {
+                await service.DeleteBranchAsync(
+                    branch.Name,
+                    System.Threading.CancellationToken.None);
+                StatusText = Strings.VersionsBranchDeleted(branch.Name);
+            }
+            catch (VersionStoreException exception)
+            {
+                ErrorText = DescribeError(exception);
+            }
+            catch (Exception exception)
+            {
+                ErrorText = Strings.VersionsLoadFailed + exception.Message;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+
+            await RefreshAsync();
+        }
+
+        /// <summary>分支下拉里现有的名字（重名判定用）。</summary>
+        private IReadOnlyList<string> BranchNames()
+        {
+            var names = new List<string>(Branches.Count);
+            foreach (VersionBranchRowViewModel row in Branches)
+            {
+                names.Add(row.Name);
+            }
+
+            return names;
+        }
+
+        private static string DescribeBranchProblem(VersionBranchNameProblem problem)
+        {
+            switch (problem)
+            {
+                case VersionBranchNameProblem.Empty:
+                    return Strings.VersionsBranchNameEmpty;
+                case VersionBranchNameProblem.TooLong:
+                    return Strings.VersionsBranchNameTooLong(VersionBranchNames.MaxLength);
+                case VersionBranchNameProblem.Duplicate:
+                    return Strings.VersionsBranchNameDuplicate;
+                default:
+                    return Strings.VersionsBranchNameInvalid;
+            }
+        }
+
         private void ClearForNoWorkspace()
         {
             HasWorkspace = false;
             Versions.Clear();
+            Branches.Clear();
             Changes.Clear();
             SelectedVersion = null;
+            CancelNewBranch();
+            IsBranchesOpen = false;
             StatusText = string.Empty;
             BranchText = VersionBranchNames.Main;
+            _headSnapshotId = null;
             _loaded = false;
             _loadedWorkspacePath = null;
             OnPropertyChanged(nameof(ShowEmpty));
@@ -1034,6 +1600,47 @@ namespace MiaoWu.App.ViewModels
             {
                 return TimeText + " " + TriggerText + " " + Strings.VersionFileCount(Snapshot.FileCount);
             }
+        }
+    }
+
+    /// <summary>分支下拉的一行：名字、是否当前分支、能否删除。</summary>
+    public sealed class VersionBranchRowViewModel
+    {
+        public VersionBranchRowViewModel(VersionBranch branch)
+        {
+            Branch = branch ?? new VersionBranch();
+        }
+
+        public VersionBranch Branch { get; }
+
+        public string Name
+        {
+            get
+            {
+                return string.IsNullOrEmpty(Branch.Name) ? VersionBranchNames.Main : Branch.Name;
+            }
+        }
+
+        public bool IsCurrent
+        {
+            get { return Branch.IsCurrent; }
+        }
+
+        public bool IsMain
+        {
+            get { return string.Equals(Name, VersionBranchNames.Main, StringComparison.Ordinal); }
+        }
+
+        /// <summary>当前分支与 main 不提供删除入口；其余分支可以删（只删引用）。</summary>
+        public bool CanDelete
+        {
+            get { return !IsCurrent && !IsMain; }
+        }
+
+        /// <summary>读屏名：当前分支带一句「当前」，与勾选图标表达同一件事。</summary>
+        public string AutomationName
+        {
+            get { return IsCurrent ? Name + " · " + Strings.VersionsCurrent : Name; }
         }
     }
 

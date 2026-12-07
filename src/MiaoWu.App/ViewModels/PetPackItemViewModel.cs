@@ -9,8 +9,9 @@ namespace MiaoWu.App.ViewModels
     /// 设置 → 宠物 → 扩展动作 里的一行：一个远程动作包。
     ///
     /// 一行的状态只有四种：未安装（下载）、已安装未启用（启用 / 删除）、
-    /// 已安装已启用（停用 / 删除）、下载中（进度）。按钮文字与可见性都由
-    /// 这几个布尔量算出来，模板里不再写触发器。
+    /// 已安装已启用（停用 / 删除）、下载中（按钮文字「正在下载 N%」）。
+    /// 按钮文字与可见性都由这几个布尔量算出来，模板里不再写触发器；
+    /// 行内只留名称，下载进度不另起一行。
     /// </summary>
     public sealed class PetPackItemViewModel : ObservableObject
     {
@@ -68,27 +69,6 @@ namespace MiaoWu.App.ViewModels
             get { return Info.Title; }
         }
 
-        /// <summary>副标题：版本、体积、片段数、简介合成一行，够看就不用再点开。</summary>
-        public string Subtitle
-        {
-            get
-            {
-                string text = "v" + Info.Version.ToString(CultureInfo.InvariantCulture)
-                    + " · " + Info.SizeText;
-                if (Info.Clips > 0)
-                {
-                    text += " · " + Info.Clips + " 个动作";
-                }
-
-                if (!string.IsNullOrWhiteSpace(Info.Description))
-                {
-                    text += " · " + Info.Description;
-                }
-
-                return text;
-            }
-        }
-
         public bool Installed
         {
             get { return _installed; }
@@ -125,7 +105,7 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>下载进度 0..1，只在 Busy 时显示成百分比。</summary>
+        /// <summary>下载进度 0..1，只在 Busy 时并进按钮文字。</summary>
         public double Progress
         {
             get { return _progress; }
@@ -133,23 +113,15 @@ namespace MiaoWu.App.ViewModels
             {
                 if (SetProperty(ref _progress, value))
                 {
-                    OnPropertyChanged(nameof(Status));
+                    OnPropertyChanged(nameof(ActionText));
                 }
             }
         }
 
-        /// <summary>失败原因或下载进度；空表示没有额外信息。</summary>
+        /// <summary>失败原因；空表示没有额外信息。</summary>
         public string Status
         {
-            get
-            {
-                if (_busy)
-                {
-                    return "正在下载 " + Math.Round(_progress * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
-                }
-
-                return _status;
-            }
+            get { return _status; }
         }
 
         public bool HasStatus
@@ -173,7 +145,7 @@ namespace MiaoWu.App.ViewModels
             {
                 if (_busy)
                 {
-                    return "下载中";
+                    return "正在下载 " + Math.Round(_progress * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
                 }
 
                 return _installed ? "删除" : "下载";

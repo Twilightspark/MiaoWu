@@ -11,5 +11,11 @@ namespace MiaoWu.Core.Abstractions
 
         /// <summary>删除文件；实现应优先移入回收站。</summary>
         void Delete(string filePath);
+
+        /// <summary>
+        /// 把整个目录（连同其中所有内容）移入回收站，用于删除工作区。
+        /// 实现必须拒绝磁盘根目录；目录不存在时抛 <see cref="System.IO.DirectoryNotFoundException"/>。
+        /// </summary>
+        void DeleteDirectory(string directoryPath);
     }
 }

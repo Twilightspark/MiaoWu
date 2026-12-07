@@ -117,7 +117,7 @@
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding IsAdded}" Value="True">
                             <Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.DiffAdd}" />
-                            <Setter TargetName="SignText" Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="SignText" Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding IsRemoved}" Value="True">
                             <Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.DiffRemove}" />

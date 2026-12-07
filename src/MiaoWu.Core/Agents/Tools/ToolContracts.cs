@@ -53,14 +53,14 @@ namespace MiaoWu.Core.Agents.Tools
         public const string ScheduleView = "schedule_view";
         public const string RequestCompaction = "request_compaction";
 
-        // 子智能体（docs/07 §7）：委派 + 控制面。全部不在计划模式白名单里。
+        // 子智能体（docs/01 §16）：委派 + 控制面。全部不在计划模式白名单里。
         public const string Subagent = "subagent";
         public const string SubagentFork = "subagent_fork";
         public const string SendMessage = "send_message";
         public const string InterruptAgent = "interrupt_agent";
         public const string ListAgents = "list_agents";
 
-        // 个人知识（docs/06 §7.1）：7 个知识工具 + 2 个设置工具。
+        // 个人知识（docs/01 §15）：7 个知识工具 + 2 个设置工具。
         public const string KnowledgeSearch = "knowledge_search";
         public const string KnowledgeRead = "knowledge_read";
         public const string KnowledgeList = "knowledge_list";

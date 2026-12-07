@@ -137,6 +137,44 @@ namespace MiaoWu.Infrastructure.Workspaces
                 Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
         }
 
+        /// <summary>
+        /// 把整个目录连同内容移入回收站（删除工作区）。只做一次目录级移动，
+        /// 不逐项递归删除；磁盘根目录一律拒绝，避免把整块盘搬进回收站。
+        /// </summary>
+        public void DeleteDirectory(string directoryPath)
+        {
+            if (string.IsNullOrWhiteSpace(directoryPath))
+            {
+                throw new ArgumentException("目录路径不能为空。", nameof(directoryPath));
+            }
+
+            string target = Path.GetFullPath(directoryPath);
+            string normalized = target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string root = Path.GetPathRoot(target);
+
+            // "D:" 这种去掉分隔符后剩下的驱动器前缀与 "D:\" 是同一块盘，必须拦住。
+            if (string.IsNullOrEmpty(root)
+                || string.IsNullOrEmpty(normalized)
+                || string.Equals(target, root, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(
+                    normalized,
+                    root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("不能删除磁盘根目录。");
+            }
+
+            if (!Directory.Exists(normalized))
+            {
+                throw new DirectoryNotFoundException("工作区文件夹不存在或已被移动：" + normalized);
+            }
+
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(
+                normalized,
+                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
+
         private static FileNode CreateErrorNode(string directoryPath, int depth, string message)
         {
             return new FileNode("无法读取：" + message, directoryPath, false, depth)

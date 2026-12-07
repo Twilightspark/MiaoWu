@@ -36,6 +36,7 @@ namespace MiaoWu.App.ViewModels
         private readonly AppSettings _settings;
         private readonly AppServices _services;
         private readonly IDialogService _dialogs;
+        private readonly IFileEditor _fileEditor;
         private readonly UpdateCoordinator _updates;
         private readonly ISystemNotificationService _systemNotifications;
         private readonly PaneLayoutPolicy _layoutPolicy;
@@ -152,6 +153,7 @@ namespace MiaoWu.App.ViewModels
             Func<DateTime> now = clock ?? (() => DateTime.Now);
             _services = services;
             _dialogs = dialogs;
+            _fileEditor = fileEditor;
             _systemNotifications = systemNotifications;
             if (services != null)
             {
@@ -237,6 +239,7 @@ namespace MiaoWu.App.ViewModels
             Left.SessionDeleteRequested += OnLeftSessionDeleteRequested;
             Left.SessionExportRequested += OnLeftSessionExportRequested;
             Left.ClearSessionsRequested += OnLeftClearSessionsRequested;
+            Left.WorkspaceDeleteRequested += OnLeftWorkspaceDeleteRequested;
             Left.FileRenamed += OnLeftFileRenamed;
             Left.FileDeleted += OnLeftFileDeleted;
             Canvas.StateChanged += OnChildStateChanged;
@@ -1185,7 +1188,7 @@ namespace MiaoWu.App.ViewModels
 
             try
             {
-                // 子智能体树先停稳再删：删除会连整棵子树一起删（docs/07 §6.6），
+                // 子智能体树先停稳再删：删除会连整棵子树一起删（docs/01 §16），
                 // 运行中的子级必须先取消，否则它们的收尾会写到已经被删掉的文件上。
                 await _services.Subagents.DrainAsync(
                     e.SessionId,
@@ -1262,6 +1265,65 @@ namespace MiaoWu.App.ViewModels
             catch (Exception exception)
             {
                 Overlay.Show("清除失败", exception.Message);
+            }
+        }
+
+        private void OnLeftWorkspaceDeleteRequested(object sender, WorkspaceActionRequestedEventArgs e)
+        {
+            if (e == null)
+            {
+                return;
+            }
+
+            FireAndForget(DeleteWorkspaceAsync(e.Workspace));
+        }
+
+        /// <summary>
+        /// 删除工作区：先关停该工作区里运行中的会话，再把整个工作区文件夹移到回收站，
+        /// 移动成功后才从左栏列表里收掉。失败时保留工作区并在浮层里说明原因——
+        /// 文件夹还在，列表却没了，会让用户以为文件被删了。
+        /// </summary>
+        private async System.Threading.Tasks.Task DeleteWorkspaceAsync(WorkspaceItemViewModel workspace)
+        {
+            if (workspace == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_services != null)
+                {
+                    var sessions = _services.SessionCatalog.GetSessions(workspace.Model);
+                    foreach (SessionSummary session in sessions)
+                    {
+                        await _services.Runtime.CloseAsync(
+                            session.Id,
+                            System.Threading.CancellationToken.None);
+                    }
+                }
+
+                if (Conversation != null && workspace.Model != null
+                    && ReferenceEquals(Conversation.Workspace, workspace.Model))
+                {
+                    Conversation.Detach();
+                }
+
+                try
+                {
+                    _fileEditor.DeleteDirectory(workspace.Path);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    // 文件夹已经不在磁盘上（用户先在资源管理器里删掉了）：没有东西可搬，
+                    // 照样把列表里那条记录收掉。
+                }
+
+                Left.CompleteWorkspaceRemoval(workspace);
+            }
+            catch (Exception exception)
+            {
+                Overlay.Show("删除工作区失败", exception.Message);
             }
         }
 

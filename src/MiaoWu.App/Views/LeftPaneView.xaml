@@ -42,9 +42,15 @@
                 </MenuItem.Icon>
             </MenuItem>
             <Separator />
+            <MenuItem Header="{x:Static res:Strings.RemoveWorkspace}"
+                      Command="{Binding PlacementTarget.DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem.Icon>
+                    <Path Style="{StaticResource Icon.Menu}" Data="{StaticResource Ico.Minus}" />
+                </MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{x:Static res:Strings.DeleteWorkspace}"
                       Tag="Danger"
-                      Command="{Binding PlacementTarget.DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                      Command="{Binding PlacementTarget.DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                 <MenuItem.Icon>
                     <Path Style="{StaticResource Icon.Menu}" Data="{StaticResource Ico.Trash}" />
                 </MenuItem.Icon>
@@ -76,6 +82,9 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
             <Setter Property="Focusable" Value="True" />
+            <!-- Tab 焦点只让行内操作浮出来，不再描一圈边框：系统默认虚线框与
+                 自绘的 1.5px 焦点边都会把整行框住，视觉上像选中了一块表格。 -->
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Cursor" Value="Hand" />
             <Style.Triggers>
@@ -83,7 +92,7 @@
                     <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
                 </Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                    <Setter Property="Background" Value="{DynamicResource Brush.Hover}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -100,8 +109,7 @@
 
         <!-- 整页入口（定时任务 / 能力市场）：页面打开时用选中底，两个入口用同一套状态。 -->
         <Style x:Key="Button.NavPage" TargetType="Button" BasedOn="{StaticResource Button.NavItem}">            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-            <Setter Property="Template">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />            <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
@@ -126,11 +134,58 @@
             </Setter>
         </Style>
 
+        <!-- 新建工作区：默认是次级入口（透明 + 1px 发丝边），只有“一个工作区都没有”时
+             才升为主操作 —— 同一屏只允许一个绿色实心按钮（docs/PLAN §6.2）。 -->
+        <Style x:Key="Button.NewWorkspace" TargetType="Button" BasedOn="{StaticResource Button.Base}">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="Background" Value="{DynamicResource Brush.Transparent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.HairlineStrong}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource Radius.Row}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SelectedStrong}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <!-- 空工作区状态：这里就是唯一主操作，保持松墨实心。 -->
+                <DataTrigger Binding="{Binding HasWorkspaces}" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.OnAccent}" />
+                    <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="NavMarketIcon" TargetType="Path" BasedOn="{StaticResource Icon}">
             <Setter Property="Fill" Value="{DynamicResource Brush.Text3}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsMarketOpen}" Value="True">
-                    <Setter Property="Fill" Value="{DynamicResource Brush.Text2}" />
+                    <Setter Property="Fill" Value="{DynamicResource Brush.AccentText}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -139,7 +194,7 @@
             <Setter Property="Stroke" Value="{DynamicResource Brush.Text3}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSchedulesOpen}" Value="True">
-                    <Setter Property="Stroke" Value="{DynamicResource Brush.Text2}" />
+                    <Setter Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -148,7 +203,7 @@
             <Setter Property="Stroke" Value="{DynamicResource Brush.Text3}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsKnowledgeOpen}" Value="True">
-                    <Setter Property="Stroke" Value="{DynamicResource Brush.Text2}" />
+                    <Setter Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -158,7 +213,7 @@
         <Style x:Key="SessionRunSpinner" TargetType="Ellipse">
             <Setter Property="Width" Value="10" />
             <Setter Property="Height" Value="10" />
-            <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}" />
+            <Setter Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
             <Setter Property="StrokeThickness" Value="1.4" />
             <Setter Property="StrokeDashArray" Value="2.2 1.6" />
             <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
@@ -196,10 +251,10 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 工作区上方的功能入口：新建工作区（主题色主操作）、定时任务（时钟图标，打开任务页） -->
+        <!-- 工作区上方的功能入口：新建工作区（默认次级，空工作区时才是主操作）、定时任务 / 个人知识 -->
         <StackPanel Grid.Row="0" Margin="{StaticResource Pad.Left.Actions}">
             <Button x:Name="AddWorkspaceButton"
-                    Style="{StaticResource Button.NavAccent}"
+                    Style="{StaticResource Button.NewWorkspace}"
                     Command="{Binding AddWorkspaceCommand}"
                     ToolTip="{x:Static res:Strings.NewWorkspaceTooltip}"
                     AutomationProperties.AutomationId="AddWorkspace"
@@ -211,12 +266,12 @@
                             VerticalAlignment="Center">
                     <Path Style="{StaticResource Icon}"
                           Data="{StaticResource Ico.FolderPlus}"
-                          Fill="{DynamicResource Brush.OnAccent}" />
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     <TextBlock Margin="8,0,0,0"
                                VerticalAlignment="Center"
                                Text="{x:Static res:Strings.NewWorkspace}"
                                Style="{StaticResource Text.LeftRowLabel}"
-                               Foreground="{DynamicResource Brush.OnAccent}" />
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </StackPanel>
             </Button>
 
@@ -379,29 +434,20 @@
                                     </Border.InputBindings>
                                     <Grid Margin="{StaticResource Pad.WorkspaceRow}">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="12" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="56" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="12" />
                                         </Grid.ColumnDefinitions>
 
-                                        <Path x:Name="WorkspaceChevron"
-                                              Grid.Column="0"
-                                              Width="12"
-                                              Height="12"
-                                              Style="{StaticResource Icon}"
-                                              Data="{StaticResource Ico.ChevronRight}"
-                                              Fill="{DynamicResource Brush.Text3}" />
-
                                         <Path x:Name="WorkspaceIcon"
-                                              Grid.Column="1"
-                                              Margin="10,0,0,0"
+                                              Grid.Column="0"
                                               Style="{StaticResource Icon}"
                                               Data="{StaticResource Ico.Folder}"
                                               Fill="{DynamicResource Brush.Text3}" />
 
                                         <TextBlock x:Name="WorkspaceName"
-                                                   Grid.Column="2"
+                                                   Grid.Column="1"
                                                    Margin="8,0,8,0"
                                                    VerticalAlignment="Center"
                                                    Text="{Binding Name}"
@@ -412,7 +458,7 @@
                                                    Visibility="{Binding IsRenaming, Converter={StaticResource InverseBoolToVisibility}}" />
 
                                         <TextBox x:Name="WorkspaceNameBox"
-                                                 Grid.Column="2"
+                                                 Grid.Column="1"
                                                  Height="24"
                                                  Margin="6,0,8,0"
                                                  Padding="{StaticResource Pad.Button.Toolbar}"
@@ -424,7 +470,7 @@
                                                  LostFocus="OnInlineRenameLostFocus"
                                                  AutomationProperties.Name="{x:Static res:Strings.RenameWorkspace}" />
 
-                                        <Grid Grid.Column="3"
+                                        <Grid Grid.Column="2"
                                               HorizontalAlignment="Right"
                                               VerticalAlignment="Center">
                                             <StackPanel x:Name="WorkspaceMeta"
@@ -460,6 +506,17 @@
                                                 </Button>
                                             </StackPanel>
                                         </Grid>
+
+                                        <!-- ????????????? 20 / ?? 44 ????? -->
+                                        <Path x:Name="WorkspaceChevron"
+                                              Grid.Column="3"
+                                              Width="12"
+                                              Height="12"
+                                              HorizontalAlignment="Right"
+                                              VerticalAlignment="Center"
+                                              Style="{StaticResource Icon}"
+                                              Data="{StaticResource Ico.ChevronRight}"
+                                              Fill="{DynamicResource Brush.Text3}" />
                                     </Grid>
                                 </Border>
 
@@ -528,7 +585,7 @@
                                                                    Style="{StaticResource Text.Group}"
                                                                    Visibility="Collapsed" />
 
-                                                        <!-- 子智能体行（docs/07 §9.1）：缩进 12、24 高、状态点 6、
+                                                        <!-- 子智能体行（docs/02 §20.1）：缩进 12、24 高、状态点 6、
                                                              文字 12/17。它仍是会话行，点开就是该子会话（只读）。 -->
                                                         <Grid x:Name="SubagentContent"
                                                               Height="{StaticResource Metric.Subagent.RowHeight}"
@@ -551,7 +608,7 @@
                                                                              Height="{StaticResource Metric.Subagent.Dot}"
                                                                              HorizontalAlignment="Center"
                                                                              VerticalAlignment="Center"
-                                                                             Fill="{DynamicResource Brush.Accent}"
+                                                                             Fill="{DynamicResource Brush.AccentText}"
                                                                              Visibility="{Binding ShowSubagentRunning, Converter={StaticResource BoolToVisibility}}" />
                                                                     <Ellipse Width="{StaticResource Metric.Subagent.Dot}"
                                                                              Height="{StaticResource Metric.Subagent.Dot}"
@@ -684,7 +741,7 @@
                                                                                      HorizontalAlignment="Right"
                                                                                      VerticalAlignment="Top"
                                                                                      Margin="0,-2,-3,0"
-                                                                                     Fill="{DynamicResource Brush.Accent}"
+                                                                                     Fill="{DynamicResource Brush.AccentText}"
                                                                                      IsHitTestVisible="False"
                                                                                      Visibility="{Binding ShowSubagentBreathing, Converter={StaticResource BoolToVisibility}}" />
                                                                         </Grid>
@@ -707,7 +764,7 @@
                                                                 <Ellipse Width="6"
                                                                          Height="6"
                                                                          Margin="4,0,0,0"
-                                                                         Fill="{DynamicResource Brush.Accent}"
+                                                                         Fill="{DynamicResource Brush.AccentText}"
                                                                          Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}" />
                                                             </StackPanel>
 
@@ -899,7 +956,7 @@
                                                             <Setter TargetName="NodeName" Property="Foreground" Value="{DynamicResource Brush.Warning}" />
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsOpened}" Value="True">
-                                                            <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                                            <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
                                                             <Setter TargetName="NodeName" Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
@@ -948,7 +1005,7 @@
                                     <Setter TargetName="WorkspaceRow" Property="Background" Value="{DynamicResource Brush.Sel}" />
                                     <Setter TargetName="WorkspaceChevron" Property="Data" Value="{StaticResource Ico.ChevronDown}" />
                                     <Setter TargetName="WorkspaceIcon" Property="Data" Value="{StaticResource Ico.FolderOpen}" />
-                                    <Setter TargetName="WorkspaceIcon" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                    <Setter TargetName="WorkspaceIcon" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
                                     <Setter TargetName="WorkspaceName" Property="Foreground" Value="{DynamicResource Brush.Text}" />
                                     <Setter TargetName="WorkspaceName" Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
                                 </DataTrigger>
@@ -1045,7 +1102,7 @@
                             AutomationProperties.Name="安装更新">
                         <Path Style="{StaticResource Icon}"
                               Data="{StaticResource Ico.Download}"
-                              Fill="{DynamicResource Brush.Accent}" />
+                              Fill="{DynamicResource Brush.AccentText}" />
                     </Button>
                 </Grid>
             </StackPanel>

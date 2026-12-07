@@ -97,5 +97,34 @@ namespace MiaoWu.Tests.Workspaces
             Assert.Single(nodes);
             Assert.True(nodes[0].IsErrorRow);
         }
+
+        // 删除工作区走 DeleteDirectory（整个文件夹移入回收站），下面几条只验拒绝分支：
+        // 真正搬进回收站会污染跑测试的人的回收站，happy path 交给手动验收。
+
+        [Fact]
+        public void DeleteDirectoryRejectsDriveRoot()
+        {
+            string root = Path.GetPathRoot(_directory);
+
+            Assert.Throws<InvalidOperationException>(() => _catalog.DeleteDirectory(root));
+            Assert.Throws<InvalidOperationException>(
+                () => _catalog.DeleteDirectory(root.TrimEnd(Path.DirectorySeparatorChar)));
+            Assert.True(Directory.Exists(_directory));
+        }
+
+        [Fact]
+        public void DeleteDirectoryRejectsMissingFolder()
+        {
+            string missing = Path.Combine(_directory, "nope");
+
+            Assert.Throws<DirectoryNotFoundException>(() => _catalog.DeleteDirectory(missing));
+        }
+
+        [Fact]
+        public void DeleteDirectoryRejectsEmptyPath()
+        {
+            Assert.Throws<ArgumentException>(() => _catalog.DeleteDirectory(" "));
+            Assert.Throws<ArgumentException>(() => _catalog.DeleteDirectory(null));
+        }
     }
 }

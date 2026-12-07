@@ -14,7 +14,7 @@ using MiaoWu.Infrastructure.Tools;
 namespace MiaoWu.Infrastructure.Knowledge
 {
     /// <summary>
-    /// 编译流水线（docs/06 §6.2）：分块 → 逐块抽取严格 JSON → 匹配 / 合并 → 应用补丁 →
+    /// 编译流水线（docs/01 §15）：分块 → 逐块抽取严格 JSON → 匹配 / 合并 → 应用补丁 →
     /// 重建索引 → 追加日志 → 写任务记录。模型只产出抽取结果，所有文件写入都在宿主。
     /// </summary>
     /// <remarks>

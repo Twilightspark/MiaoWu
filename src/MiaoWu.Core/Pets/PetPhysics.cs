@@ -207,7 +207,7 @@ namespace MiaoWu.Core.Pets
     }
 
     /// <summary>
-    /// 松手速度采样：取「最近 120ms 的位移」换算成 DIP/s，和 [01 §11.4](../docs/01-pi-tech-research.md)
+    /// 松手速度采样：取「最近 120ms 的位移」换算成 DIP/s，和 [04 §11.4](../docs/04-research.md)
     /// 的「速度取最后 120ms 位移」一致。窗口被拖着走时每次移动记一个点，松手时才求速度——
     /// 中途不估算，避免手停住 300ms 再松开还被当成在甩。
     /// </summary>

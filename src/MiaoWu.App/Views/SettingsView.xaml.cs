@@ -176,6 +176,48 @@ namespace MiaoWu.App.Views
             }));
         }
 
+        /// <summary>点「关闭」或点到别处：输入框按当前文本保存，非法值由 VM 回退并提示。</summary>
+        private void OnVersionsIntervalLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (_viewModel != null)
+            {
+                _viewModel.CommitVersionsInterval();
+            }
+        }
+
+        /// <summary>「自动保存间隔」：Enter 立即提交；Esc 交给 OnPreviewKeyDown 回退。</summary>
+        private void OnVersionsIntervalKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_viewModel == null || e.Key != Key.Enter)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            _viewModel.CommitVersionsInterval();
+        }
+
+        /// <summary>「快照上限」失焦即提交，与自动保存间隔同一套口径。</summary>
+        private void OnVersionsMaxSnapshotsLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (_viewModel != null)
+            {
+                _viewModel.CommitVersionsMaxSnapshots();
+            }
+        }
+
+        /// <summary>「快照上限」：Enter 立即提交；Esc 交给 OnPreviewKeyDown 回退。</summary>
+        private void OnVersionsMaxSnapshotsKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_viewModel == null || e.Key != Key.Enter)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            _viewModel.CommitVersionsMaxSnapshots();
+        }
+
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (e.NewValue is bool && (bool)e.NewValue)
@@ -204,6 +246,19 @@ namespace MiaoWu.App.Views
                         PetSizeValue.Focus();
                     }
 
+                    return;
+                }
+
+                // 版本历史的两个数字输入同理：Esc 只把文本回退成配置值，不关设置浮层。
+                if (VersionsIntervalBox != null && VersionsIntervalBox.IsKeyboardFocusWithin)
+                {
+                    viewModel.CancelVersionsIntervalEdit();
+                    return;
+                }
+
+                if (VersionsMaxSnapshotsBox != null && VersionsMaxSnapshotsBox.IsKeyboardFocusWithin)
+                {
+                    viewModel.CancelVersionsMaxSnapshotsEdit();
                     return;
                 }
 

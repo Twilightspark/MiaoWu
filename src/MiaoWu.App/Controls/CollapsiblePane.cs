@@ -33,7 +33,7 @@ namespace MiaoWu.App.Controls
             nameof(DurationMilliseconds),
             typeof(double),
             typeof(CollapsiblePane),
-            new PropertyMetadata(180d));
+            new PropertyMetadata(200d));
 
         private bool _initialized;
 
@@ -154,7 +154,7 @@ namespace MiaoWu.App.Controls
                 From = from,
                 To = to,
                 Duration = TimeSpan.FromMilliseconds(DurationMilliseconds),
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut },
                 FillBehavior = FillBehavior.HoldEnd
             };
 

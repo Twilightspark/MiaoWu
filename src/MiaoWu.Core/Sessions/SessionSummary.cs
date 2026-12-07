@@ -27,7 +27,7 @@ namespace MiaoWu.Core.Sessions
 
         public bool HasPendingApproval { get; set; }
 
-        // ---- 子智能体（docs/07 §9.1）：左栏父行下面的内联子树与中栏面包屑都读这些字段 ----
+        // ---- 子智能体（docs/02 §20.1）：左栏父行下面的内联子树与中栏面包屑都读这些字段 ----
 
         /// <summary>会话种类：<see cref="ConversationKind.Root"/> / Fork / Subagent。</summary>
         public ConversationKind Kind { get; set; }

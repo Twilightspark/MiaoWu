@@ -106,7 +106,7 @@
             <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.OnAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.OnDanger}" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -201,7 +201,7 @@
                     <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsPlanMode}" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -224,7 +224,7 @@
             <Setter Property="Fill" Value="{DynamicResource Brush.Text3}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsRunning}" Value="True">
-                    <Setter Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                    <Setter Property="Fill" Value="{DynamicResource Brush.AccentText}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsFailed}" Value="True">
                     <Setter Property="Fill" Value="{DynamicResource Brush.Danger}" />
@@ -450,7 +450,7 @@
                       VerticalAlignment="Center"
                       Style="{StaticResource Icon}"
                       Data="{StaticResource Ico.Check}"
-                      Fill="{DynamicResource Brush.Accent}"
+                      Fill="{DynamicResource Brush.AccentText}"
                       Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
             </Grid>
         </DataTemplate>
@@ -1150,7 +1150,7 @@
 
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right">
                     <Border Padding="{StaticResource Pad.Bubble}"
-                            Background="{DynamicResource Brush.Tab}"
+                            Background="{DynamicResource Brush.InfoSoft}"
                             CornerRadius="{StaticResource Radius.Bubble}"
                             Visibility="{Binding ShowBubble, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
@@ -1316,7 +1316,7 @@
                                   Height="14"
                                   Style="{StaticResource Icon}"
                                   Data="{StaticResource Ico.Retry}"
-                                  Fill="{DynamicResource Brush.Accent}" />
+                                  Fill="{DynamicResource Brush.AccentText}" />
                         </Button>
                     </StackPanel>
 
@@ -1477,7 +1477,7 @@
 
                 <Border Margin="0,4,0,0"
                         Padding="{StaticResource Pad.Chat.Body}"
-                        Background="{DynamicResource Brush.CodeBackground}"
+                        Background="{DynamicResource Brush.AccentSoft}"
                         CornerRadius="{StaticResource Radius.Code}"
                         Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
@@ -1645,7 +1645,7 @@
         </DataTemplate>
 
         <!-- 错误/提示卡：只留一条左侧色条与两行字，不再占一张大卡片 -->
-        <!-- 子智能体完成通知 / 同树来话（docs/07 §9.3）：左对齐、24 高、纯文本行，
+        <!-- 子智能体完成通知 / 同树来话（docs/02 §20.3）：左对齐、24 高、纯文本行，
              绝不能画成用户右气泡（用户没说过这句话）。展开才看完整正文。 -->
         <DataTemplate DataType="{x:Type vm:SubagentNoticeChatItemViewModel}">
             <StackPanel Margin="{StaticResource Margin.Chat.Notice}">
@@ -1670,7 +1670,7 @@
                               VerticalAlignment="Center"
                               Style="{StaticResource Chat.Icon}"
                               Data="{StaticResource Ico.Tasks}"
-                              Fill="{DynamicResource Brush.Text3}" />
+                              Fill="{DynamicResource Brush.Ai}" />
 
                         <TextBlock Grid.Column="1"
                                    VerticalAlignment="Center"
@@ -1845,7 +1845,7 @@
                                      HorizontalAlignment="Right"
                                      VerticalAlignment="Top"
                                      Margin="0,-1,-2,0"
-                                     Fill="{DynamicResource Brush.Accent}"
+                                     Fill="{DynamicResource Brush.AccentText}"
                                      IsHitTestVisible="False"
                                      Visibility="{Binding IsAnyJobRunning, Converter={StaticResource BoolToVisibility}}">
                                 <Ellipse.Triggers>
@@ -2060,20 +2060,31 @@
                     Margin="{StaticResource Margin.ContentColumn}"
                     HorizontalAlignment="Stretch"
                     Visibility="{Binding IsReadOnlySubagent, Converter={StaticResource InverseBoolToVisibility}}">
+            <!-- 猫章 40 + 展示标题 + 一句副标题；标题只在欢迎态 / 引导 / 关于出现。 -->
             <StackPanel Margin="0,0,0,24"
                         HorizontalAlignment="Center"
-                        Orientation="Horizontal"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <Image Width="{StaticResource Metric.Icon.Brand}"
-                       Height="{StaticResource Metric.Icon.Brand}"
-                       VerticalAlignment="Center"
-                       RenderOptions.BitmapScalingMode="HighQuality"
-                       Source="pack://application:,,,/MiaoWu;component/Assets/Branding/MiaoWu.ico" />
+                <Border Width="40"
+                        Height="40"
+                        HorizontalAlignment="Center"
+                        Background="{DynamicResource Brush.PaperRaised}"
+                        BorderBrush="{DynamicResource Brush.HairlineStrong}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource Radius.Card}">
+                    <Image Margin="3"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Source="pack://application:,,,/MiaoWu;component/Assets/Branding/MiaoWu.ico" />
+                </Border>
                 <TextBlock x:Name="WelcomeTitle"
-                           Margin="10,0,0,0"
-                           VerticalAlignment="Center"
+                           Margin="0,18,0,0"
+                           HorizontalAlignment="Center"
                            Text="{Binding EmptyTitle}"
-                           Style="{StaticResource Text.H1}" />
+                           Style="{StaticResource Text.Display}" />
+                <TextBlock Margin="0,6,0,0"
+                           HorizontalAlignment="Center"
+                           Text="{Binding EmptySubtitle}"
+                           Style="{StaticResource Text.Empty}"
+                           Foreground="{DynamicResource Brush.Text2}" />
             </StackPanel>
 
             <!-- 排队条：运行中继续发送的消息在输入卡上方等，不再直接插进消息流。
@@ -2276,7 +2287,7 @@
                                                           Height="{StaticResource Metric.Chat.Icon}"
                                                           Stretch="Uniform"
                                                           Data="{StaticResource Ico.Check}"
-                                                          Fill="{DynamicResource Brush.Accent}" />
+                                                          Fill="{DynamicResource Brush.AccentText}" />
                                                 </Button>
                                                 <Button Style="{StaticResource Composer.QueueAction}"
                                                         Command="{Binding DataContext.CancelQueuedPromptEditCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
@@ -2299,27 +2310,26 @@
                 </StackPanel>
             </Border>
 
-            <!-- 输入框：正文 + 工具行。工作区入口在左栏，权限说明不占常驻位置。 -->
-            <Border x:Name="RightInputShell"
-                    Height="{StaticResource Metric.Input.Height}"
-                    Padding="{StaticResource Pad.Input}">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line3}" />
-                    <Setter Property="BorderThickness" Value="1" />
-                    <Setter Property="CornerRadius" Value="{StaticResource Radius.Input}" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=ComposerBox}" Value="True">
-                            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                        </DataTrigger>
-                        <!-- 有排队条时输入卡只圆下沿，与队列条拼成同一张卡。 -->
-                        <DataTrigger Binding="{Binding HasQueuedPrompts}" Value="True">
-                            <Setter Property="CornerRadius" Value="{StaticResource Radius.InputBottom}" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
+            <!-- 输入卡：全屏唯一的「雾光板」。键盘焦点不画外环（全应用统一无焦点边框），
+                 材质由 GlassSurface 按 ui.material 档位计算，纸感档自动退回不透明纸面。 -->
+            <Grid>
+                <controls:GlassSurface x:Name="RightInputShell"
+                        Height="{StaticResource Metric.Input.Height}"
+                        Padding="{StaticResource Pad.Input}"
+                        Level="Glass"
+                        Elevation="2"
+                        CornerRadius="{StaticResource Radius.Input}">
+                    <controls:GlassSurface.Style>
+                        <Style TargetType="controls:GlassSurface"
+                               BasedOn="{StaticResource {x:Type controls:GlassSurface}}">
+                            <Style.Triggers>
+                                <!-- 有排队条时输入卡只圆下沿，与队列条拼成同一张卡。 -->
+                                <DataTrigger Binding="{Binding HasQueuedPrompts}" Value="True">
+                                    <Setter Property="CornerRadius" Value="{StaticResource Radius.InputBottom}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </controls:GlassSurface.Style>
 
             <Grid>
                 <Grid.RowDefinitions>
@@ -2482,7 +2492,7 @@
                               Height="12"
                               Style="{StaticResource Icon}"
                               Data="{StaticResource Ico.Stop}"
-                              Fill="{DynamicResource Brush.OnAccent}" />
+                              Fill="{DynamicResource Brush.OnDanger}" />
                     </Button>
                 </Grid>
 
@@ -2769,11 +2779,12 @@
                         ToolTip="请先在左栏选择工作区"
                         Visibility="{Binding HasWorkspace, Converter={StaticResource InverseBoolToVisibility}}"
                         AutomationProperties.Name="未选择工作区，输入不可用" />
+                </Grid>
+                </controls:GlassSurface>
             </Grid>
-        </Border>
         </StackPanel>
 
-        <!-- 子智能体会话只读条（docs/07 §9.2）：28 高、12px tertiary，占输入卡的位置，
+        <!-- 子智能体会话只读条（docs/02 §20.2）：28 高、12px tertiary，占输入卡的位置，
              不挤读数行。输入卡在只读时整体隐藏。 -->
         <Border x:Name="SubagentReadOnlyBar"
                 Grid.Row="2"
@@ -2862,7 +2873,7 @@
                                      Height="12"
                                      Stroke="{DynamicResource Brush.Line3}"
                                      StrokeThickness="{StaticResource Metric.Icon.Stroke}" />
-                            <Path Stroke="{DynamicResource Brush.Accent}"
+                            <Path Stroke="{DynamicResource Brush.AccentText}"
                                   StrokeThickness="{StaticResource Metric.Icon.Stroke}"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
@@ -2952,7 +2963,7 @@
                                            VerticalAlignment="Center"
                                            Text="{Binding ComposerDock.ContextTitleRight}"
                                            Style="{StaticResource Composer.DockPanelTitle}"
-                                           Foreground="{DynamicResource Brush.Accent}" />
+                                           Foreground="{DynamicResource Brush.AccentText}" />
                             </Grid>
                             <TextBlock Margin="0,2,0,0"
                                        Text="{Binding ComposerDock.ContextRatioText}"

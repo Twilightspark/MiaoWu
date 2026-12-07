@@ -263,7 +263,7 @@ related: [kn_entity_transformer]
   `reports\<date>-<name>.md`；需要归档时再 `knowledge_write` 写成 `synthesis`。
 - 模板不参与语义冲突检查，只做 KL-21。
 
-周报模板结构见 `docs/06-personal-knowledge.md` 附录 C；变量通常是
+周报模板结构见 `docs/01-features.md` 附录 C；变量通常是
 `period_start` / `period_end` / `audience`。
 
 ---

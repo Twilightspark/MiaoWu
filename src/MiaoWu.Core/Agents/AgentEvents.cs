@@ -202,7 +202,7 @@ namespace MiaoWu.Core.Agents
         public IReadOnlyList<AgentQueuedInput> Items { get; set; }
     }
 
-    // ---- 子智能体生命周期事件（docs/07 §5.6）----
+    // ---- 子智能体生命周期事件（docs/01 §16）----
     //
     // 与 DSH 的 subagent/start、subagent/end 对齐：成对、按 runId 关联，
     // **只供观察，不写进 JSONL**（目录树与冷恢复由 catalog / descriptor 重建）。

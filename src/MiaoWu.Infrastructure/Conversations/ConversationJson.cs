@@ -737,7 +737,7 @@ namespace MiaoWu.Infrastructure.Conversations
             }
         }
 
-        // ---- 子智能体记录（docs/07 §5）：扁平信封，不引入 data 子对象 ----
+        // ---- 子智能体记录（docs/01 §16）：扁平信封，不引入 data 子对象 ----
 
         /// <summary>一条 <c>subagent.catalog</c>（父日志，成员关系）。</summary>
         public static JsonValue WriteSubagentCatalog(MiaoWu.Core.Agents.Subagents.SubagentCatalogEntry entry)

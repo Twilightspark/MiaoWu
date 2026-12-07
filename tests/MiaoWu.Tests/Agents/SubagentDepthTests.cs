@@ -5,7 +5,7 @@ using Xunit;
 namespace MiaoWu.Tests.Agents
 {
     /// <summary>
-    /// 委派深度的解析与校验（docs/07 §2.4）：根 0、直接子级 1，上限夹到 0–4，
+    /// 委派深度的解析与校验（docs/04 §12.4）：根 0、直接子级 1，上限夹到 0–4，
     /// 超限时抛 <c>subagent_depth_exceeded</c>——工具仍然可见，由运行时拒绝。
     /// </summary>
     public sealed class SubagentDepthTests

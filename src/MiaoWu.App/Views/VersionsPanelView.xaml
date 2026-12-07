@@ -44,6 +44,38 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- 分支下拉的一行：与菜单行同高（Metric.Menu.RowHeight），悬停一层浅底，
+             勾选图标贴右缘；不抢键盘焦点（下拉本身用鼠标 / Tab 到工具栏按钮）。 -->
+        <Style x:Key="BranchMenuRow" TargetType="Button" BasedOn="{StaticResource Button.Base}">
+            <Setter Property="Height" Value="{StaticResource Metric.Menu.RowHeight}" />
+            <Setter Property="Padding" Value="{StaticResource Pad.MenuItem}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource Radius.MenuItem}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -71,26 +103,66 @@
                       Stroke="{DynamicResource Brush.Text3}"
                       Data="{StaticResource Ico.History}" />
 
-                <StackPanel Grid.Column="1"
-                            Margin="8,0,8,0"
-                            VerticalAlignment="Center"
-                            Orientation="Horizontal">
-                    <TextBlock Text="{Binding BranchText}"
-                               Style="{StaticResource Text.ListRow}"
-                               FontWeight="{StaticResource Font.Weight.Medium}"
-                               Foreground="{DynamicResource Brush.Text}" />
-                    <TextBlock Margin="8,0,0,0"
-                               VerticalAlignment="Center"
-                               Text="{x:Static res:Strings.VersionsTitle}"
-                               Style="{StaticResource Text.Meta}"
-                               Foreground="{DynamicResource Brush.Text3}" />
-                    <TextBlock Margin="10,0,0,0"
-                               VerticalAlignment="Center"
-                               Text="{x:Static res:Strings.Loading}"
-                               Style="{StaticResource Text.Meta}"
-                               Foreground="{DynamicResource Brush.Text3}"
-                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
-                </StackPanel>
+                <Grid Grid.Column="1"
+                      Margin="8,0,8,0"
+                      VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"
+                                Visibility="{Binding IsBranchReading, Converter={StaticResource BoolToVisibility}}">
+                        <!-- 分支文字是下拉按钮：点开列出所有分支，当前分支打勾。 -->
+                        <Button x:Name="BranchButton"
+                                Style="{StaticResource Button.Toolbar}"
+                                Padding="4,0"
+                                Command="{Binding ToggleBranchesCommand}"
+                                ToolTip="{x:Static res:Strings.VersionsBranchToolTip}"
+                                AutomationProperties.Name="{x:Static res:Strings.VersionsBranchListAutomation}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding BranchText}"
+                                           Style="{StaticResource Text.ListRow}"
+                                           FontWeight="{StaticResource Font.Weight.Medium}"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                                <Path Margin="4,0,0,0"
+                                      Width="12"
+                                      Height="12"
+                                      VerticalAlignment="Center"
+                                      Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.ChevronDown}"
+                                      Fill="{DynamicResource Brush.Text3}" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Text="{x:Static res:Strings.VersionsTitle}"
+                                   Style="{StaticResource Text.Meta}"
+                                   Foreground="{DynamicResource Brush.Text3}" />
+                        <TextBlock Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Text="{x:Static res:Strings.Loading}"
+                                   Style="{StaticResource Text.Meta}"
+                                   Foreground="{DynamicResource Brush.Text3}"
+                                   Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <!-- 新建分支：工具栏内联输入框，Enter 提交、Esc 取消；名字校验交给
+                         VersionBranchNames（VersionActionPolicy.EvaluateBranchName）。 -->
+                    <StackPanel Orientation="Horizontal"
+                                Visibility="{Binding IsCreatingBranch, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock VerticalAlignment="Center"
+                                   Text="{x:Static res:Strings.VersionsBranchCreateName}"
+                                   Style="{StaticResource Text.Meta}"
+                                   Foreground="{DynamicResource Brush.Text3}" />
+                        <TextBox x:Name="NewBranchBox"
+                                 Width="132"
+                                 Height="24"
+                                 Margin="6,0,0,0"
+                                 Padding="4,0"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding NewBranchText, UpdateSourceTrigger=PropertyChanged}"
+                                 PreviewKeyDown="OnNewBranchKeyDown"
+                                 LostKeyboardFocus="OnNewBranchLostFocus"
+                                 IsVisibleChanged="OnNewBranchBoxVisibleChanged"
+                                 AutomationProperties.Name="{x:Static res:Strings.VersionsBranchCreateName}" />
+                    </StackPanel>
+                </Grid>
 
                 <StackPanel Grid.Column="2"
                             Orientation="Horizontal"
@@ -120,6 +192,106 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        <!-- 分支下拉：贴工具栏分支按钮的下缘展开，当前分支打勾；点另一条分支先确认再切换，
+             行尾垃圾桶删除分支（当前分支与 main 不显示，删除前同样确认）。 -->
+        <Popup x:Name="BranchesPopup"
+               Placement="Bottom"
+               PlacementTarget="{Binding ElementName=BranchButton}"
+               DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+               AllowsTransparency="True"
+               StaysOpen="False"
+               Focusable="False"
+               PopupAnimation="{DynamicResource {x:Static SystemParameters.MenuPopupAnimationKey}}"
+               IsOpen="{Binding IsBranchesOpen, Mode=TwoWay}">
+            <Border Background="Transparent"
+                    BorderBrush="{DynamicResource Brush.MenuHairline}"
+                    BorderThickness="{StaticResource Thickness.MenuHairline}"
+                    CornerRadius="{StaticResource Radius.MenuHairline}"
+                    SnapsToDevicePixels="False"
+                    UseLayoutRounding="False">
+                <Border Style="{StaticResource Menu.Surface}"
+                        MinWidth="208"
+                        Padding="5">
+                    <StackPanel>
+                        <TextBlock Margin="8,2,8,4"
+                                   Text="{x:Static res:Strings.VersionsBranchHeader}"
+                                   Style="{StaticResource Text.Meta}"
+                                   Foreground="{DynamicResource Brush.Text3}" />
+
+                        <ScrollViewer MaxHeight="240"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Branches}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Button Grid.Column="0"
+                                                    Style="{StaticResource BranchMenuRow}"
+                                                    Command="{Binding DataContext.SwitchBranchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    AutomationProperties.Name="{Binding AutomationName}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               VerticalAlignment="Center"
+                                                               Text="{Binding Name}"
+                                                               Style="{StaticResource Text.ListRow}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <Path Grid.Column="1"
+                                                          Width="12"
+                                                          Height="12"
+                                                          Margin="6,0,0,0"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource Icon}"
+                                                          Data="{StaticResource Ico.Check}"
+                                                          Fill="{DynamicResource Brush.AccentText}"
+                                                          Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}" />
+                                                </Grid>
+                                            </Button>
+
+                                            <Button Grid.Column="1"
+                                                    Style="{StaticResource Button.Icon}"
+                                                    Width="22"
+                                                    Height="22"
+                                                    Command="{Binding DataContext.DeleteBranchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="{x:Static res:Strings.VersionsBranchDeleteToolTip}"
+                                                    AutomationProperties.Name="{x:Static res:Strings.VersionsBranchDelete}"
+                                                    Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}">
+                                                <Path Width="12"
+                                                      Height="12"
+                                                      Style="{StaticResource Icon}"
+                                                      Data="{StaticResource Ico.Trash}"
+                                                      Fill="{DynamicResource Brush.Text3}" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Separator Style="{StaticResource Menu.Separator}" />
+
+                        <Button Style="{StaticResource BranchMenuRow}"
+                                Command="{Binding BeginCreateBranchCommand}"
+                                AutomationProperties.Name="{x:Static res:Strings.VersionsBranchCreate}">
+                            <TextBlock Text="{x:Static res:Strings.VersionsBranchCreate}"
+                                       Style="{StaticResource Text.ListRow}" />
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Popup>
 
         <Border Grid.Row="1"
                 Padding="14,6"
@@ -168,17 +340,29 @@
                                            Foreground="{DynamicResource Brush.Text3}" />
                             </StackPanel>
 
-                            <Border Grid.Column="1"
-                                    Margin="8,0,0,0"
-                                    Padding="6,1"
-                                    VerticalAlignment="Center"
-                                    Background="{DynamicResource Brush.AccentSoft}"
-                                    CornerRadius="{StaticResource Radius.Button}"
-                                    Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{x:Static res:Strings.VersionsCurrent}"
-                                           Style="{StaticResource Text.Chip}"
-                                           Foreground="{DynamicResource Brush.Accent}" />
-                            </Border>
+                            <StackPanel Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal">
+                                <!-- 已固定的版本不会被自动清理，行内给一个中性的「已固定」标记。 -->
+                                <Border Padding="6,1"
+                                        Background="{DynamicResource Brush.Tab}"
+                                        CornerRadius="{StaticResource Radius.Button}"
+                                        Visibility="{Binding IsPinned, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{x:Static res:Strings.VersionsPinnedBadge}"
+                                               Style="{StaticResource Text.Chip}"
+                                               Foreground="{DynamicResource Brush.Text2}" />
+                                </Border>
+                                <Border Margin="6,0,0,0"
+                                        Padding="6,1"
+                                        Background="{DynamicResource Brush.AccentSoft}"
+                                        CornerRadius="{StaticResource Radius.Button}"
+                                        Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{x:Static res:Strings.VersionsCurrent}"
+                                               Style="{StaticResource Text.Chip}"
+                                               Foreground="{DynamicResource Brush.AccentText}" />
+                                </Border>
+                            </StackPanel>
                         </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -387,16 +571,64 @@
 
                 <Grid Grid.Row="4" Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0"
+
+                    <!-- 版本级操作：固定 / 取消固定（固定版本不参与自动清理），删除这一条记录。
+                         删除只删快照，工作区文件不动；确认弹窗里再说明一遍。 -->
+                    <StackPanel Grid.Column="0"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <Button Style="{StaticResource Button.Toolbar}"
+                                Command="{Binding TogglePinCommand}"
+                                ToolTip="{Binding PinButtonText}"
+                                AutomationProperties.Name="{Binding PinButtonText}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="12"
+                                      Height="12"
+                                      VerticalAlignment="Center"
+                                      Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.Pin}"
+                                      Fill="{DynamicResource Brush.Text2}" />
+                                <TextBlock Margin="4,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding PinButtonText}"
+                                           Style="{StaticResource Text.Chip}"
+                                           Foreground="{DynamicResource Brush.Text2}" />
+                            </StackPanel>
+                        </Button>
+                        <Button Margin="4,0,0,0"
+                                Style="{StaticResource Button.Toolbar}"
+                                Command="{Binding DeleteVersionCommand}"
+                                ToolTip="{x:Static res:Strings.VersionsDeleteMessage}"
+                                AutomationProperties.Name="{x:Static res:Strings.VersionsDelete}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="12"
+                                      Height="12"
+                                      VerticalAlignment="Center"
+                                      Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.Trash}"
+                                      Fill="{DynamicResource Brush.Danger}" />
+                                <TextBlock Margin="4,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Text="{x:Static res:Strings.VersionsDelete}"
+                                           Style="{StaticResource Text.Chip}"
+                                           Foreground="{DynamicResource Brush.Danger}" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="1"
+                               Margin="10,0"
                                VerticalAlignment="Center"
                                Text="{x:Static res:Strings.Loading}"
                                Style="{StaticResource Text.Meta}"
                                Foreground="{DynamicResource Brush.Text3}"
                                Visibility="{Binding IsDetailLoading, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Grid.Column="1"
+
+                    <Button Grid.Column="2"
                             Style="{StaticResource Button.Primary}"
                             Command="{Binding RestoreCommand}"
                             Content="{x:Static res:Strings.VersionsRestore}"

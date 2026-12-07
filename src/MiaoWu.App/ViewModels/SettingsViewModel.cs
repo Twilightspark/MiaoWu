@@ -11,11 +11,13 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using MiaoWu.App.Mvvm;
+using MiaoWu.App.Resources;
 using MiaoWu.App.Services;
 using MiaoWu.Core;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Knowledge;
+using MiaoWu.Core.Layout;
 using MiaoWu.Core.Models;
 using MiaoWu.Core.Pets;
 using MiaoWu.Core.Settings;
@@ -178,14 +180,50 @@ namespace MiaoWu.App.ViewModels
         public string Title { get; }
     }
 
+    /// <summary>
+    /// 设置页「磁盘上限」下拉的一项：显示 GB，写回 <c>agent.versions.maxBytes</c> 时换算成字节。
+    /// </summary>
+    public sealed class VersionMaxBytesChoice
+    {
+        public VersionMaxBytesChoice(int gigabytes, string title)
+        {
+            Gigabytes = gigabytes;
+            Title = title;
+        }
+
+        public int Gigabytes { get; }
+
+        public string Title { get; }
+
+        public long Bytes
+        {
+            get { return VersionStorageSizes.ToBytes(Gigabytes); }
+        }
+    }
+
+    /// <summary>
+    /// 设置页「界面材质」下拉的一项：<see cref="Value"/> 是写回 <c>ui.material</c> 的值，
+    /// 空串表示跟随系统能力。
+    /// </summary>
+    public sealed class MaterialModeChoice
+    {
+        public MaterialModeChoice(string value, string title)
+        {
+            Value = value ?? string.Empty;
+            Title = title;
+        }
+
+        public string Value { get; }
+
+        public string Title { get; }
+    }
+
     /// <summary>添加供应商表单的两种入口。</summary>
     public enum ProviderFormMode
     {
         ThirdParty,
         Custom
-    }
-
-    public sealed class ProviderFormModeChoice
+    }    public sealed class ProviderFormModeChoice
     {
         public ProviderFormModeChoice(ProviderFormMode mode, string title)
         {
@@ -255,6 +293,8 @@ namespace MiaoWu.App.ViewModels
         private bool _isFetchingPetPacks;
         private bool _isPetSizeEditing;
         private string _petSizeEditText;
+        private string _versionsIntervalText;
+        private string _versionsMaxSnapshotsText;
 
         public SettingsViewModel(
             AppServices app,
@@ -369,6 +409,32 @@ namespace MiaoWu.App.ViewModels
 
             PresetChoices = presets;
 
+            // 工作区版本历史的磁盘上限：1 / 2 / 5 / 10 GB 四档（写 agent.versions.maxBytes）。
+            var versionBytes = new List<VersionMaxBytesChoice>();
+            foreach (int gigabytes in VersionStorageSizes.Gigabytes)
+            {
+                versionBytes.Add(new VersionMaxBytesChoice(
+                    gigabytes,
+                    Strings.VersionsSettingsGb(gigabytes)));
+            }
+
+            VersionMaxBytesOptions = versionBytes;
+
+            // 界面材质：空串 = 跟随系统能力，其余写 paper / mist / glass。
+            MaterialOptions = new[]
+            {
+                new MaterialModeChoice(MaterialModes.AutoValue, Strings.SettingsMaterialAuto),
+                new MaterialModeChoice(
+                    MaterialModes.ToConfigValue(MaterialMode.Paper),
+                    Strings.SettingsMaterialPaper),
+                new MaterialModeChoice(
+                    MaterialModes.ToConfigValue(MaterialMode.Mist),
+                    Strings.SettingsMaterialMist),
+                new MaterialModeChoice(
+                    MaterialModes.ToConfigValue(MaterialMode.Glass),
+                    Strings.SettingsMaterialGlass)
+            };
+
             _selectedPage = Pages[0];
 
             SelectPageCommand = new RelayCommand(parameter => SelectPage(parameter as SettingsNavItem));
@@ -390,6 +456,7 @@ namespace MiaoWu.App.ViewModels
                 _updates.PropertyChanged += OnUpdateCoordinatorChanged;
             }
 
+            RefreshVersionSettings();
             ReloadProviders();
         }
 
@@ -447,6 +514,18 @@ namespace MiaoWu.App.ViewModels
         /// <summary>设置页里列出的远程动作包；打开宠物页时按索引刷新一次。</summary>
         public ObservableCollection<PetPackItemViewModel> PetPacks { get; }
 
+        /// <summary>「版本历史」开关：与自动更新共用同一份「开 / 关」选项。</summary>
+        public IReadOnlyList<AutoUpdateChoice> VersionEnabledOptions
+        {
+            get { return AutoUpdateOptions; }
+        }
+
+        /// <summary>「磁盘上限」下拉：1 / 2 / 5 / 10 GB。</summary>
+        public IReadOnlyList<VersionMaxBytesChoice> VersionMaxBytesOptions { get; }
+
+        /// <summary>「界面材质」三档 + 自动。</summary>
+        public IReadOnlyList<MaterialModeChoice> MaterialOptions { get; }
+
         public IReadOnlyList<ProviderFormModeChoice> ProviderFormModeOptions { get; }
 
         public IReadOnlyList<ProviderPresetChoice> PresetChoices { get; }
@@ -500,6 +579,12 @@ namespace MiaoWu.App.ViewModels
                     CancelPetSizeEdit();
                     // 知识库位置可能在别的入口改过（迁移后刷新）；打开设置时重读一次。
                     OnPropertyChanged(nameof(KnowledgeRootDisplay));
+                    // 工作区版本历史四行同理：settings_set 工具也能改 agent.versions。
+                    RefreshVersionSettings();
+                    // 界面材质可能被托盘 / 其它入口改过；高对比状态也在这里重算一次。
+                    OnPropertyChanged(nameof(SelectedMaterial));
+                    OnPropertyChanged(nameof(IsMaterialRowEnabled));
+                    OnPropertyChanged(nameof(MaterialTooltip));
                     // 打开设置时如果正停在宠物页，也当作「打开宠物页」刷新一次扩展动作索引。
                     if (IsPetPage)
                     {
@@ -679,7 +764,7 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        // ---- 子智能体（docs/07 §8）：开关 / 委派深度 / 同时在线上限 / 通知文案语言 ----
+        // ---- 子智能体（docs/01 §16）：开关 / 委派深度 / 同时在线上限 / 通知文案语言 ----
 
         /// <summary>子智能体开关：关掉后 subagent 系列工具不注册（模型看不到）。</summary>
         public AutoUpdateChoice SelectedSubagentEnabled
@@ -1374,6 +1459,264 @@ namespace MiaoWu.App.ViewModels
 
             SaveSettings();
             _app.NotifyPetSettingsChanged();
+        }
+
+        // ---- 工作区版本历史（versions-ui，docs/03 §19.6）----
+
+        /// <summary>「版本历史」开关：写 agent.versions.enabled，保存即生效。</summary>
+        public AutoUpdateChoice SelectedVersionsEnabled
+        {
+            get
+            {
+                bool current = _app.Settings.Agent.Versions.Enabled;
+                foreach (AutoUpdateChoice choice in VersionEnabledOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return VersionEnabledOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Versions.Enabled == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Versions.Enabled = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>
+        /// 「磁盘上限」：写 agent.versions.maxBytes。配置里可能是 3 GB 这类中间值时，
+        /// 下拉显示最接近的一档（不碰它就不回写，避免只看一眼设置页就改掉配置）。
+        /// </summary>
+        public VersionMaxBytesChoice SelectedVersionsMaxBytes
+        {
+            get
+            {
+                int gigabytes = VersionStorageSizes.NearestGigabytes(
+                    _app.Settings.Agent.Versions.MaxBytes);
+                foreach (VersionMaxBytesChoice choice in VersionMaxBytesOptions)
+                {
+                    if (choice.Gigabytes == gigabytes)
+                    {
+                        return choice;
+                    }
+                }
+
+                return VersionMaxBytesOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.Versions.MaxBytes == value.Bytes)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.Versions.MaxBytes = value.Bytes;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>「自动保存间隔」输入框的文本（分钟），Enter / 失焦时提交。</summary>
+        public string VersionsIntervalText
+        {
+            get { return _versionsIntervalText; }
+            set { SetProperty(ref _versionsIntervalText, value); }
+        }
+
+        /// <summary>「快照上限」输入框的文本，Enter / 失焦时提交。</summary>
+        public string VersionsMaxSnapshotsText
+        {
+            get { return _versionsMaxSnapshotsText; }
+            set { SetProperty(ref _versionsMaxSnapshotsText, value); }
+        }
+
+        /// <summary>
+        /// 提交「自动保存间隔」：非法值回退成当前配置并在状态行提示；合法值写回 config.json。
+        /// Core 的 Normalize 上限更低时（当前 60 分钟），把夹取后的真实值写回输入框并说明，
+        /// 不做静默改写。
+        /// </summary>
+        public void CommitVersionsInterval()
+        {
+            WorkspaceVersionSettings versions = _app.Settings.Agent.Versions;
+            int current = versions.IntervalMinutes;
+            int parsed;
+            if (!VersionSettingsInput.TryParse(
+                VersionsIntervalText,
+                VersionSettingsInput.MinIntervalMinutes,
+                VersionSettingsInput.MaxIntervalMinutes,
+                out parsed))
+            {
+                VersionsIntervalText = FormatVersionsNumber(current);
+                StatusText = Strings.VersionsSettingsInvalidNumber(
+                    VersionSettingsInput.MinIntervalMinutes,
+                    VersionSettingsInput.MaxIntervalMinutes);
+                return;
+            }
+
+            if (parsed == current)
+            {
+                VersionsIntervalText = FormatVersionsNumber(current);
+                return;
+            }
+
+            versions.IntervalMinutes = parsed;
+            SaveSettings();
+
+            int stored = _app.Settings.Agent.Versions.IntervalMinutes;
+            VersionsIntervalText = FormatVersionsNumber(stored);
+            if (stored != parsed && !HasStatus)
+            {
+                StatusText = Strings.VersionsSettingsIntervalClamped(stored);
+            }
+        }
+
+        /// <summary>Esc / 重新打开设置：输入框回到配置里的真实值，不改设置。</summary>
+        public void CancelVersionsIntervalEdit()
+        {
+            VersionsIntervalText = FormatVersionsNumber(
+                _app.Settings.Agent.Versions.IntervalMinutes);
+        }
+
+        /// <summary>提交「快照上限」：范围 50–2000，非法值回退并提示。</summary>
+        public void CommitVersionsMaxSnapshots()
+        {
+            WorkspaceVersionSettings versions = _app.Settings.Agent.Versions;
+            int current = versions.MaxSnapshots;
+            int parsed;
+            if (!VersionSettingsInput.TryParse(
+                VersionsMaxSnapshotsText,
+                VersionSettingsInput.MinMaxSnapshots,
+                VersionSettingsInput.MaxMaxSnapshots,
+                out parsed))
+            {
+                VersionsMaxSnapshotsText = FormatVersionsNumber(current);
+                StatusText = Strings.VersionsSettingsInvalidNumber(
+                    VersionSettingsInput.MinMaxSnapshots,
+                    VersionSettingsInput.MaxMaxSnapshots);
+                return;
+            }
+
+            if (parsed == current)
+            {
+                VersionsMaxSnapshotsText = FormatVersionsNumber(current);
+                return;
+            }
+
+            versions.MaxSnapshots = parsed;
+            SaveSettings();
+            VersionsMaxSnapshotsText = FormatVersionsNumber(
+                _app.Settings.Agent.Versions.MaxSnapshots);
+        }
+
+        /// <summary>Esc / 重新打开设置：快照上限回到配置里的真实值。</summary>
+        public void CancelVersionsMaxSnapshotsEdit()
+        {
+            VersionsMaxSnapshotsText = FormatVersionsNumber(
+                _app.Settings.Agent.Versions.MaxSnapshots);
+        }
+
+        /// <summary>打开设置 / 外部（settings_set 工具）改过配置后重新对齐四行。</summary>
+        public void RefreshVersionSettings()
+        {
+            OnPropertyChanged(nameof(SelectedVersionsEnabled));
+            OnPropertyChanged(nameof(SelectedVersionsMaxBytes));
+            VersionsIntervalText = FormatVersionsNumber(
+                _app.Settings.Agent.Versions.IntervalMinutes);
+            VersionsMaxSnapshotsText = FormatVersionsNumber(
+                _app.Settings.Agent.Versions.MaxSnapshots);
+        }
+
+        private static string FormatVersionsNumber(int value)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // ---- 界面材质（基础组，docs/01 §7）----
+
+        /// <summary>
+        /// 「界面材质」选中项：空串 = 跟随系统能力（显示「自动（雾光）」）。
+        /// 改档先让 <see cref="MaterialModeService"/> 立刻换材质，再走既有 SaveSettings 写回。
+        /// </summary>
+        public MaterialModeChoice SelectedMaterial
+        {
+            get
+            {
+                string current = NormalizedMaterialValue();
+                foreach (MaterialModeChoice choice in MaterialOptions)
+                {
+                    if (string.Equals(choice.Value, current, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return choice;
+                    }
+                }
+
+                return MaterialOptions[0];
+            }
+            set
+            {
+                if (value == null
+                    || string.Equals(
+                        value.Value,
+                        NormalizedMaterialValue(),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Material = value.Value;
+                MaterialModeService.SetRequested(value.Value);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(MaterialTooltip));
+                SaveSettings();
+            }
+        }
+
+        /// <summary>系统当前高对比时这一行禁用：材质被强制成纸感，选了也不会生效。</summary>
+        public bool IsMaterialRowEnabled
+        {
+            get { return !SystemParameters.HighContrast; }
+        }
+
+        /// <summary>
+        /// 自动 / 降级 / 高对比的说明；没有要解释的时候返回 <c>null</c>，不弹空 tooltip。
+        /// </summary>
+        public string MaterialTooltip
+        {
+            get
+            {
+                if (SystemParameters.HighContrast)
+                {
+                    return Strings.SettingsMaterialHighContrastTooltip;
+                }
+
+                string requested = NormalizedMaterialValue();
+                if (!string.Equals(
+                        requested,
+                        MaterialModes.ToConfigValue(MaterialMode.Paper),
+                        StringComparison.OrdinalIgnoreCase)
+                    && MaterialModeService.Effective == MaterialMode.Paper)
+                {
+                    return Strings.SettingsMaterialDowngradedTooltip;
+                }
+
+                return string.IsNullOrEmpty(requested) ? Strings.SettingsMaterialAutoTooltip : null;
+            }
+        }
+
+        /// <summary>配置值归一成空串（自动）或稳定的 paper / mist / glass。</summary>
+        private string NormalizedMaterialValue()
+        {
+            MaterialMode? mode = MaterialModes.Parse(_app.Settings.Ui.Material);
+            return mode.HasValue ? MaterialModes.ToConfigValue(mode.Value) : MaterialModes.AutoValue;
         }
 
         /// <summary>关闭浮层“记住”后由 MainWindowViewModel 调用，刷新选中项。</summary>

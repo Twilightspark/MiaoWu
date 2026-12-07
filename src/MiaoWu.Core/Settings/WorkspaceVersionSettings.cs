@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace MiaoWu.Core.Settings
 {
     /// <summary>
-    /// config.json 的 <c>agent.versions</c> 段：工作区版本历史（见 docs/01 §11.3）。
+    /// config.json 的 <c>agent.versions</c> 段：工作区版本历史（见 docs/04 §11.3）。
     /// 自动保存默认打开；范围越界或旧配置缺段时由 <see cref="Normalize"/> 修复。
     /// </summary>
     public sealed class WorkspaceVersionSettings

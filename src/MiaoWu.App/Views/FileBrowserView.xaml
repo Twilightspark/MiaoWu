@@ -161,7 +161,7 @@
                                 <Setter TargetName="NodeName" Property="Foreground" Value="{DynamicResource Brush.Danger}" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsOpened}" Value="True">
-                                <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
                             </DataTrigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>

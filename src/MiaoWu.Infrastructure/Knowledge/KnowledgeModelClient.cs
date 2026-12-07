@@ -13,7 +13,7 @@ namespace MiaoWu.Infrastructure.Knowledge
     /// <summary>
     /// 编译器的模型接缝：用默认模型做一次非流式语义的补全，只取正文文本。
     /// 它不抛业务异常，任何失败都折成 <see cref="KnowledgeModelResponse"/>；
-    /// 超时固定 120 秒（与 docs/06 §6.8 的「单来源 &lt; 2 min」一致）。
+    /// 超时固定 120 秒（与 docs/01 §15 的「单来源 &lt; 2 min」一致）。
     /// </summary>
     public sealed class KnowledgeModelClient : IKnowledgeModelClient
     {

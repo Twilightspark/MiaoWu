@@ -5,66 +5,135 @@
     <!-- ============================================================
          设计令牌：颜色、字体、尺寸、间距、圆角、动效。
          规则：Views / Controls 中不得出现颜色、字号、行高字面量。
-         色值来源：docs/03-ui-design.md 第 5、6、7 节。
+         色值来源：docs/02-ui-design.md 第 7、23 节（功能主题色 v3）。
          ============================================================ -->
 
-    <!-- 中性色 -->
-    <Color x:Key="Color.Side">#F7F8FA</Color>
+    <!-- 功能主题色 v3（docs/02 §23，2026-12-07）
+         冷白底 + 高饱和品牌绿。八个基础色只做表面、填充与识别，
+         绿色文字 / 图标 / 细边框一律用 BrandText；品牌绿实心上用 Ink，不用白字。
+         旧令牌名（Moss / Sel / Line2 …）保留为兼容别名，新界面优先用语义名。 -->
+    <Color x:Key="Palette.Brand">#20C982</Color>
+    <Color x:Key="Palette.BrandSoft">#DDF8EB</Color>
+    <Color x:Key="Palette.InfoSoft">#E8F2FF</Color>
+    <Color x:Key="Palette.AiSoft">#EEE9FF</Color>
+    <Color x:Key="Palette.Background">#F7F9FC</Color>
+    <Color x:Key="Palette.Surface">#FFFFFF</Color>
+    <Color x:Key="Palette.Text">#172338</Color>
+    <Color x:Key="Palette.TextMuted">#8491A5</Color>
+
+    <!-- 八个基础色之外的派生令牌（docs/02 §23.2） -->
+    <Color x:Key="Palette.BrandHover">#1DB978</Color>
+    <Color x:Key="Palette.BrandPressed">#19A96D</Color>
+    <Color x:Key="Palette.BrandText">#0B7A4D</Color>
+    <Color x:Key="Palette.OnBrand">#172338</Color>
+    <Color x:Key="Palette.BrandSoftStrong">#C9F0DF</Color>
+    <Color x:Key="Palette.SurfaceSunken">#F1F4FA</Color>
+    <Color x:Key="Palette.SurfaceHover">#0D172338</Color>
+    <Color x:Key="Palette.Line">#14172238</Color>
+    <Color x:Key="Palette.LineStrong">#26172238</Color>
+    <Color x:Key="Palette.FocusRing">#5920C982</Color>
+    <Color x:Key="Palette.TextMutedStrong">#5F6C80</Color>
+    <Color x:Key="Palette.SwitchOff">#D5DDE8</Color>
+    <Color x:Key="Palette.ScrollThumb">#C9D2E0</Color>
+    <Color x:Key="Palette.ScrollThumbHover">#B3C0D2</Color>
+    <Color x:Key="Palette.Scrim">#52172238</Color>
+
+    <!-- 语义色（docs/02 §23.3）：蓝 = 用户与系统信息，紫 = 智能能力，
+         状态色沿用琥珀 / 红，不被品牌色覆盖。 -->
+    <Color x:Key="Palette.InfoText">#2E6A8E</Color>
+    <Color x:Key="Palette.AiText">#5A4BC4</Color>
+
+    <Color x:Key="Color.Desk">#F7F9FC</Color>
+    <Color x:Key="Color.Paper">#FFFFFF</Color>
+    <Color x:Key="Color.PaperRaised">#FFFFFF</Color>
+    <Color x:Key="Color.PaperSunken">#F1F4FA</Color>
+    <Color x:Key="Color.Ink">#172338</Color>
+    <Color x:Key="Color.Ink2">#5F6C80</Color>
+    <Color x:Key="Color.Ink3">#8491A5</Color>
+    <Color x:Key="Color.Hairline">#14172238</Color>
+    <Color x:Key="Color.HairlineStrong">#26172238</Color>
+    <Color x:Key="Color.Selected">#DDF8EB</Color>
+    <Color x:Key="Color.SelectedStrong">#C9F0DF</Color>
+
+    <Color x:Key="Color.Side">#F7F9FC</Color>
     <Color x:Key="Color.Canvas">#FFFFFF</Color>
     <Color x:Key="Color.Transparent">Transparent</Color>
-    <Color x:Key="Color.Line">#F0F2F4</Color>
-    <Color x:Key="Color.Line2">#E6E9EC</Color>
-    <Color x:Key="Color.Line3">#DDE1E5</Color>
-    <Color x:Key="Color.Text">#1A1E23</Color>
-    <Color x:Key="Color.Text2">#5C6873</Color>
-    <Color x:Key="Color.Text3">#8A95A0</Color>
-    <Color x:Key="Color.Sel">#ECEFF2</Color>
-    <Color x:Key="Color.Sel2">#E4E8EC</Color>
-    <Color x:Key="Color.Hover">#F0F2F4</Color>
-    <Color x:Key="Color.Tab">#F4F6F8</Color>
-    <Color x:Key="Color.TabBorder">#E3E7EB</Color>
-    <Color x:Key="Color.CodeBackground">#FAFBFC</Color>
-    <Color x:Key="Color.ScrollThumb">#C9D0D6</Color>
-    <Color x:Key="Color.ScrollThumbHover">#AEB8C0</Color>
+    <Color x:Key="Color.Line">#14172238</Color>
+    <Color x:Key="Color.Line2">#1F172238</Color>
+    <Color x:Key="Color.Line3">#33172238</Color>
+    <Color x:Key="Color.Text">#172338</Color>
+    <Color x:Key="Color.Text2">#5F6C80</Color>
+    <Color x:Key="Color.Text3">#8491A5</Color>
+    <Color x:Key="Color.Sel">#DDF8EB</Color>
+    <Color x:Key="Color.Sel2">#C9F0DF</Color>
+    <Color x:Key="Color.Hover">#0D172338</Color>
+    <Color x:Key="Color.Tab">#F1F4FA</Color>
+    <Color x:Key="Color.TabBorder">#1F172238</Color>
+    <Color x:Key="Color.Code">#F1F4FA</Color>
+    <Color x:Key="Color.CodeBackground">#F1F4FA</Color>
+    <Color x:Key="Color.ScrollThumb">#C9D2E0</Color>
+    <Color x:Key="Color.ScrollThumbHover">#B3C0D2</Color>
 
-    <!-- 语义色 -->
-    <Color x:Key="Color.Accent">#2F7D57</Color>
-    <Color x:Key="Color.AccentHover">#2A6F4D</Color>
-    <Color x:Key="Color.AccentPressed">#245F42</Color>
-    <Color x:Key="Color.AccentSoft">#E9F3ED</Color>
-    <!-- 主题色表面上的文字与图标：深色主题下同样保持白色 -->
-    <Color x:Key="Color.OnAccent">#FFFFFF</Color>
-    <Color x:Key="Color.Warning">#B7841F</Color>
-    <Color x:Key="Color.WarningSoft">#FFFAF0</Color>
-    <Color x:Key="Color.Danger">#B42318</Color>
-    <Color x:Key="Color.DangerSoft">#FDECEA</Color>
-    <Color x:Key="Color.Success">#3E8E5A</Color>
-    <Color x:Key="Color.Info">#2C5F74</Color>
+    <!-- 雾光材质：冷白 tint / 顶部高光 / 底部微暗（docs/02 §23） -->
+    <Color x:Key="Color.GlassTint">#A6FFFFFF</Color>
+    <Color x:Key="Color.GlassTintStrong">#D9FFFFFF</Color>
+    <Color x:Key="Color.GlassEdge">#B3FFFFFF</Color>
+    <Color x:Key="Color.GlassShade">#0F172338</Color>
+    <!-- 焦点柔环：35% 品牌绿，画在 1.5px 焦点边外侧 2px；环内再用 BrandText 兜底 -->
+    <Color x:Key="Color.FocusRing">#5920C982</Color>
 
-    <!-- 右栏开始页的三张入口卡片：文件 / 终端 / 版本各一档图标色 -->
-    <Color x:Key="Color.Start.File">#C9963C</Color>
-    <Color x:Key="Color.Start.Terminal">#4B7EDB</Color>
-    <Color x:Key="Color.Start.Version">#3F8C68</Color>
+    <!-- 语义色：品牌绿是印章，不是墙（旧 Moss 名保留为别名） -->
+    <Color x:Key="Color.Moss">#20C982</Color>
+    <Color x:Key="Color.MossHover">#1DB978</Color>
+    <Color x:Key="Color.MossPressed">#19A96D</Color>
+    <Color x:Key="Color.MossSoft">#DDF8EB</Color>
+    <Color x:Key="Color.Accent">#20C982</Color>
+    <Color x:Key="Color.AccentHover">#1DB978</Color>
+    <Color x:Key="Color.AccentPressed">#19A96D</Color>
+    <Color x:Key="Color.AccentSoft">#DDF8EB</Color>
+    <!-- 品牌绿不做小字：文字 / 图标 / 1px 边 / 焦点线用 BrandText（5.4:1） -->
+    <Color x:Key="Color.AccentText">#0B7A4D</Color>
+    <Color x:Key="Color.AccentSoftStrong">#C9F0DF</Color>
+    <!-- 品牌绿实心上的文字与图标：v3 明确用 Ink（7.3:1），不用白字 -->
+    <Color x:Key="Color.OnAccent">#172338</Color>
+    <Color x:Key="Color.Warning">#8A5A1F</Color>
+    <Color x:Key="Color.WarningSoft">#FBF1DE</Color>
+    <Color x:Key="Color.Danger">#A33A2B</Color>
+    <Color x:Key="Color.DangerSoft">#F8E9E5</Color>
+    <!-- 危险实心（停止生成等）上的文字与图标：红底仍用白字 -->
+    <Color x:Key="Color.OnDanger">#FFFFFF</Color>
+    <Color x:Key="Color.Success">#0B7A4D</Color>
+    <Color x:Key="Color.Info">#2E6A8E</Color>
+    <!-- 蓝 = 用户与系统信息，紫 = 智能能力；两者只做表面 / 图标底，不写正文 -->
+    <Color x:Key="Color.InfoSoft">#E8F2FF</Color>
+    <Color x:Key="Color.Ai">#5A4BC4</Color>
+    <Color x:Key="Color.AiSoft">#EEE9FF</Color>
+    <Color x:Key="Color.SwitchOff">#D5DDE8</Color>
 
-    <!-- 每轮改动卡片的双色叠页：取自 assets/svg/edit.svg 的浅底页与深前页 -->
-    <Color x:Key="Color.Icon.EditDocumentBack">#AFE8CF</Color>
-    <Color x:Key="Color.Icon.EditDocument">#38BA72</Color>
+    <!-- 右栏开始页三行目录的图标色：文件蓝 / 终端蓝 / 版本绿 -->
+    <Color x:Key="Color.Start.File">#4C6F8F</Color>
+    <Color x:Key="Color.Start.Terminal">#3F6FA8</Color>
+    <Color x:Key="Color.Start.Version">#0B7A4D</Color>
 
-    <!-- 预览专用：diff 增删、hunk、查找命中、浮层遮罩 -->
-    <Color x:Key="Color.DiffAdd">#EDF7F0</Color>
-    <Color x:Key="Color.DiffRemove">#FDECEA</Color>
-    <Color x:Key="Color.DiffHunk">#F4F6F8</Color>
-    <Color x:Key="Color.FindMatch">#F6EFD9</Color>
-    <Color x:Key="Color.Scrim">#331A1E23</Color>
-    <!-- 菜单卡片的发丝环：CSS `0 0 0 .5px #0000000A`，约 4% 黑，无模糊无偏移 -->
-    <Color x:Key="Color.MenuShadow">#0A000000</Color>
+    <!-- 每轮改动卡片的双色叠页：品牌绿前页 + 薄荷浅底页 -->
+    <Color x:Key="Color.Icon.EditDocumentBack">#C9F0DF</Color>
+    <Color x:Key="Color.Icon.EditDocument">#20C982</Color>
+
+    <!-- 预览专用：diff 增删、hunk、查找命中、浮层遮罩（冷白底上重新配的浅色） -->
+    <Color x:Key="Color.DiffAdd">#E6F5EC</Color>
+    <Color x:Key="Color.DiffRemove">#FBE9E7</Color>
+    <Color x:Key="Color.DiffHunk">#F1F4FA</Color>
+    <Color x:Key="Color.FindMatch">#FFF3CC</Color>
+    <Color x:Key="Color.Scrim">#52172238</Color>
+    <!-- 菜单卡片的发丝环：0.5px，8% 冷墨，无模糊无偏移 -->
+    <Color x:Key="Color.MenuShadow">#14172238</Color>
 
     <!-- 窗口按钮 -->
-    <Color x:Key="Color.WindowButtonHover">#F0F2F4</Color>
-    <Color x:Key="Color.WindowButtonPressed">#E4E8EC</Color>
+    <Color x:Key="Color.WindowButtonHover">#E9EEF6</Color>
+    <Color x:Key="Color.WindowButtonPressed">#DDE4EE</Color>
     <Color x:Key="Color.WindowCloseHover">#E81123</Color>
     <Color x:Key="Color.WindowClosePressed">#C50F1F</Color>
-    <Color x:Key="Color.WindowBorderActive">#C9D2D9</Color>
+    <Color x:Key="Color.WindowBorderActive">#C9D2E0</Color>
 
     <!-- 画刷：统一用 DynamicResource 引用，便于 P5 高对比替换 -->
     <SolidColorBrush x:Key="Brush.Side" Color="{StaticResource Color.Side}" />
@@ -87,17 +156,21 @@
     <SolidColorBrush x:Key="Brush.AccentHover" Color="{StaticResource Color.AccentHover}" />
     <SolidColorBrush x:Key="Brush.AccentPressed" Color="{StaticResource Color.AccentPressed}" />
     <SolidColorBrush x:Key="Brush.AccentSoft" Color="{StaticResource Color.AccentSoft}" />
+    <SolidColorBrush x:Key="Brush.AccentText" Color="{StaticResource Color.AccentText}" />
+    <SolidColorBrush x:Key="Brush.AccentSoftStrong" Color="{StaticResource Color.AccentSoftStrong}" />
     <SolidColorBrush x:Key="Brush.OnAccent" Color="{StaticResource Color.OnAccent}" />
     <SolidColorBrush x:Key="Brush.Warning" Color="{StaticResource Color.Warning}" />
     <SolidColorBrush x:Key="Brush.WarningSoft" Color="{StaticResource Color.WarningSoft}" />
     <SolidColorBrush x:Key="Brush.Danger" Color="{StaticResource Color.Danger}" />
     <SolidColorBrush x:Key="Brush.DangerSoft" Color="{StaticResource Color.DangerSoft}" />
+    <SolidColorBrush x:Key="Brush.OnDanger" Color="{StaticResource Color.OnDanger}" />
     <SolidColorBrush x:Key="Brush.MenuHairline" Color="{StaticResource Color.MenuShadow}" />
     <SolidColorBrush x:Key="Brush.Success" Color="{StaticResource Color.Success}" />
     <SolidColorBrush x:Key="Brush.Info" Color="{StaticResource Color.Info}" />
-    <SolidColorBrush x:Key="Brush.Start.File" Color="{StaticResource Color.Start.File}" />
-    <SolidColorBrush x:Key="Brush.Start.Terminal" Color="{StaticResource Color.Start.Terminal}" />
-    <SolidColorBrush x:Key="Brush.Start.Version" Color="{StaticResource Color.Start.Version}" />
+    <SolidColorBrush x:Key="Brush.InfoSoft" Color="{StaticResource Color.InfoSoft}" />
+    <SolidColorBrush x:Key="Brush.Ai" Color="{StaticResource Color.Ai}" />
+    <SolidColorBrush x:Key="Brush.AiSoft" Color="{StaticResource Color.AiSoft}" />
+    <SolidColorBrush x:Key="Brush.SwitchOff" Color="{StaticResource Color.SwitchOff}" />
     <SolidColorBrush x:Key="Brush.Icon.EditDocumentBack" Color="{StaticResource Color.Icon.EditDocumentBack}" />
     <SolidColorBrush x:Key="Brush.Icon.EditDocument" Color="{StaticResource Color.Icon.EditDocument}" />
     <SolidColorBrush x:Key="Brush.DiffAdd" Color="{StaticResource Color.DiffAdd}" />
@@ -112,6 +185,52 @@
     <SolidColorBrush x:Key="Brush.WindowCloseHover" Color="{StaticResource Color.WindowCloseHover}" />
     <SolidColorBrush x:Key="Brush.WindowClosePressed" Color="{StaticResource Color.WindowClosePressed}" />
     <SolidColorBrush x:Key="Brush.WindowBorderActive" Color="{StaticResource Color.WindowBorderActive}" />
+
+    <!-- 功能主题色 v3 语义别名：新界面优先用这些名字，旧名继续可用。 -->
+    <SolidColorBrush x:Key="Brush.Desk" Color="{StaticResource Color.Desk}" />
+    <SolidColorBrush x:Key="Brush.Paper" Color="{StaticResource Color.Paper}" />
+    <SolidColorBrush x:Key="Brush.PaperRaised" Color="{StaticResource Color.PaperRaised}" />
+    <SolidColorBrush x:Key="Brush.PaperSunken" Color="{StaticResource Color.PaperSunken}" />
+    <SolidColorBrush x:Key="Brush.Ink" Color="{StaticResource Color.Ink}" />
+    <SolidColorBrush x:Key="Brush.Ink2" Color="{StaticResource Color.Ink2}" />
+    <SolidColorBrush x:Key="Brush.Ink3" Color="{StaticResource Color.Ink3}" />
+    <SolidColorBrush x:Key="Brush.Hairline" Color="{StaticResource Color.Hairline}" />
+    <SolidColorBrush x:Key="Brush.HairlineStrong" Color="{StaticResource Color.HairlineStrong}" />
+    <SolidColorBrush x:Key="Brush.Selected" Color="{StaticResource Color.Selected}" />
+    <SolidColorBrush x:Key="Brush.SelectedStrong" Color="{StaticResource Color.SelectedStrong}" />
+    <SolidColorBrush x:Key="Brush.Moss" Color="{StaticResource Color.Moss}" />
+    <SolidColorBrush x:Key="Brush.MossHover" Color="{StaticResource Color.MossHover}" />
+    <SolidColorBrush x:Key="Brush.MossPressed" Color="{StaticResource Color.MossPressed}" />
+    <SolidColorBrush x:Key="Brush.MossSoft" Color="{StaticResource Color.MossSoft}" />
+    <SolidColorBrush x:Key="Brush.Code" Color="{StaticResource Color.Code}" />
+    <SolidColorBrush x:Key="Brush.FocusRing" Color="{StaticResource Color.FocusRing}" />
+    <SolidColorBrush x:Key="Brush.Glass.Tint" Color="{StaticResource Color.GlassTint}" />
+    <SolidColorBrush x:Key="Brush.Glass.TintStrong" Color="{StaticResource Color.GlassTintStrong}" />
+    <SolidColorBrush x:Key="Brush.Glass.Edge" Color="{StaticResource Color.GlassEdge}" />
+    <SolidColorBrush x:Key="Brush.Glass.Shade" Color="{StaticResource Color.GlassShade}" />
+    <SolidColorBrush x:Key="Brush.Start.File" Color="{StaticResource Color.Start.File}" />
+    <SolidColorBrush x:Key="Brush.Start.Terminal" Color="{StaticResource Color.Start.Terminal}" />
+    <SolidColorBrush x:Key="Brush.Start.Version" Color="{StaticResource Color.Start.Version}" />
+
+    <!-- 菜单 / 浮层的雾光表面：顶部 1px 高光落到 95% 冷白，再保持到卡底。
+         用渐变而不是多层 Border，模板里只换一处 Background。 -->
+    <LinearGradientBrush x:Key="Brush.Glass.Menu" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FAFFFFFF" Offset="0" />
+        <GradientStop Color="#F2FFFFFF" Offset="0.045" />
+        <GradientStop Color="#F2FFFFFF" Offset="1" />
+    </LinearGradientBrush>
+    <!-- 设置 / 引导的 Sheet：比菜单更实一档，保证表单与长文案可读。 -->
+    <LinearGradientBrush x:Key="Brush.Glass.Sheet" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FAFFFFFF" Offset="0" />
+        <GradientStop Color="#EBFFFFFF" Offset="0.03" />
+        <GradientStop Color="#EBFFFFFF" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- 中/右共享的面板：v3 把 Paper 与 PaperRaised 合并为纯白，顶部高光由 GlassSurface 负责。 -->
+    <LinearGradientBrush x:Key="Brush.Paper.Pane" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FFFFFF" Offset="0" />
+        <GradientStop Color="#FFFFFF" Offset="1" />
+    </LinearGradientBrush>
 
     <!-- 字体 -->
     <FontFamily x:Key="Font.Family">Microsoft YaHei, SimSun</FontFamily>
@@ -145,13 +264,16 @@
     <sys:Double x:Key="Font.Tab.Size">12</sys:Double>
     <!-- 页面标题（定时任务页）：20/28/500，比 H1（22/32）小一档，给页面内的列表让位 -->
     <sys:Double x:Key="Font.PageTitle.Size">20</sys:Double>
-    <!-- 右栏开始页卡片：标题 15/22，说明 12.5/20 -->
-    <sys:Double x:Key="Font.Start.Title.Size">15</sys:Double>
-    <sys:Double x:Key="Font.Start.Title.Line">22</sys:Double>
+    <!-- 展示档：只允许出现在欢迎态 / 引导 / 关于，工作区里不出现 hero 大标题。 -->
+    <sys:Double x:Key="Font.Display.Size">28</sys:Double>
+    <!-- 右栏开始页目录行：标题 15/22，序号 10.5 等宽 -->
+    <sys:Double x:Key="Font.StartRow.Size">15</sys:Double>
+    <sys:Double x:Key="Font.StartRow.Line">22</sys:Double>
 
     <!-- 行高 -->
     <sys:Double x:Key="Font.AppName.Line">22</sys:Double>
     <sys:Double x:Key="Font.Brand.Line">38</sys:Double>
+    <sys:Double x:Key="Font.Display.Line">38</sys:Double>
     <!-- 13.5px 标题的自然行高约 18：标题常与 16–20 的图标并排（确认弹窗、设置分组），
          20 的行盒在 BlockLineHeight 下会把字压低约 1.5，收到 18 才能按盒居中对齐。 -->
     <sys:Double x:Key="Font.Section.Line">18</sys:Double>
@@ -245,7 +367,7 @@
     <!-- 会话行与分组标题共用同一节距：列表里“新建会话→分组→首条会话→会话”四段间距一致 -->
     <sys:Double x:Key="Metric.Row.Session">34</sys:Double>
 
-    <!-- 子智能体（docs/07 §9.5）：父行下面的内联子树。子行 24 高、每级缩进 12、
+    <!-- 子智能体（docs/02 §20.5）：父行下面的内联子树。子行 24 高、每级缩进 12、
          状态点 6；文字用 12 / 17（Font.Row.Label.Line 的等价写法），
          不要借 Text.ListRow 的 20 行盒，否则状态点与文字会错位。 -->
     <sys:Double x:Key="Metric.Subagent.TreeIndent">12</sys:Double>
@@ -260,7 +382,7 @@
     <sys:Double x:Key="Metric.Image.MaxWidth">720</sys:Double>
     <sys:Double x:Key="Metric.Left.InlineError.Height">26</sys:Double>
     <sys:Double x:Key="Metric.Doc.Width">648</sys:Double>
-    <sys:Double x:Key="Metric.Input.Height">132</sys:Double>
+    <sys:Double x:Key="Metric.Input.Height">128</sys:Double>
     <sys:Double x:Key="Metric.ModelPicker.Width">248</sys:Double>
     <sys:Double x:Key="Metric.ModelPicker.MaxHeight">280</sys:Double>
     <!-- 权限菜单只有两行短标签：176 足够放下“默认权限 / 完全权限”与右缘勾选，不再用 304 的空宽 -->
@@ -272,7 +394,7 @@
     <sys:Double x:Key="Metric.Schedules.Chip.Height">28</sys:Double>
     <sys:Double x:Key="Metric.Schedules.RuleArea.Height">72</sys:Double>
     <!-- 手动新建 / 编辑表单：分组卡片行高 46、输入框 40、正文区 112，与 DSH 的表单密度对齐 -->
-    <sys:Double x:Key="Metric.Schedules.Form.RowHeight">46</sys:Double>
+    <sys:Double x:Key="Metric.Schedules.Form.RowHeight">48</sys:Double>
     <sys:Double x:Key="Metric.Schedules.Form.Field.Height">40</sys:Double>
     <sys:Double x:Key="Metric.Schedules.Form.TextArea.Height">72</sys:Double>
     <sys:Double x:Key="Metric.Schedules.Day.Size">28</sys:Double>
@@ -287,7 +409,7 @@
     <sys:Double x:Key="Metric.Market.FileRow.Height">36</sys:Double>
     <sys:Double x:Key="Metric.Market.Empty.Icon">72</sys:Double>
 
-    <!-- 个人知识页：页头 64 / 筛选 44 / 行 52 / 详情头 72 / 导入 480（docs/06 §9.2）。 -->
+    <!-- 个人知识页：页头 64 / 筛选 44 / 行 52 / 详情头 72 / 导入 480（docs/02 §19.2）。 -->
     <sys:Double x:Key="Metric.Knowledge.Header.Height">64</sys:Double>
     <sys:Double x:Key="Metric.Knowledge.Filter.Height">44</sys:Double>
     <sys:Double x:Key="Metric.Knowledge.Row.Height">52</sys:Double>
@@ -305,7 +427,7 @@
     <sys:Double x:Key="Metric.Menu.Icon">14</sys:Double>
 
     <!-- 首次启动引导：主窗口内两栏，左品牌、右表单 -->
-    <sys:Double x:Key="Metric.Onboarding.Icon">84</sys:Double>
+    <sys:Double x:Key="Metric.Onboarding.Icon">72</sys:Double>
     <sys:Double x:Key="Metric.Onboarding.Left.Width">320</sys:Double>
     <sys:Double x:Key="Metric.Onboarding.Form.Width">500</sys:Double>
     <sys:Double x:Key="Metric.Onboarding.Field.Width">260</sys:Double>
@@ -329,43 +451,44 @@
     <sys:Double x:Key="Metric.TurnChanges.Toggle">32</sys:Double>
     <sys:Double x:Key="Metric.TurnChanges.PreviewMaxHeight">320</sys:Double>
     <sys:Double x:Key="Metric.Terminal.Input.Height">32</sys:Double>
-    <!-- 右栏开始页：入口卡片 520×96、图标 20，外层标记 64 -->
-    <sys:Double x:Key="Metric.Start.Card.Width">520</sys:Double>
-    <sys:Double x:Key="Metric.Start.Card.Height">96</sys:Double>
-    <sys:Double x:Key="Metric.Start.Card.Icon">20</sys:Double>
-    <sys:Double x:Key="Metric.Start.Mark">64</sys:Double>
-    <sys:Double x:Key="Metric.Start.Mark.Stroke">1.8</sys:Double>
+    <!-- 右栏空白页：底部入口按钮 30 高 -->
+    <sys:Double x:Key="Metric.Empty.Action.Height">30</sys:Double>
+    <!-- 右栏开始页目录：内容列 520、行 72 -->
+    <sys:Double x:Key="Metric.Start.Width">520</sys:Double>
+    <sys:Double x:Key="Metric.Start.RowHeight">72</sys:Double>
 
-    <!-- 圆角 -->
-    <CornerRadius x:Key="Radius.Card">8</CornerRadius>
+    <!-- 圆角（docs/PLAN §5.3.4）：表面越大越克制；新界面只用这一套刻度。 -->
+    <CornerRadius x:Key="Radius.Card">10</CornerRadius>
     <!-- 定时任务表单的分组卡片与星期圆钮：卡片 10，圆钮取 28 的一半 -->
     <CornerRadius x:Key="Radius.Schedules.Card">10</CornerRadius>
     <CornerRadius x:Key="Radius.Schedules.Day">14</CornerRadius>
     <CornerRadius x:Key="Radius.Schedules.Pill">14</CornerRadius>
     <CornerRadius x:Key="Radius.Market.Switch">10</CornerRadius>
-    <CornerRadius x:Key="Radius.Menu">10</CornerRadius>
-    <CornerRadius x:Key="Radius.MenuHairline">10.5</CornerRadius>
+    <CornerRadius x:Key="Radius.Menu">12</CornerRadius>
+    <CornerRadius x:Key="Radius.MenuHairline">12.5</CornerRadius>
     <CornerRadius x:Key="Radius.MenuItem">6</CornerRadius>
     <CornerRadius x:Key="Radius.Code">6</CornerRadius>
-    <CornerRadius x:Key="Radius.Row">7</CornerRadius>
-    <CornerRadius x:Key="Radius.Tree">5</CornerRadius>
+    <CornerRadius x:Key="Radius.Row">8</CornerRadius>
+    <CornerRadius x:Key="Radius.Tree">6</CornerRadius>
+    <CornerRadius x:Key="Radius.Control">6</CornerRadius>
     <CornerRadius x:Key="Radius.Button">6</CornerRadius>
     <CornerRadius x:Key="Radius.Input">16</CornerRadius>
+    <CornerRadius x:Key="Radius.Composer">16</CornerRadius>
     <CornerRadius x:Key="Radius.Bubble">12</CornerRadius>
     <CornerRadius x:Key="Radius.ComposerButton">14</CornerRadius>
     <!-- 排队条与输入卡拼成一张卡：队列条只圆上沿，输入卡只圆下沿。 -->
     <CornerRadius x:Key="Radius.QueueTop">16,16,0,0</CornerRadius>
     <CornerRadius x:Key="Radius.InputBottom">0,0,16,16</CornerRadius>
-    <CornerRadius x:Key="Radius.Notification">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Notification">16</CornerRadius>
     <!-- 提问多选的勾选框：14 盒，4px 圆角 -->
     <CornerRadius x:Key="Radius.Check">4</CornerRadius>
     <CornerRadius x:Key="Radius.Segment">6</CornerRadius>
-    <CornerRadius x:Key="Radius.SegmentItem">5</CornerRadius>
+    <CornerRadius x:Key="Radius.SegmentItem">6</CornerRadius>
     <CornerRadius x:Key="Radius.Tab">8</CornerRadius>
     <!-- 中/右栏白色内容面板：与窗口 8px 圆角区分，面板用 12px -->
     <CornerRadius x:Key="Radius.Pane">12</CornerRadius>
-    <!-- 右栏开始页入口卡片：与内容面板同 12px 圆角 -->
-    <CornerRadius x:Key="Radius.Start.Card">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Sheet">18</CornerRadius>
+    <CornerRadius x:Key="Radius.Capsule">999</CornerRadius>
     <CornerRadius x:Key="Radius.ScrollThumb">3</CornerRadius>
     <CornerRadius x:Key="Radius.ToolTip">6</CornerRadius>
     <CornerRadius x:Key="Radius.Focus.WindowButton">3</CornerRadius>
@@ -375,18 +498,20 @@
     <Thickness x:Key="Pad.TopBar">14,0,8,0</Thickness>
     <!-- 白色内容面板与顶栏 / 窗口边缘的留白；左侧由 4px 分隔条充当间隙 -->
     <Thickness x:Key="Margin.Pane.Right">0,8,8,8</Thickness>
-    <Thickness x:Key="Pad.WorkspaceRow">10,0,10,0</Thickness>
-    <Thickness x:Key="Pad.SessionRow">9,0,9,0</Thickness>
+    <Thickness x:Key="Pad.WorkspaceRow">8,0,8,0</Thickness>
+    <Thickness x:Key="Pad.SessionRow">12,0,12,0</Thickness>
     <Thickness x:Key="Pad.ActionBar">10,0,10,0</Thickness>
-    <!-- 左栏标题与其他功能入口共用同一条图标列：12（内容边距）+ 9（按钮内边距） -->
-    <Thickness x:Key="Pad.LeftHeader">21,0,12,0</Thickness>
-    <Thickness x:Key="Pad.Left.Actions">12,6,12,0</Thickness>
+    <!-- 左栏四条脊柱（docs/PLAN §5.3.2）：行选中背景从 8 起，图标左缘 20，文字 44。 -->
+    <Thickness x:Key="Pad.LeftHeader">20,0,12,0</Thickness>
+    <Thickness x:Key="Pad.Left.Actions">12,8,12,0</Thickness>
     <Thickness x:Key="Pad.Left.Nav">12,8,12,12</Thickness>
     <Thickness x:Key="Pad.Left.Content">0,0,0,4</Thickness>
     <Thickness x:Key="Margin.Left.WorkspaceRow">12,0,12,0</Thickness>
     <!-- 会话 / 文件面板在工作区行左缘（12）基础上左右各留 2px padding（等效 14），
          列表胶囊与文件行的底色不再顶到栏边。 -->
-    <Thickness x:Key="Margin.Left.Content">14,2,14,10</Thickness>
+    <!-- 会话 / 文件面板：行选中背景从 8 起（docs/PLAN §5.3.2），
+         行内再留 12，状态点在 20、会话标题在 38（会话行专用次脊柱）。 -->
+    <Thickness x:Key="Margin.Left.Content">8,4,12,12</Thickness>
     <Thickness x:Key="Pad.TreeRow">6,0,10,0</Thickness>
     <Thickness x:Key="Pad.TableCell">12,6</Thickness>
     <Thickness x:Key="Pad.MarkdownCode">12,8,12,10</Thickness>
@@ -397,12 +522,11 @@
     <Thickness x:Key="Pad.Function.Toolbar">14,0,10,0</Thickness>
     <Thickness x:Key="Pad.Versions.Detail">14,12,14,12</Thickness>
     <Thickness x:Key="Pad.Terminal.Input">10,8,10,10</Thickness>
-    <!-- 右栏开始页：卡片左右内衬，以及卡片 / 分组 / 提示 / 标记的间距 -->
-    <Thickness x:Key="Pad.Start.Card">26,0,26,0</Thickness>
-    <Thickness x:Key="Margin.Start.Card">0,0,0,14</Thickness>
-    <Thickness x:Key="Margin.Start.Group">24,0,24,0</Thickness>
-    <Thickness x:Key="Margin.Start.Hint">0,6,0,0</Thickness>
-    <Thickness x:Key="Margin.Start.Mark">0,0,0,34</Thickness>
+    <!-- 右栏空白页：底部入口按钮的内衬、按钮间距与整组离底；无工作区提示与按钮间距 10 -->
+    <Thickness x:Key="Pad.Empty.Action">12,0</Thickness>
+    <Thickness x:Key="Margin.Empty.Action">0,0,6,0</Thickness>
+    <Thickness x:Key="Margin.Empty.Actions">0,0,0,20</Thickness>
+    <Thickness x:Key="Margin.Empty.Hint">0,0,0,10</Thickness>
     <Thickness x:Key="Pad.Button">8,0</Thickness>
     <Thickness x:Key="Pad.Button.Toolbar">6,0</Thickness>
     <Thickness x:Key="Pad.Button.Primary">12,0</Thickness>
@@ -430,7 +554,7 @@
     <Thickness x:Key="Pad.DockPanel">12,10,12,12</Thickness>
 
     <!-- 定时任务页面：页内边距、列表行内衬、详情列左内衬与字段底距 -->
-    <Thickness x:Key="Pad.Schedules.Page">24,18,24,16</Thickness>
+    <Thickness x:Key="Pad.Schedules.Page">24,20,24,20</Thickness>
     <Thickness x:Key="Pad.Schedules.Row">10,8,10,8</Thickness>
     <Thickness x:Key="Pad.Schedules.Detail">20,0,0,0</Thickness>
     <!-- 表单：分组行内衬、字段内衬、分组标题与底栏间距 -->
@@ -491,12 +615,47 @@
     <!-- GridLength：用于固定列宽与输入框行高 -->
     <GridLength x:Key="GridLength.Left">280</GridLength>
     <GridLength x:Key="GridLength.Splitter">4</GridLength>
-    <GridLength x:Key="GridLength.Input.Tools">28</GridLength>
+    <GridLength x:Key="GridLength.Input.Tools">32</GridLength>
     <!-- 菜单项图标槽：14（图标）+ 8（间距） -->
     <GridLength x:Key="GridLength.Menu.Icon">22</GridLength>
 
-    <!-- 动效 -->
-    <sys:Double x:Key="Motion.PanelMs">180</sys:Double>
+    <!-- 间距刻度（docs/PLAN §5.3.1）：新 XAML 只允许 Space.*；行高 / 命中区是例外。
+         2 只做图标与文字的光学微调，6 只给「图标 + 文字」的行内缝隙。 -->
+    <sys:Double x:Key="Space.0">0</sys:Double>
+    <sys:Double x:Key="Space.1">2</sys:Double>
+    <sys:Double x:Key="Space.2">4</sys:Double>
+    <sys:Double x:Key="Space.3">8</sys:Double>
+    <sys:Double x:Key="Space.4">12</sys:Double>
+    <sys:Double x:Key="Space.5">16</sys:Double>
+    <sys:Double x:Key="Space.6">20</sys:Double>
+    <sys:Double x:Key="Space.7">24</sys:Double>
+    <sys:Double x:Key="Space.8">32</sys:Double>
+    <sys:Double x:Key="Space.9">40</sys:Double>
+    <sys:Double x:Key="Space.10">48</sys:Double>
+    <sys:Double x:Key="Space.11">64</sys:Double>
+
+    <!-- 四条脊柱：左栏图标 / 文字、面板头、内容列、对话框内容左缘。 -->
+    <sys:Double x:Key="Metric.Spine.Rail.Icon">20</sys:Double>
+    <sys:Double x:Key="Metric.Spine.Rail.Label">44</sys:Double>
+    <sys:Double x:Key="Metric.Spine.PaneHeader">14</sys:Double>
+    <sys:Double x:Key="Metric.Spine.Reading">720</sys:Double>
+    <sys:Double x:Key="Metric.Spine.Dialog">24</sys:Double>
+
+    <!-- 动效（docs/PLAN §7）：一套语言，三种时长。位移 / 缩放 ≤ 240ms，禁止弹跳。 -->
+    <sys:Double x:Key="Motion.InstantMs">0</sys:Double>
+    <sys:Double x:Key="Motion.PressMs">90</sys:Double>
+    <sys:Double x:Key="Motion.HoverMs">100</sys:Double>
+    <sys:Double x:Key="Motion.FocusMs">120</sys:Double>
+    <sys:Double x:Key="Motion.OverlayMs">160</sys:Double>
+    <sys:Double x:Key="Motion.PanelMs">200</sys:Double>
+    <sys:Double x:Key="Motion.SheetMs">240</sys:Double>
+    <sys:Double x:Key="Motion.SpinnerMs">1200</sys:Double>
+    <Duration x:Key="Motion.InstantDuration">0:0:0</Duration>
+    <Duration x:Key="Motion.PressDuration">0:0:0.090</Duration>
     <Duration x:Key="Motion.HoverDuration">0:0:0.100</Duration>
+    <Duration x:Key="Motion.FocusDuration">0:0:0.120</Duration>
+    <Duration x:Key="Motion.OverlayDuration">0:0:0.160</Duration>
+    <Duration x:Key="Motion.PanelDuration">0:0:0.200</Duration>
+    <Duration x:Key="Motion.SheetDuration">0:0:0.240</Duration>
 
 </ResourceDictionary>

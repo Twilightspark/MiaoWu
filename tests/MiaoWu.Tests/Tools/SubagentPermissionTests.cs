@@ -11,7 +11,7 @@ using Xunit;
 namespace MiaoWu.Tests.Tools
 {
     /// <summary>
-    /// 委派子级的权限裁决（docs/07 §6.8、§10.1、§12.1）：
+    /// 委派子级的权限裁决（docs/01 §16、§10.1、§12.1）：
     /// 子级没有人可以审批，所以「本来该问人」的动作直接 <c>Deny</c>（<c>approval_unavailable</c>），
     /// 既不放行也不弹审批；完全权限 / never / 沙箱覆盖这三条放行路径父子一致。
     /// </summary>

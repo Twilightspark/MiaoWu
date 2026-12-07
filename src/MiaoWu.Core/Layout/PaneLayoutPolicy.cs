@@ -3,7 +3,7 @@ using System;
 namespace MiaoWu.Core.Layout
 {
     /// <summary>
-    /// 三栏布局的尺寸约束。数值来自 docs/03-ui-design.md 第 4 节。
+    /// 三栏布局的尺寸约束。数值来自 docs/02-ui-design.md 第 4 节。
     /// </summary>
     public sealed class PaneMetrics
     {

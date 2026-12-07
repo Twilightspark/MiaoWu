@@ -248,9 +248,6 @@
   <data name="AddWorkspaceTooltip" xml:space="preserve">
     <value>添加工作区</value>
   </data>
-  <data name="RemoveWorkspaceConfirmTitle" xml:space="preserve">
-    <value>移除工作区</value>
-  </data>
   <data name="RemoveWorkspaceConfirmBody" xml:space="preserve">
     <value>只从工作区列表移除，不会删除磁盘上的任何文件。</value>
   </data>
@@ -307,8 +304,17 @@
   <data name="ClearWorkspaceSessions" xml:space="preserve">
     <value>清除会话</value>
   </data>
+  <data name="RemoveWorkspace" xml:space="preserve">
+    <value>移除工作区</value>
+  </data>
   <data name="DeleteWorkspace" xml:space="preserve">
     <value>删除工作区</value>
+  </data>
+  <data name="DeleteWorkspaceConfirmTitle" xml:space="preserve">
+    <value>删除工作区</value>
+  </data>
+  <data name="DeleteWorkspaceConfirmBody" xml:space="preserve">
+    <value>整个文件夹及其中的全部文件都会被移到回收站，可以从回收站恢复。</value>
   </data>
   <data name="PinSession" xml:space="preserve">
     <value>置顶会话</value>
@@ -417,31 +423,34 @@
   <data name="DocumentScrollAutomation" xml:space="preserve">
     <value>文档正文</value>
   </data>
-  <data name="StartTitle" xml:space="preserve">
-    <value>开始</value>
+  <data name="RightPaneEmptyAutomation" xml:space="preserve">
+    <value>右栏空白页</value>
   </data>
-  <data name="StartAutomation" xml:space="preserve">
-    <value>右栏开始页</value>
-  </data>
-  <data name="StartOpenFilesTitle" xml:space="preserve">
+  <data name="RightPaneOpenFiles" xml:space="preserve">
     <value>查看文件</value>
   </data>
-  <data name="StartOpenFilesBody" xml:space="preserve">
+  <data name="RightPaneOpenFilesHint" xml:space="preserve">
     <value>浏览会话工作区的文件</value>
   </data>
-  <data name="StartTerminalTitle" xml:space="preserve">
+  <data name="RightPaneOpenTerminal" xml:space="preserve">
     <value>新建终端</value>
   </data>
-  <data name="StartTerminalBody" xml:space="preserve">
+  <data name="RightPaneOpenTerminalHint" xml:space="preserve">
     <value>在会话工作区运行命令</value>
   </data>
-  <data name="StartVersionsTitle" xml:space="preserve">
+  <data name="RightPaneOpenVersions" xml:space="preserve">
     <value>版本历史</value>
   </data>
-  <data name="StartVersionsBody" xml:space="preserve">
+  <data name="RightPaneOpenVersionsHint" xml:space="preserve">
     <value>查看工作区的版本记录</value>
   </data>
-  <data name="StartNoWorkspace" xml:space="preserve">
+  <data name="RightPaneStartTitle" xml:space="preserve">
+    <value>工作台</value>
+  </data>
+  <data name="RightPaneStartIntro" xml:space="preserve">
+    <value>把当前工作区的文件、命令与历史摊在同一张桌上。</value>
+  </data>
+  <data name="RightPaneNoWorkspace" xml:space="preserve">
     <value>请先在左栏选择或新建一个工作区。</value>
   </data>
   <data name="FileBrowserTitle" xml:space="preserve">
@@ -638,5 +647,158 @@
   </data>
   <data name="VersionTriggerTurnEnd" xml:space="preserve">
     <value>轮次结束</value>
+  </data>
+  <data name="VersionsPinnedBadge" xml:space="preserve">
+    <value>已固定</value>
+  </data>
+  <data name="VersionsPin" xml:space="preserve">
+    <value>固定</value>
+  </data>
+  <data name="VersionsUnpin" xml:space="preserve">
+    <value>取消固定</value>
+  </data>
+  <data name="VersionsPinnedStatus" xml:space="preserve">
+    <value>已固定这个版本；自动清理不会删它。</value>
+  </data>
+  <data name="VersionsUnpinnedStatus" xml:space="preserve">
+    <value>已取消固定。</value>
+  </data>
+  <data name="VersionsDelete" xml:space="preserve">
+    <value>删除版本</value>
+  </data>
+  <data name="VersionsDeleteTitle" xml:space="preserve">
+    <value>删除这个版本记录？</value>
+  </data>
+  <data name="VersionsDeleteMessage" xml:space="preserve">
+    <value>只删除这一条快照记录，工作区文件不动。&#10;被固定的版本要先取消固定。</value>
+  </data>
+  <data name="VersionsDeleteConfirm" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="VersionsDeleted" xml:space="preserve">
+    <value>已删除这个版本记录。</value>
+  </data>
+  <data name="VersionsDeletePinned" xml:space="preserve">
+    <value>这个版本已固定，先取消固定再删除。</value>
+  </data>
+  <data name="VersionsDeleteCurrent" xml:space="preserve">
+    <value>当前版本不能删除；从更新的版本开始删。</value>
+  </data>
+  <data name="VersionsBranchToolTip" xml:space="preserve">
+    <value>切换或管理分支</value>
+  </data>
+  <data name="VersionsBranchHeader" xml:space="preserve">
+    <value>分支</value>
+  </data>
+  <data name="VersionsBranchListAutomation" xml:space="preserve">
+    <value>版本分支</value>
+  </data>
+  <data name="VersionsBranchCreate" xml:space="preserve">
+    <value>新建分支…</value>
+  </data>
+  <data name="VersionsBranchDelete" xml:space="preserve">
+    <value>删除分支</value>
+  </data>
+  <data name="VersionsBranchDeleteToolTip" xml:space="preserve">
+    <value>删除这个分支（只删引用，工作区文件不动）</value>
+  </data>
+  <data name="VersionsBranchDeleteBlocked" xml:space="preserve">
+    <value>当前分支与 main 不能删除。</value>
+  </data>
+  <data name="VersionsBranchSwitchTitleFormat" xml:space="preserve">
+    <value>切换到 {0} 分支？</value>
+  </data>
+  <data name="VersionsBranchSwitchMessage" xml:space="preserve">
+    <value>切换分支会把当前磁盘拍成当前分支的版本，再把目标分支 head 写回磁盘。</value>
+  </data>
+  <data name="VersionsBranchSwitchConfirm" xml:space="preserve">
+    <value>切换</value>
+  </data>
+  <data name="VersionsBranchSwitchedFormat" xml:space="preserve">
+    <value>已切换到 {0} 分支。</value>
+  </data>
+  <data name="VersionsBranchDeleteTitleFormat" xml:space="preserve">
+    <value>删除 {0} 分支？</value>
+  </data>
+  <data name="VersionsBranchDeleteMessage" xml:space="preserve">
+    <value>只删除分支引用，它独有的版本交给 GC 清理；工作区文件不动。</value>
+  </data>
+  <data name="VersionsBranchDeleteConfirm" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="VersionsBranchDeletedFormat" xml:space="preserve">
+    <value>已删除 {0} 分支。</value>
+  </data>
+  <data name="VersionsBranchCreateName" xml:space="preserve">
+    <value>新分支名</value>
+  </data>
+  <data name="VersionsBranchNameEmpty" xml:space="preserve">
+    <value>分支名不能为空。</value>
+  </data>
+  <data name="VersionsBranchNameTooLongFormat" xml:space="preserve">
+    <value>分支名最长 {0} 个字符。</value>
+  </data>
+  <data name="VersionsBranchNameInvalid" xml:space="preserve">
+    <value>分支名只能用字母、数字、-、_ 与 /，且不能有前后空白。</value>
+  </data>
+  <data name="VersionsBranchNameDuplicate" xml:space="preserve">
+    <value>已经有同名分支。</value>
+  </data>
+  <data name="VersionsBranchCreatedFormat" xml:space="preserve">
+    <value>已新建分支 {0}。</value>
+  </data>
+  <data name="VersionsBranchCreateNoHead" xml:space="preserve">
+    <value>还没有版本，先保存一个再新建分支。</value>
+  </data>
+  <data name="VersionsSettingsGroup" xml:space="preserve">
+    <value>工作区</value>
+  </data>
+  <data name="VersionsSettingsEnabled" xml:space="preserve">
+    <value>版本历史</value>
+  </data>
+  <data name="VersionsSettingsInterval" xml:space="preserve">
+    <value>自动保存间隔</value>
+  </data>
+  <data name="VersionsSettingsMaxSnapshots" xml:space="preserve">
+    <value>快照上限</value>
+  </data>
+  <data name="VersionsSettingsMaxBytes" xml:space="preserve">
+    <value>磁盘上限</value>
+  </data>
+  <data name="VersionsSettingsMinutes" xml:space="preserve">
+    <value>分钟</value>
+  </data>
+  <data name="VersionsSettingsGbFormat" xml:space="preserve">
+    <value>{0} GB</value>
+  </data>
+  <data name="VersionsSettingsInvalidNumberFormat" xml:space="preserve">
+    <value>请输入 {0}–{1} 之间的整数。</value>
+  </data>
+  <data name="VersionsSettingsIntervalClampedFormat" xml:space="preserve">
+    <value>自动保存间隔最多 {0} 分钟，已按 {0} 分钟保存。</value>
+  </data>
+  <data name="SettingsMaterial" xml:space="preserve">
+    <value>界面材质</value>
+  </data>
+  <data name="SettingsMaterialAuto" xml:space="preserve">
+    <value>自动（雾光）</value>
+  </data>
+  <data name="SettingsMaterialPaper" xml:space="preserve">
+    <value>纸感</value>
+  </data>
+  <data name="SettingsMaterialMist" xml:space="preserve">
+    <value>雾光</value>
+  </data>
+  <data name="SettingsMaterialGlass" xml:space="preserve">
+    <value>通透</value>
+  </data>
+  <data name="SettingsMaterialAutoTooltip" xml:space="preserve">
+    <value>跟随系统能力：普通机器为雾光，远程桌面或渲染能力不足时降级为纸感。</value>
+  </data>
+  <data name="SettingsMaterialDowngradedTooltip" xml:space="preserve">
+    <value>已按系统能力降级为纸感（远程桌面或渲染能力不足）。</value>
+  </data>
+  <data name="SettingsMaterialHighContrastTooltip" xml:space="preserve">
+    <value>系统高对比已开启，界面材质固定为纸感。</value>
   </data>
 </root>

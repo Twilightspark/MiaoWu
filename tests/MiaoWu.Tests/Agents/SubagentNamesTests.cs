@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using MiaoWu.Core.Agents.Subagents;
 using Xunit;
@@ -6,7 +6,7 @@ using Xunit;
 namespace MiaoWu.Tests.Agents
 {
     /// <summary>
-    /// 子智能体名字规则（docs/07 §2.3）：1–32 个小写字母 / 数字 / 连字符、字母开头、
+    /// 子智能体名字规则（docs/04 §12.3）：1–32 个小写字母 / 数字 / 连字符、字母开头、
     /// 不占用根名 <c>lead</c>；以及默认编号、完整路径与派生片段。
     /// </summary>
     public sealed class SubagentNamesTests
@@ -95,7 +95,7 @@ namespace MiaoWu.Tests.Agents
         [Fact]
         public void FullPathPrependsParentName()
         {
-            // 完整名是「从根起的斜杠路径」，不带 lead/ 前缀（docs/07 §2.3）：
+            // 完整名是「从根起的斜杠路径」，不带 lead/ 前缀（docs/04 §12.3）：
             // 直接子级就是它的单段名字，孙级才是 reviewer/checker。
             Assert.Equal("reviewer", SubagentNames.FullPath("lead", "reviewer"));
             Assert.Equal(

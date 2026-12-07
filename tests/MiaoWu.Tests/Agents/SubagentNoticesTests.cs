@@ -6,7 +6,7 @@ using Xunit;
 namespace MiaoWu.Tests.Agents
 {
     /// <summary>
-    /// 完成通知文案（docs/07 §6.5）：首行逐字、收尾消息 / 省略 / 无消息三种正文、
+    /// 完成通知文案（docs/01 §16）：首行逐字、收尾消息 / 省略 / 无消息三种正文、
     /// 摘要一行化、诊断只放末尾并按字节截断。
     /// </summary>
     public sealed class SubagentNoticesTests
@@ -187,7 +187,7 @@ namespace MiaoWu.Tests.Agents
             Assert.True(
                 notice.SourceSummary.EndsWith("…", StringComparison.Ordinal),
                 "超长摘要应以省略号结尾，实际：" + notice.SourceSummary);
-            // 截到 119 再补省略号，最终长度正好是 120（docs/07 §6.5 的「≤ 120 字符」）。
+            // 截到 119 再补省略号，最终长度正好是 120（docs/01 §16 的「≤ 120 字符」）。
             Assert.Equal(
                 head.Substring(0, SubagentNotices.MaxSummaryLength - 1) + "…",
                 notice.SourceSummary);

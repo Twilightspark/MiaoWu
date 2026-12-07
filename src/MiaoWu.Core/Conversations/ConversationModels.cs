@@ -95,7 +95,7 @@ namespace MiaoWu.Core.Conversations
         /// </summary>
         public string SubagentParentSessionId { get; set; }
 
-        /// <summary>子级的单段名字（1–32 字符规则同 docs/07 §2.3）；无名子级为 <c>null</c>。</summary>
+        /// <summary>子级的单段名字（1–32 字符规则同 docs/04 §12.3）；无名子级为 <c>null</c>。</summary>
         public string SubagentName { get; set; }
 
         /// <summary>深度：根 0，直接子级 1。</summary>
@@ -486,7 +486,7 @@ namespace MiaoWu.Core.Conversations
 
         /// <summary>
         /// 删除会话。如果它是某个分支或子智能体树的父会话，会连同整棵子树一起删除
-        /// （见 docs/01 §11.3 与 docs/07 §10）。
+        /// （见 docs/04 §11.3 与 docs/01 §16）。
         /// </summary>
         System.Threading.Tasks.Task DeleteAsync(
             string sessionId,

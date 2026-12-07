@@ -40,10 +40,6 @@
                                           VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" />
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                <Setter TargetName="Bd" Property="BorderThickness" Value="{StaticResource Thickness.Focus}" />
-                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
                             </Trigger>
@@ -125,8 +121,8 @@
                     <DataTemplate>
                         <Border Margin="0,9,0,0"
                                 Padding="{StaticResource Pad.NotificationCard}"
-                                Background="{DynamicResource Brush.Canvas}"
-                                BorderBrush="{DynamicResource Brush.Line2}"
+                                Background="{DynamicResource Brush.Glass.Menu}"
+                                BorderBrush="{DynamicResource Brush.HairlineStrong}"
                                 BorderThickness="1"
                                 CornerRadius="{StaticResource Radius.Notification}">
                             <Grid>
@@ -251,7 +247,7 @@
                                                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                         <Setter TargetName="OptionButton" Property="Background" Value="{DynamicResource Brush.Sel}" />
                                                         <Setter TargetName="ChoiceBox" Property="Background" Value="{DynamicResource Brush.Accent}" />
-                                                        <Setter TargetName="ChoiceBox" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                                        <Setter TargetName="ChoiceBox" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
                                                         <Setter TargetName="ChoiceCheck" Property="Visibility" Value="Visible" />
                                                     </DataTrigger>
                                                 </DataTemplate.Triggers>

@@ -4,7 +4,7 @@ namespace MiaoWu.Core.Settings
 {
     /// <summary>
     /// config.json 的 <c>agent.turnChanges</c> 段：每轮改动卡片的计数与预览护栏
-    /// （见 docs/PLAN-2026-12-03-turn-changes-card.md §4.5）。
+    /// （见 docs/04 §14.9）。
     /// 越界值由 <see cref="Normalize"/> 夹回可用范围，旧配置缺段时用默认值。
     /// </summary>
     public sealed class TurnChangesSettings
