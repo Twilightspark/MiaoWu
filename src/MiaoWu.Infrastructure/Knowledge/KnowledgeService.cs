@@ -1441,7 +1441,7 @@ namespace MiaoWu.Infrastructure.Knowledge
             {
                 throw new KnowledgeException(
                     "knowledge_unavailable",
-                    "个人知识库不可用；请在设置 → 通用 → 个人知识里启用或修复知识库位置。");
+                    "知识库不可用；请检查知识位置（设置 → 通用 → 知识库 → 知识位置），并确认 agent.knowledge.enabled 未被关闭。");
             }
 
             return store;

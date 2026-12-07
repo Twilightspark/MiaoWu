@@ -57,7 +57,7 @@ namespace MiaoWu.Infrastructure.Knowledge
                     return "不重试；改成工作区内的路径（相对工作区根，或工作区内的绝对路径），再调用一次。";
 
                 case "knowledge_unavailable":
-                    return "在设置 → 通用 → 个人知识里启用，或修复知识库位置（必须是本地可写目录）后再试。";
+                    return "先检查知识位置（设置 → 通用 → 知识库 → 知识位置，必须是本地可写目录），并确认 agent.knowledge.enabled 未被关闭，再试。";
 
                 case "knowledge_not_found":
                     return "先用 knowledge_search 或 knowledge_list 拿到正确的页面 id / raw 路径，再重试。";

@@ -180,7 +180,7 @@ settings_set  {"key": "agent.autoUpdate", "value": false, "expectedUpdatedAt": "
 - **先读后写**。不读就写等于赌当前值，冲突时会得到 `settings_conflict`。
 - `expectedUpdatedAt` 省略时不做冲突校验，只在你确信没有并发修改时使用。
 - 只改 `settings_get` 列出的键；`agent.knowledge.root` 只读——知识库迁移必须走
-  设置 → 通用 → 个人知识 → 知识库位置（要暂停整理、校验文件数、失败回滚）。
+  设置 → 通用 → 知识库 → 知识位置（要暂停整理、校验文件数、失败回滚）。
 - `schemaVersion`、`firstLaunch`、`secrets*` 永远拒绝（`settings_denied`）。
 - 改完要告诉用户「改了哪个键、从什么变成什么、是否需要重启」，不要只说「已修改」。
 - 连续改多项时逐项调用、逐项审批；不要把一个 `settings_set` 当成批量接口。

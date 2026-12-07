@@ -47,6 +47,7 @@ namespace MiaoWu.Core.Settings
             WindowHeight = 900;
             LeftPaneWidth = 280;
             RightPaneWidth = 580;
+            Language = UiLanguage.Chinese;
             OpenTabs = new List<DocumentTab>();
         }
 
@@ -83,10 +84,15 @@ namespace MiaoWu.Core.Settings
         public double DocumentScrollOffset { get; set; }
 
         /// <summary>
-        /// 界面材质：<c>paper</c> / <c>mist</c> / <c>glass</c>，空串表示跟随系统能力
-        /// （普通机器雾光，高对比 / 远程 / Tier 0 自动退回纸感）。见 docs/01 §7。
+        /// 界面材质：<c>paper</c> / <c>mist</c>，空串表示默认纸感
+        /// （高对比 / 远程 / Tier 0 自动退回纸感）。见 docs/01 §7。
         /// </summary>
         public string Material { get; set; }
+
+        /// <summary>
+        /// 系统语言：<c>zh</c>（默认）/ <c>en</c>（开发中）。子智能体完成通知语言跟随它。
+        /// </summary>
+        public string Language { get; set; }
 
         /// <summary>桌面宠物：开关、大小、位置与自动睡觉。默认关闭。</summary>
         public PetSettings Pet { get; set; } = new PetSettings();
@@ -116,7 +122,8 @@ namespace MiaoWu.Core.Settings
         {
             Enabled = false;
             Scale = 1.0;
-            Gravity = PetGravity.Medium;
+            Gravity = PetThrowFeel.DefaultGravity;
+            Restitution = PetThrowFeel.DefaultRestitution;
             SleepMinutes = 5;
             Topmost = true;
             PacksEnabled = true;
@@ -128,8 +135,11 @@ namespace MiaoWu.Core.Settings
         /// <summary>显示倍率：1.0 表示素材原始像素（站姿约 200px 高）。</summary>
         public double Scale { get; set; }
 
-        /// <summary>抛掷重力档位：小 / 中 / 大，默认中。</summary>
-        public PetGravity Gravity { get; set; }
+        /// <summary>抛掷重力的归一化值（0–1）：1.0 对应 2000 DIP/s²，默认 0.9（1800）。</summary>
+        public double Gravity { get; set; }
+
+        /// <summary>抛掷弹性（0–1）：撞边后保留的速度比例，默认 0.90。</summary>
+        public double Restitution { get; set; }
 
         /// <summary>多少分钟没有输入就去睡觉；0 表示不睡。</summary>
         public int SleepMinutes { get; set; }
@@ -353,9 +363,16 @@ namespace MiaoWu.Core.Settings
             ui.ActiveSessionId = Trim(ui.ActiveSessionId);
             ui.ActiveFilePath = Trim(ui.ActiveFilePath);
 
-            // 界面材质：空 = 跟随系统能力；未知值同样回落为自动，不把用户的错字写回。
+            // 界面材质：空 = 默认纸感；未知值同样回落为默认，不把用户的错字写回。
             MaterialMode? material = MaterialModes.Parse(ui.Material);
             ui.Material = material.HasValue ? MaterialModes.ToConfigValue(material.Value) : string.Empty;
+
+            // 系统语言：非法值回落中文；子智能体完成通知语言跟随系统语言，不再单独配置。
+            ui.Language = UiLanguage.Normalize(ui.Language);
+            if (target.Agent != null && target.Agent.Subagents != null)
+            {
+                target.Agent.Subagents.NoticeLocale = ui.Language;
+            }
 
             ui.Pet = NormalizePet(ui.Pet);
 
@@ -381,10 +398,9 @@ namespace MiaoWu.Core.Settings
                 value.Scale = Clamp(value.Scale, PetSettings.MinScale, PetSettings.MaxScale, 1.0);
             }
 
-            if (!Enum.IsDefined(typeof(PetGravity), value.Gravity))
-            {
-                value.Gravity = PetGravity.Medium;
-            }
+            value.Gravity = PetThrowFeel.NormalizeGravity(value.Gravity);
+            value.Restitution = PetThrowFeel.NormalizeRestitution(value.Restitution);
+
             if (value.SleepMinutes < 0)
             {
                 value.SleepMinutes = 0;

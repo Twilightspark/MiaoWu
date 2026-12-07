@@ -124,7 +124,7 @@ namespace MiaoWu.Core.Agents
 
         /// <summary>
         /// 目标自动续跑：一轮正常结束后，若会话目标仍是进行中且还有轮次预算，
-        /// 自动接一轮 continuation。默认关闭，由 <c>agent.goalAutoContinue</c> 打开。
+        /// 自动接一轮 continuation。默认开启，由 <c>agent.goalAutoContinue</c> 控制。
         /// </summary>
         public bool GoalContinuation { get; set; }
 

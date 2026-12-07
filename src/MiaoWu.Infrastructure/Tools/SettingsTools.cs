@@ -479,7 +479,7 @@ namespace MiaoWu.Infrastructure.Tools
             else if (string.Equals(errorCode, "settings_denied", StringComparison.Ordinal)
                 && string.Equals(key, "agent.knowledge.root", StringComparison.OrdinalIgnoreCase))
             {
-                hint = "让用户走 设置 → 通用 → 个人知识 → 知识库位置。";
+                hint = "让用户走 设置 → 通用 → 知识库 → 知识位置。";
             }
             else if (string.Equals(errorCode, "settings_unknown_key", StringComparison.Ordinal))
             {

@@ -176,48 +176,92 @@ namespace MiaoWu.App.Views
             }));
         }
 
+        /// <summary>行内数值输入：Enter 保存并回车到只读数字，Esc 由 OnPreviewKeyDown 统一取消。</summary>
+        private void OnInlineNumberKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter)
+            {
+                return;
+            }
+
+            IInlineEditor editor = ResolveInlineEditor(sender);
+            if (editor == null)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            editor.CommitEdit();
+            FocusInlineReadButton(sender as FrameworkElement);
+        }
+
+        /// <summary>点到别处也算「输入数字后保存」；解析失败时保持原值。</summary>
+        private void OnInlineNumberLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            IInlineEditor editor = ResolveInlineEditor(sender);
+            if (editor != null && editor.IsEditing)
+            {
+                editor.CommitEdit();
+            }
+        }
+
+        /// <summary>输入框刚显示出来时聚焦并全选，用户可以直接键入新数字。</summary>
+        private void OnInlineNumberBoxVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            var box = sender as TextBox;
+            if (box == null || !(e.NewValue is bool) || !(bool)e.NewValue)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (box.IsVisible)
+                {
+                    box.Focus();
+                    box.SelectAll();
+                }
+            }));
+        }
+
+        private static IInlineEditor ResolveInlineEditor(object sender)
+        {
+            var element = sender as FrameworkElement;
+            return element == null ? null : element.Tag as IInlineEditor;
+        }
+
+        /// <summary>输入框收起后把焦点还给同一行的只读数字按钮。</summary>
+        private static void FocusInlineReadButton(FrameworkElement box)
+        {
+            if (box == null)
+            {
+                return;
+            }
+
+            DependencyObject node = box;
+            while (node != null && !(node is Grid))
+            {
+                node = VisualTreeHelper.GetParent(node);
+            }
+
+            var grid = node as Grid;
+            if (grid == null)
+            {
+                return;
+            }
+
+            foreach (UIElement child in grid.Children)
+            {
+                var button = child as Button;
+                if (button != null && button.IsVisible)
+                {
+                    button.Focus();
+                    return;
+                }
+            }
+        }
+
         /// <summary>点「关闭」或点到别处：输入框按当前文本保存，非法值由 VM 回退并提示。</summary>
-        private void OnVersionsIntervalLostFocus(object sender, KeyboardFocusChangedEventArgs e)
-        {
-            if (_viewModel != null)
-            {
-                _viewModel.CommitVersionsInterval();
-            }
-        }
-
-        /// <summary>「自动保存间隔」：Enter 立即提交；Esc 交给 OnPreviewKeyDown 回退。</summary>
-        private void OnVersionsIntervalKeyDown(object sender, KeyEventArgs e)
-        {
-            if (_viewModel == null || e.Key != Key.Enter)
-            {
-                return;
-            }
-
-            e.Handled = true;
-            _viewModel.CommitVersionsInterval();
-        }
-
-        /// <summary>「快照上限」失焦即提交，与自动保存间隔同一套口径。</summary>
-        private void OnVersionsMaxSnapshotsLostFocus(object sender, KeyboardFocusChangedEventArgs e)
-        {
-            if (_viewModel != null)
-            {
-                _viewModel.CommitVersionsMaxSnapshots();
-            }
-        }
-
-        /// <summary>「快照上限」：Enter 立即提交；Esc 交给 OnPreviewKeyDown 回退。</summary>
-        private void OnVersionsMaxSnapshotsKeyDown(object sender, KeyEventArgs e)
-        {
-            if (_viewModel == null || e.Key != Key.Enter)
-            {
-                return;
-            }
-
-            e.Handled = true;
-            _viewModel.CommitVersionsMaxSnapshots();
-        }
-
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (e.NewValue is bool && (bool)e.NewValue)
@@ -249,16 +293,15 @@ namespace MiaoWu.App.Views
                     return;
                 }
 
-                // 版本历史的两个数字输入同理：Esc 只把文本回退成配置值，不关设置浮层。
-                if (VersionsIntervalBox != null && VersionsIntervalBox.IsKeyboardFocusWithin)
+                // 行内整数输入同理：Esc 只退出编辑，不关设置浮层。
+                var inlineBox = Keyboard.FocusedElement as TextBox;
+                IInlineEditor inlineEditor = inlineBox == null
+                    ? null
+                    : inlineBox.Tag as IInlineEditor;
+                if (inlineEditor != null)
                 {
-                    viewModel.CancelVersionsIntervalEdit();
-                    return;
-                }
-
-                if (VersionsMaxSnapshotsBox != null && VersionsMaxSnapshotsBox.IsKeyboardFocusWithin)
-                {
-                    viewModel.CancelVersionsMaxSnapshotsEdit();
+                    inlineEditor.CancelEdit();
+                    FocusInlineReadButton(inlineBox);
                     return;
                 }
 

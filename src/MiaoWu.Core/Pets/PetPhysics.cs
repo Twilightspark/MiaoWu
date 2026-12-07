@@ -4,128 +4,89 @@ using System.Collections.Generic;
 namespace MiaoWu.Core.Pets
 {
     /// <summary>
-    /// 抛掷重力的三档。设置页只暴露「小 / 中 / 大」，具体加速度由这里统一换算，
-    /// 免得界面与物理各写一套数字。
+    /// 抛掷手感的两项用户参数：重力与弹性。
+    /// <list type="bullet">
+    /// <item>重力在设置里是 0–1 的归一化小数，换算成 0–2000 DIP/s² 的加速度；</item>
+    /// <item>弹性直接是 0–1 的速度保留比例，默认 0.90（原来「小」档的手感）。</item>
+    /// </list>
     /// </summary>
-    public enum PetGravity
+    public static class PetThrowFeel
     {
-        /// <summary>轻：下落最慢，适合把宠物当气球甩。</summary>
-        Light = 0,
+        /// <summary>归一化重力 1.0 对应的加速度（DIP/s²）。</summary>
+        public const double MaxGravity = 2000.0;
 
-        /// <summary>中（默认）：比旧版轻一档，抛出去后能看清抛物线。</summary>
-        Medium = 1,
+        /// <summary>默认重力：0.9 × 2000 = 1800，即原「中」档。</summary>
+        public const double DefaultGravity = 0.9;
 
-        /// <summary>重：旧版手感，落得干脆。</summary>
-        Heavy = 2
-    }
+        /// <summary>默认弹性：原「小」档的 0.90。</summary>
+        public const double DefaultRestitution = 0.90;
 
-    /// <summary>重力档位与 config.json 字符串值、DIP/s² 之间的换算。</summary>
-    public static class PetGravityLevels
-    {
-        public const string Light = "light";
-        public const string Medium = "medium";
-        public const string Heavy = "heavy";
-
-        /// <summary>轻档的加速度（DIP/s²）。</summary>
-        public const double LightGravity = 1200.0;
-
-        /// <summary>中档的加速度（DIP/s²）；<see cref="PetPhysicsOptions"/> 的默认值。</summary>
-        public const double MediumGravity = 1800.0;
-
-        /// <summary>重档的加速度（DIP/s²），即 v0.10.1 之前的固定手感。</summary>
-        public const double HeavyGravity = 2400.0;
-
-        /// <summary>轻档的弹性：重力越小越「弹」，甩出去后会在四边来回多次。</summary>
-        public const double LightRestitution = 0.90;
-
-        /// <summary>中档的弹性。</summary>
-        public const double MediumRestitution = 0.82;
-
-        /// <summary>重档的弹性：落得干脆，弹几下就停。</summary>
-        public const double HeavyRestitution = 0.72;
-
-        /// <summary>档位对应的重力加速度。</summary>
-        public static double GravityOf(PetGravity level)
-        {
-            switch (level)
-            {
-                case PetGravity.Light:
-                    return LightGravity;
-                case PetGravity.Heavy:
-                    return HeavyGravity;
-                default:
-                    return MediumGravity;
-            }
-        }
-
-        /// <summary>
-        /// 档位对应的弹性。重力本身只改变飞行时间与弹起高度，不改变撞击次数；
-        /// 要让「小 / 中 / 大」在弹跳次数上也拉开差距，每个档位配一个弹性。
-        /// </summary>
-        public static double RestitutionOf(PetGravity level)
-        {
-            switch (level)
-            {
-                case PetGravity.Light:
-                    return LightRestitution;
-                case PetGravity.Heavy:
-                    return HeavyRestitution;
-                default:
-                    return MediumRestitution;
-            }
-        }
-
-        public static string ToJson(PetGravity level)
-        {
-            switch (level)
-            {
-                case PetGravity.Light:
-                    return Light;
-                case PetGravity.Heavy:
-                    return Heavy;
-                default:
-                    return Medium;
-            }
-        }
-
-        /// <summary>未知 / 损坏值回落到中档，旧配置（没有 gravity 键）也落在中档。</summary>
-        public static PetGravity Parse(string text)
+        /// <summary>旧配置里的档位字符串（light / medium / heavy）→ 归一化重力。</summary>
+        public static double FromLegacyGravity(string text)
         {
             if (string.IsNullOrWhiteSpace(text))
             {
-                return PetGravity.Medium;
+                return DefaultGravity;
             }
 
             string value = text.Trim();
-            if (string.Equals(value, Light, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(value, "light", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, "small", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, "low", StringComparison.OrdinalIgnoreCase))
             {
-                return PetGravity.Light;
+                return 0.60;
             }
 
-            if (string.Equals(value, Heavy, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(value, "heavy", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, "large", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, "high", StringComparison.OrdinalIgnoreCase))
             {
-                return PetGravity.Heavy;
+                return 1.0;
             }
 
-            return PetGravity.Medium;
+            return DefaultGravity;
+        }
+
+        /// <summary>把归一化重力夹到 0–1（非数字回落默认值）。</summary>
+        public static double NormalizeGravity(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                return DefaultGravity;
+            }
+
+            return Math.Max(0.0, Math.Min(1.0, value));
+        }
+
+        /// <summary>把弹性夹到 0–1（非数字回落默认值）。</summary>
+        public static double NormalizeRestitution(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                return DefaultRestitution;
+            }
+
+            return Math.Max(0.0, Math.Min(1.0, value));
+        }
+
+        /// <summary>归一化重力 → 加速度（DIP/s²）。</summary>
+        public static double GravityToAcceleration(double normalized)
+        {
+            return NormalizeGravity(normalized) * MaxGravity;
         }
     }
 
     /// <summary>
     /// 抛掷手感参数。长度单位是 DIP，时间单位是秒，所以速度是 DIP/s、重力是 DIP/s²。
-    /// 默认是中档重力 1800、弹性 0.82、地面摩擦 6/s、空气阻尼 0.5/s、松手速度上限 3000；
-    /// 重力档位由设置页控制，其余数值改手感直接改这里与单测。
+    /// 默认是 1800（归一化 0.9）、弹性 0.90、地面摩擦 6/s、空气阻尼 0.5/s、松手速度上限 3000；
+    /// 重力与弹性由设置页控制，其余数值改手感直接改这里与单测。
     /// </summary>
     public sealed class PetPhysicsOptions
     {
         public PetPhysicsOptions()
         {
-            Gravity = PetGravityLevels.MediumGravity;
-            Restitution = PetGravityLevels.MediumRestitution;
+            Gravity = PetThrowFeel.GravityToAcceleration(PetThrowFeel.DefaultGravity);
+            Restitution = PetThrowFeel.DefaultRestitution;
             Friction = 6.0;
             AirDrag = 0.5;
             MaxThrowSpeed = 3000.0;
@@ -142,12 +103,12 @@ namespace MiaoWu.Core.Pets
             get { return new PetPhysicsOptions(); }
         }
 
-        /// <summary>按重力档位建一份手感参数：加速度与弹性都随档位变，其余参数与 <see cref="Default"/> 相同。</summary>
-        public static PetPhysicsOptions ForGravity(PetGravity level)
+        /// <summary>按设置页的归一化重力（0–1）与弹性（0–1）建一份手感参数。</summary>
+        public static PetPhysicsOptions ForThrow(double gravity, double restitution)
         {
             var options = new PetPhysicsOptions();
-            options.Gravity = PetGravityLevels.GravityOf(level);
-            options.Restitution = PetGravityLevels.RestitutionOf(level);
+            options.Gravity = PetThrowFeel.GravityToAcceleration(gravity);
+            options.Restitution = PetThrowFeel.NormalizeRestitution(restitution);
             return options;
         }
 

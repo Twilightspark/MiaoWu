@@ -19,13 +19,13 @@ namespace MiaoWu.App.Services
     {
         private static readonly object Sync = new object();
         private static string _requested = string.Empty;
-        private static MaterialMode _effective = MaterialMode.Mist;
+        private static MaterialMode _effective = MaterialMode.Paper;
         private static bool _initialized;
 
         /// <summary>档位变化（含初始化）。参数是新的 <see cref="MaterialMode"/>。</summary>
         public static event EventHandler Changed;
 
-        /// <summary>用户请求值（config.json 的 <c>ui.material</c>，空表示自动）。</summary>
+        /// <summary>用户请求值（config.json 的 <c>ui.material</c>，空表示默认纸感）。</summary>
         public static string Requested
         {
             get { lock (Sync) { return _requested; } }

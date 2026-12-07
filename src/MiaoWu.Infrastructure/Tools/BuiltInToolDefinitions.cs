@@ -364,7 +364,7 @@ namespace MiaoWu.Infrastructure.Tools
                         "修改 MiaoWu 配置；只允许白名单键，改完立即生效并写审计。",
                         new[]
                         {
-                            "settings_set：不要直接改 config.json；知识库位置迁移必须让用户走设置页。",
+                            "settings_set：不要直接改 config.json；知识位置迁移必须让用户走设置页。",
                             "settings_set：冲突时先 settings_get 重新拿当前值与 updatedAt，不要猜。"
                         });
 

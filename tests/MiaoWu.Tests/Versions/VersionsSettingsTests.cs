@@ -44,7 +44,7 @@ namespace MiaoWu.Tests.Versions
             Assert.True(loaded.Agent.Versions.CaptureOnTurnStart);
             Assert.Equal(10, loaded.Agent.Versions.IntervalMinutes);
             Assert.Equal(400, loaded.Agent.Versions.MaxSnapshots);
-            Assert.Equal(2L * 1024 * 1024 * 1024, loaded.Agent.Versions.MaxBytes);
+            Assert.Equal(512L * 1024 * 1024, loaded.Agent.Versions.MaxBytes);
             Assert.Equal(16 * 1024 * 1024, loaded.Agent.Versions.MaxFileBytes);
             Assert.True(loaded.Agent.Versions.SensitiveExcludes);
             Assert.Empty(loaded.Agent.Versions.Excludes);

@@ -163,13 +163,10 @@
     <value>打开</value>
   </data>
   <data name="KnowledgeRootLabel" xml:space="preserve">
-    <value>知识库位置</value>
+    <value>知识位置</value>
   </data>
-  <data name="KnowledgeEnabled" xml:space="preserve">
-    <value>启用个人知识</value>
-  </data>
-  <data name="KnowledgeAutoCompile" xml:space="preserve">
-    <value>自动编译</value>
+  <data name="KnowledgeSettingsGroup" xml:space="preserve">
+    <value>知识库</value>
   </data>
   <data name="KnowledgeArchiveAnswers" xml:space="preserve">
     <value>回答归档</value>
@@ -756,44 +753,20 @@
   <data name="VersionsSettingsEnabled" xml:space="preserve">
     <value>版本历史</value>
   </data>
-  <data name="VersionsSettingsInterval" xml:space="preserve">
-    <value>自动保存间隔</value>
-  </data>
   <data name="VersionsSettingsMaxSnapshots" xml:space="preserve">
     <value>快照上限</value>
   </data>
   <data name="VersionsSettingsMaxBytes" xml:space="preserve">
     <value>磁盘上限</value>
   </data>
-  <data name="VersionsSettingsMinutes" xml:space="preserve">
-    <value>分钟</value>
-  </data>
-  <data name="VersionsSettingsGbFormat" xml:space="preserve">
-    <value>{0} GB</value>
-  </data>
-  <data name="VersionsSettingsInvalidNumberFormat" xml:space="preserve">
-    <value>请输入 {0}–{1} 之间的整数。</value>
-  </data>
-  <data name="VersionsSettingsIntervalClampedFormat" xml:space="preserve">
-    <value>自动保存间隔最多 {0} 分钟，已按 {0} 分钟保存。</value>
-  </data>
   <data name="SettingsMaterial" xml:space="preserve">
     <value>界面材质</value>
-  </data>
-  <data name="SettingsMaterialAuto" xml:space="preserve">
-    <value>自动（雾光）</value>
   </data>
   <data name="SettingsMaterialPaper" xml:space="preserve">
     <value>纸感</value>
   </data>
   <data name="SettingsMaterialMist" xml:space="preserve">
     <value>雾光</value>
-  </data>
-  <data name="SettingsMaterialGlass" xml:space="preserve">
-    <value>通透</value>
-  </data>
-  <data name="SettingsMaterialAutoTooltip" xml:space="preserve">
-    <value>跟随系统能力：普通机器为雾光，远程桌面或渲染能力不足时降级为纸感。</value>
   </data>
   <data name="SettingsMaterialDowngradedTooltip" xml:space="preserve">
     <value>已按系统能力降级为纸感（远程桌面或渲染能力不足）。</value>

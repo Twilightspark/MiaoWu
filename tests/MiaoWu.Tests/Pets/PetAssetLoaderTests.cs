@@ -117,7 +117,8 @@ namespace MiaoWu.Tests.Pets
             AppSettings defaults = store.Load();
             Assert.False(defaults.Ui.Pet.Enabled);
             Assert.Equal(1.0, defaults.Ui.Pet.Scale, 3);
-            Assert.Equal(PetGravity.Medium, defaults.Ui.Pet.Gravity);
+            Assert.Equal(PetThrowFeel.DefaultGravity, defaults.Ui.Pet.Gravity, 3);
+            Assert.Equal(PetThrowFeel.DefaultRestitution, defaults.Ui.Pet.Restitution, 3);
             Assert.Equal(200, PetSettings.SizeFromScale(defaults.Ui.Pet.Scale));
             Assert.Equal(5, defaults.Ui.Pet.SleepMinutes);
             Assert.True(defaults.Ui.Pet.Topmost);
@@ -125,7 +126,8 @@ namespace MiaoWu.Tests.Pets
 
             defaults.Ui.Pet.Enabled = true;
             defaults.Ui.Pet.Scale = 1.25;
-            defaults.Ui.Pet.Gravity = PetGravity.Heavy;
+            defaults.Ui.Pet.Gravity = 0.55;
+            defaults.Ui.Pet.Restitution = 0.8;
             defaults.Ui.Pet.SleepMinutes = 0;
             defaults.Ui.Pet.Topmost = false;
             defaults.Ui.Pet.HasPosition = true;
@@ -138,7 +140,8 @@ namespace MiaoWu.Tests.Pets
             PetSettings loaded = new SettingsStore(path).Load().Ui.Pet;
             Assert.True(loaded.Enabled);
             Assert.Equal(1.25, loaded.Scale, 3);
-            Assert.Equal(PetGravity.Heavy, loaded.Gravity);
+            Assert.Equal(0.55, loaded.Gravity, 3);
+            Assert.Equal(0.8, loaded.Restitution, 3);
             Assert.Equal(0, loaded.SleepMinutes);
             Assert.False(loaded.Topmost);
             Assert.True(loaded.HasPosition);
@@ -168,8 +171,13 @@ namespace MiaoWu.Tests.Pets
             Assert.Equal(PetSettings.MinScale, UiSettingsPolicy.NormalizePet(new PetSettings { Scale = 0.1 }).Scale, 3);
             Assert.Equal(180, UiSettingsPolicy.NormalizePet(new PetSettings { SleepMinutes = 9999 }).SleepMinutes);
             Assert.Equal(
-                PetGravity.Medium,
-                UiSettingsPolicy.NormalizePet(new PetSettings { Gravity = (PetGravity)99 }).Gravity);
+                0.0,
+                UiSettingsPolicy.NormalizePet(new PetSettings { Gravity = -3 }).Gravity,
+                3);
+            Assert.Equal(
+                1.0,
+                UiSettingsPolicy.NormalizePet(new PetSettings { Restitution = 4 }).Restitution,
+                3);
         }
 
         [Theory]

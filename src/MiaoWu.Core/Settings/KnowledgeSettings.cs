@@ -13,7 +13,6 @@ namespace MiaoWu.Core.Settings
         public KnowledgeSettings()
         {
             Enabled = true;
-            AutoCompile = false;
             ArchiveAnswers = true;
             MaxPages = 5000;
             HistoryVersions = 20;
@@ -25,9 +24,6 @@ namespace MiaoWu.Core.Settings
 
         /// <summary>空值 = 默认根；由 <see cref="MiaoWu.Core.Knowledge.KnowledgeRootPolicy"/> 解析。</summary>
         public string Root { get; set; }
-
-        /// <summary>导入后是否自动提示编译。</summary>
-        public bool AutoCompile { get; set; }
 
         /// <summary>问答里是否显示「存为查询页」。</summary>
         public bool ArchiveAnswers { get; set; }
@@ -47,7 +43,6 @@ namespace MiaoWu.Core.Settings
             {
                 Enabled = Enabled,
                 Root = Root,
-                AutoCompile = AutoCompile,
                 ArchiveAnswers = ArchiveAnswers,
                 MaxPages = MaxPages,
                 HistoryVersions = HistoryVersions,

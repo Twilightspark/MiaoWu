@@ -155,11 +155,12 @@ namespace MiaoWu.Tests.Storage
             Assert.Equal(1, root.Get("ui").Get("nested").Get("a").AsInt());
             Assert.Equal(500, root.Get("ui").Get("rightPaneWidth").AsDouble());
 
-            // 写而不读的旧字段不再回写：左栏固定 280、右栏启动总是收起、主题 / 语言没有消费者。
+            // 写而不读的旧字段不再回写：左栏固定 280、右栏启动总是收起、主题没有消费者；
+            // 语言现在有消费者（系统语言 / 通知语言），所以会写回 ui.language。
             Assert.Null(root.Get("ui").Get("leftPaneWidth"));
             Assert.Null(root.Get("ui").Get("rightPaneCollapsed"));
             Assert.Null(root.Get("ui").Get("theme"));
-            Assert.Null(root.Get("ui").Get("language"));
+            Assert.Equal("zh", root.Get("ui").Get("language").AsString());
         }
 
         [Fact]
@@ -263,21 +264,80 @@ namespace MiaoWu.Tests.Storage
         }
 
         [Fact]
-        public void GoalAutoContinueDefaultsToOffAndRoundTrips()
+        public void SystemLanguageDefaultsToChineseAndRoundTrips()
         {
             var store = new SettingsStore(_path);
             AppSettings settings = store.Load();
-            Assert.False(settings.Agent.GoalAutoContinue);
+            Assert.Equal(UiLanguage.Chinese, settings.Ui.Language);
+            Assert.Equal(UiLanguage.Chinese, settings.Agent.Subagents.NoticeLocale);
 
-            settings.Agent.GoalAutoContinue = true;
+            settings.Ui.Language = UiLanguage.English;
+            settings.Agent.Subagents.NoticeLocale = UiLanguage.English;
+            store.Save(settings);
+
+            AppSettings loaded = new SettingsStore(_path).Load();
+            Assert.Equal(UiLanguage.English, loaded.Ui.Language);
+            Assert.Equal(UiLanguage.English, loaded.Agent.Subagents.NoticeLocale);
+
+            // 非法语言值回落中文，通知语言由 Normalize 跟着系统语言走。
+            File.WriteAllText(_path, "{\"schemaVersion\":1,\"ui\":{\"language\":\"klingon\"}}");
+            AppSettings repaired = UiSettingsPolicy.Normalize(
+                new SettingsStore(_path).Load(),
+                new UiLimits());
+            Assert.Equal(UiLanguage.Chinese, repaired.Ui.Language);
+            Assert.Equal(UiLanguage.Chinese, repaired.Agent.Subagents.NoticeLocale);
+        }
+
+        [Fact]
+        public void MaterialRoundTripsAsConfigValue()
+        {
+            var store = new SettingsStore(_path);
+            AppSettings settings = store.Load();
+            Assert.True(string.IsNullOrEmpty(settings.Ui.Material));
+
+            settings.Ui.Material = "mist";
+            store.Save(settings);
+            Assert.Equal("mist", new SettingsStore(_path).Load().Ui.Material);
+
+            settings.Ui.Material = "acrylic";
+            store.Save(settings);
+            Assert.Equal(string.Empty, new SettingsStore(_path).Load().Ui.Material);
+        }
+
+        [Fact]
+        public void ExploreExpandedDefaultsOnAndRoundTrips()
+        {
+            var store = new SettingsStore(_path);
+            AppSettings settings = store.Load();
+            Assert.True(settings.Agent.ExploreExpanded);
+
+            settings.Agent.ExploreExpanded = false;
             store.Save(settings);
 
             JsonValue root = JsonParser.Parse(File.ReadAllText(_path));
-            Assert.True(root.Get("agent").Get("goalAutoContinue").AsBoolean(false));
-            Assert.True(new SettingsStore(_path).Load().Agent.GoalAutoContinue);
+            Assert.False(root.Get("agent").Get("exploreExpanded").AsBoolean(true));
+            Assert.False(new SettingsStore(_path).Load().Agent.ExploreExpanded);
 
             File.WriteAllText(_path, "{\"schemaVersion\":1,\"agent\":{}}");
+            Assert.True(new SettingsStore(_path).Load().Agent.ExploreExpanded);
+        }
+
+        [Fact]
+        public void GoalAutoContinueDefaultsOnAndRoundTrips()
+        {
+            var store = new SettingsStore(_path);
+            AppSettings settings = store.Load();
+            Assert.True(settings.Agent.GoalAutoContinue);
+
+            settings.Agent.GoalAutoContinue = false;
+            store.Save(settings);
+
+            JsonValue root = JsonParser.Parse(File.ReadAllText(_path));
+            Assert.False(root.Get("agent").Get("goalAutoContinue").AsBoolean(true));
             Assert.False(new SettingsStore(_path).Load().Agent.GoalAutoContinue);
+
+            File.WriteAllText(_path, "{\"schemaVersion\":1,\"agent\":{}}");
+            Assert.True(new SettingsStore(_path).Load().Agent.GoalAutoContinue);
         }
 
         [Fact]

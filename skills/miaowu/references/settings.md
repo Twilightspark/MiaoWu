@@ -46,13 +46,15 @@
 |---|---|---|---|---|
 | `agent.autoUpdate` | bool | `true` | true / false | 通用 → 基础（自动更新） |
 | `agent.approvalPolicy` | enum | `ask` | `ask` / `never` | 通用 → 智能体（流程审批） |
-| `agent.goalAutoContinue` | bool | `false` | true / false | 通用 → 智能体（任务目标） |
+| `agent.goalAutoContinue` | bool | `true` | true / false | 通用 → 智能体（任务目标） |
+| `agent.exploreExpanded` | bool | `true` | true / false | 通用 → 智能体（探索展开） |
 | `agent.skillsEnabled` | bool | `true` | true / false | 暂无入口 |
 | `agent.autoTitle` | bool | `true` | true / false | 暂无入口 |
 | `agent.contextFilesEnabled` | bool | `true` | true / false | 暂无入口 |
 | `agent.maxParallelTools` | int | `8` | 1–16 | 暂无入口 |
 | `agent.temperature` | number | `0.7` | 0–2 | 暂无入口 |
 | `agent.historyLimit` | int | `200` | 10–5000 | 暂无入口 |
+| `ui.language` | enum | `zh` | `zh` / `en`（英文开发中） | 通用 → 基础（系统语言） |
 
 说明：
 
@@ -83,15 +85,14 @@
 
 | JSON 键 | 类型 | 默认 | 范围 | 设置页位置 |
 |---|---|---|---|---|
-| `agent.knowledge.enabled` | bool | `true` | true / false | 通用 → 个人知识（启用个人知识） |
-| `agent.knowledge.autoCompile` | bool | `false` | true / false | 通用 → 个人知识（自动编译） |
-| `agent.knowledge.archiveAnswers` | bool | `true` | true / false | 通用 → 个人知识（回答归档） |
+| `agent.knowledge.enabled` | bool | `true` | true / false | 无界面入口（`settings_set`） |
+| `agent.knowledge.archiveAnswers` | bool | `true` | true / false | 通用 → 知识库（回答归档） |
+| `agent.knowledge.archiveAnswers` | bool | `true` | true / false | 通用 → 知识库（回答归档） |
 | `agent.knowledge.maxPages` | int | `5000` | 100–100000 | 知识设置（高级） |
-| `agent.knowledge.root` | string | 空 | **只读** | 通用 → 个人知识 → 知识库位置 |
+| `agent.knowledge.root` | string | 空 | **只读** | 通用 → 知识库 → 知识位置 |
 
 - `enabled=false`：知识页入口隐藏、知识工具返回 `knowledge_unavailable`；**文件保留**。
   改回 `true` 立刻恢复（应用每次调用重读）。
-- `autoCompile=true`：导入后提示立即编译（仍然要审批，不是静默写页）。
 - `archiveAnswers`：问答里是否显示「存为查询页」。
 - `maxPages`：页数上限；到顶后导入与编译仍拒绝新建页面。
 - `root`：空表示默认 `%USERPROFILE%\.miaowu\knowledge`。**`settings_set` 永远拒绝**
@@ -142,7 +143,7 @@
 | `agent.knowledge` | `excludes` | 导入时跳过的敏感文件模式 |
 | `agent` | `skillPaths` | 额外技能目录 |
 | `ui` | `window*` / `theme` / `language` / `active*` / `tabs` | 窗口与会话状态 |
-| `ui.pet` | `gravity` / `sleepMinutes` / `topmost` / `hasPosition` / `left` / `top` / `packsEnabled` / `packs` | 宠物行为与位置 |
+| `ui.pet` | `gravity`（0–1）/ `restitution`（0–1）/ `sleepMinutes` / `topmost` / `hasPosition` / `left` / `top` / `packsEnabled` / `packs` | 宠物行为与位置 |
 
 ---
 
@@ -186,7 +187,7 @@
 - 需要重启：本表没有这种键；如果返回 `restartRequired=true`，就说「需要重启 MiaoWu 后生效」。
 - 被拒：说清是哪类拒绝（只读 / 内部字段 / 密钥 / 未知键 / 冲突），并给下一步。
 - `agent.knowledge.root` 被拒时固定引导：
-  「知识库位置涉及迁移，请在 设置 → 通用 → 个人知识 → 知识库位置 里更改。」
+  「知识位置涉及迁移，请在 设置 → 通用 → 知识库 → 知识位置 里更改。」
 
 ## 7. 常见配置组合
 
@@ -200,3 +201,4 @@
 | 提高并行度 | `agent.maxParallelTools=16`（上限 16） |
 | 让上下文更早压缩 | `agent.context.autoCompactPercent=45`（范围 20–95） |
 | 关闭桌宠 | `ui.pet.enabled=false` |
+| 切换系统语言（子智能体通知语言随之） | `ui.language=en` |

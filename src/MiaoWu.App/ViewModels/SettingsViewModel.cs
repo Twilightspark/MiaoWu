@@ -110,7 +110,7 @@ namespace MiaoWu.App.ViewModels
         public string Title { get; }
     }
 
-    /// <summary>子智能体设置里的数字选项（委派深度 / 同时在线上限）。</summary>
+    /// <summary>子智能体设置里的下拉数字选项（委派深度）。</summary>
     public sealed class SubagentNumberChoice
     {
         public SubagentNumberChoice(int value, string title)
@@ -124,16 +124,16 @@ namespace MiaoWu.App.ViewModels
         public string Title { get; }
     }
 
-    /// <summary>完成通知的文案语言选项。</summary>
-    public sealed class SubagentLocaleChoice
+    /// <summary>系统语言选项（中文 / 英文开发中）。</summary>
+    public sealed class SystemLanguageChoice
     {
-        public SubagentLocaleChoice(string locale, string title)
+        public SystemLanguageChoice(string value, string title)
         {
-            Locale = locale;
+            Value = value;
             Title = title;
         }
 
-        public string Locale { get; }
+        public string Value { get; }
 
         public string Title { get; }
     }
@@ -148,20 +148,6 @@ namespace MiaoWu.App.ViewModels
         }
 
         public bool Enabled { get; }
-
-        public string Title { get; }
-    }
-
-    /// <summary>桌宠抛掷重力：小 / 中 / 大三档，写进 ui.pet.gravity。</summary>
-    public sealed class PetGravityChoice
-    {
-        public PetGravityChoice(PetGravity gravity, string title)
-        {
-            Gravity = gravity;
-            Title = title;
-        }
-
-        public PetGravity Gravity { get; }
 
         public string Title { get; }
     }
@@ -181,29 +167,7 @@ namespace MiaoWu.App.ViewModels
     }
 
     /// <summary>
-    /// 设置页「磁盘上限」下拉的一项：显示 GB，写回 <c>agent.versions.maxBytes</c> 时换算成字节。
-    /// </summary>
-    public sealed class VersionMaxBytesChoice
-    {
-        public VersionMaxBytesChoice(int gigabytes, string title)
-        {
-            Gigabytes = gigabytes;
-            Title = title;
-        }
-
-        public int Gigabytes { get; }
-
-        public string Title { get; }
-
-        public long Bytes
-        {
-            get { return VersionStorageSizes.ToBytes(Gigabytes); }
-        }
-    }
-
-    /// <summary>
-    /// 设置页「界面材质」下拉的一项：<see cref="Value"/> 是写回 <c>ui.material</c> 的值，
-    /// 空串表示跟随系统能力。
+    /// 设置页「界面材质」下拉的一项：<see cref="Value"/> 是写回 <c>ui.material</c> 的值。
     /// </summary>
     public sealed class MaterialModeChoice
     {
@@ -293,8 +257,6 @@ namespace MiaoWu.App.ViewModels
         private bool _isFetchingPetPacks;
         private bool _isPetSizeEditing;
         private string _petSizeEditText;
-        private string _versionsIntervalText;
-        private string _versionsMaxSnapshotsText;
 
         public SettingsViewModel(
             AppServices app,
@@ -336,6 +298,12 @@ namespace MiaoWu.App.ViewModels
                 new GoalContinuationChoice(false, "关闭"),
                 new GoalContinuationChoice(true, "自动续跑")
             };
+            // 探索展开：开 = 运行中的「正在探索」过程组默认展开；与自动更新各用一份实例，避免下拉串选。
+            ExploreExpandedOptions = new[]
+            {
+                new AutoUpdateChoice(true, "开"),
+                new AutoUpdateChoice(false, "关")
+            };
             AutoUpdateOptions = new[]
             {
                 new AutoUpdateChoice(true, "开"),
@@ -344,35 +312,52 @@ namespace MiaoWu.App.ViewModels
             SubagentDepthOptions = new[]
             {
                 new SubagentNumberChoice(0, "禁止委派"),
-                new SubagentNumberChoice(1, "1 层（默认）"),
+                new SubagentNumberChoice(1, "1 层"),
                 new SubagentNumberChoice(2, "2 层"),
                 new SubagentNumberChoice(3, "3 层"),
                 new SubagentNumberChoice(4, "4 层")
             };
-            var maxActive = new List<SubagentNumberChoice>();
-            for (int n = 1; n <= 16; n++)
+            SystemLanguageOptions = new[]
             {
-                maxActive.Add(new SubagentNumberChoice(n, n.ToString(CultureInfo.InvariantCulture)));
-            }
-
-            SubagentMaxActiveOptions = maxActive;
-            SubagentLocaleOptions = new[]
-            {
-                new SubagentLocaleChoice(SubagentSettings.LocaleChinese, "中文"),
-                new SubagentLocaleChoice(SubagentSettings.LocaleEnglish, "英文")
+                new SystemLanguageChoice(UiLanguage.Chinese, "中文"),
+                new SystemLanguageChoice(UiLanguage.English, "英文（开发中）")
             };
+            // 子智能体在线上限：行内整数输入（单位「个」），与宠物大小同一套交互。
+            SubagentOnlineLimitEditor = new InlineNumberEditor(
+                () => _app.Settings.Agent.Subagents.MaxActive,
+                value =>
+                {
+                    _app.Settings.Agent.Subagents.MaxActive = value;
+                    SaveSettings();
+                },
+                1,
+                16,
+                "个");
             // 桌宠四行：开关 / 大小 / 自动睡觉 / 是否置顶。
             PetToggleOptions = new[]
             {
                 new PetToggleChoice(false, "关"),
                 new PetToggleChoice(true, "开")
             };
-            PetGravityOptions = new[]
-            {
-                new PetGravityChoice(PetGravity.Light, "小"),
-                new PetGravityChoice(PetGravity.Medium, "中"),
-                new PetGravityChoice(PetGravity.Heavy, "大")
-            };
+            // 抛掷手感：重力与弹性都是 0–1 的行内小数输入，改完立即应用到下一次抛掷。
+            PetGravityEditor = new InlineDecimalEditor(
+                () => _app.Settings.Ui.Pet.Gravity,
+                value =>
+                {
+                    _app.Settings.Ui.Pet.Gravity = value;
+                    ApplyPetSettings();
+                },
+                0,
+                1);
+            PetRestitutionEditor = new InlineDecimalEditor(
+                () => _app.Settings.Ui.Pet.Restitution,
+                value =>
+                {
+                    _app.Settings.Ui.Pet.Restitution = value;
+                    ApplyPetSettings();
+                },
+                0,
+                1);
             PetSleepOptions = new[]
             {
                 new PetSleepChoice(2, "2 分钟"),
@@ -409,30 +394,37 @@ namespace MiaoWu.App.ViewModels
 
             PresetChoices = presets;
 
-            // 工作区版本历史的磁盘上限：1 / 2 / 5 / 10 GB 四档（写 agent.versions.maxBytes）。
-            var versionBytes = new List<VersionMaxBytesChoice>();
-            foreach (int gigabytes in VersionStorageSizes.Gigabytes)
-            {
-                versionBytes.Add(new VersionMaxBytesChoice(
-                    gigabytes,
-                    Strings.VersionsSettingsGb(gigabytes)));
-            }
+            // 工作区版本历史：快照上限（个）与磁盘上限（MB）都是行内整数输入。
+            VersionsMaxSnapshotsEditor = new InlineNumberEditor(
+                () => _app.Settings.Agent.Versions.MaxSnapshots,
+                value =>
+                {
+                    _app.Settings.Agent.Versions.MaxSnapshots = value;
+                    SaveSettings();
+                },
+                WorkspaceVersionSettings.MinMaxSnapshots,
+                WorkspaceVersionSettings.MaxMaxSnapshots,
+                "个");
+            VersionsMaxBytesEditor = new InlineNumberEditor(
+                () => (int)(_app.Settings.Agent.Versions.MaxBytes / (1024L * 1024L)),
+                value =>
+                {
+                    _app.Settings.Agent.Versions.MaxBytes = value * 1024L * 1024L;
+                    SaveSettings();
+                },
+                WorkspaceVersionSettings.MinMaxMegabytes,
+                WorkspaceVersionSettings.MaxMaxMegabytes,
+                "MB");
 
-            VersionMaxBytesOptions = versionBytes;
-
-            // 界面材质：空串 = 跟随系统能力，其余写 paper / mist / glass。
+            // 界面材质：两档，纸感为默认，雾光写 mist。
             MaterialOptions = new[]
             {
-                new MaterialModeChoice(MaterialModes.AutoValue, Strings.SettingsMaterialAuto),
                 new MaterialModeChoice(
                     MaterialModes.ToConfigValue(MaterialMode.Paper),
                     Strings.SettingsMaterialPaper),
                 new MaterialModeChoice(
                     MaterialModes.ToConfigValue(MaterialMode.Mist),
-                    Strings.SettingsMaterialMist),
-                new MaterialModeChoice(
-                    MaterialModes.ToConfigValue(MaterialMode.Glass),
-                    Strings.SettingsMaterialGlass)
+                    Strings.SettingsMaterialMist)
             };
 
             _selectedPage = Pages[0];
@@ -483,16 +475,19 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<GoalContinuationChoice> GoalContinuationOptions { get; }
 
+        /// <summary>「探索展开」：开 / 关，默认开。</summary>
+        public IReadOnlyList<AutoUpdateChoice> ExploreExpandedOptions { get; }
+
         public IReadOnlyList<AutoUpdateChoice> AutoUpdateOptions { get; }
 
-        /// <summary>子智能体委派深度：0–4（0 禁止委派，1 只允许直接子级）。</summary>
+        /// <summary>子智能体：0–4（0 禁止委派，1 只允许直接子级）。</summary>
         public IReadOnlyList<SubagentNumberChoice> SubagentDepthOptions { get; }
 
-        /// <summary>子智能体同时在线上限：1–16。</summary>
-        public IReadOnlyList<SubagentNumberChoice> SubagentMaxActiveOptions { get; }
+        /// <summary>子智能体在线上限：行内整数输入，1–16，单位「个」。</summary>
+        public InlineNumberEditor SubagentOnlineLimitEditor { get; }
 
-        /// <summary>完成通知的文案语言。</summary>
-        public IReadOnlyList<SubagentLocaleChoice> SubagentLocaleOptions { get; }
+        /// <summary>系统语言：中文 / 英文（开发中）。</summary>
+        public IReadOnlyList<SystemLanguageChoice> SystemLanguageOptions { get; }
 
         /// <summary>个人知识三行开关：开 / 关，复用同一个选项类型。</summary>
         public IReadOnlyList<AutoUpdateChoice> KnowledgeToggleOptions
@@ -502,7 +497,11 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<PetToggleChoice> PetToggleOptions { get; }
 
-        public IReadOnlyList<PetGravityChoice> PetGravityOptions { get; }
+        /// <summary>抛掷重力：0–1 行内小数输入（1.0 = 2000 DIP/s²）。</summary>
+        public InlineDecimalEditor PetGravityEditor { get; }
+
+        /// <summary>抛掷弹性：0–1 行内小数输入，默认 0.90。</summary>
+        public InlineDecimalEditor PetRestitutionEditor { get; }
 
         public IReadOnlyList<PetSleepChoice> PetSleepOptions { get; }
 
@@ -520,10 +519,13 @@ namespace MiaoWu.App.ViewModels
             get { return AutoUpdateOptions; }
         }
 
-        /// <summary>「磁盘上限」下拉：1 / 2 / 5 / 10 GB。</summary>
-        public IReadOnlyList<VersionMaxBytesChoice> VersionMaxBytesOptions { get; }
+        /// <summary>「快照上限」行内输入（个）。</summary>
+        public InlineNumberEditor VersionsMaxSnapshotsEditor { get; }
 
-        /// <summary>「界面材质」三档 + 自动。</summary>
+        /// <summary>「磁盘上限」行内输入（MB）。</summary>
+        public InlineNumberEditor VersionsMaxBytesEditor { get; }
+
+        /// <summary>「界面材质」两档：纸感 / 雾光。</summary>
         public IReadOnlyList<MaterialModeChoice> MaterialOptions { get; }
 
         public IReadOnlyList<ProviderFormModeChoice> ProviderFormModeOptions { get; }
@@ -569,9 +571,12 @@ namespace MiaoWu.App.ViewModels
                     StatusText = null;
                     ProviderFormStatus = null;
                     ResetUpdateState();
-                    // 托盘也能切桌宠，打开设置页时按 config.json 重新对齐四个下拉。
+                    // 托盘也能切桌宠，打开设置页时按 config.json 重新对齐四个下拉与两个小数输入。
                     OnPropertyChanged(nameof(SelectedPet));
-                    OnPropertyChanged(nameof(SelectedPetGravity));
+                    PetGravityEditor.CancelEdit();
+                    PetGravityEditor.Refresh();
+                    PetRestitutionEditor.CancelEdit();
+                    PetRestitutionEditor.Refresh();
                     OnPropertyChanged(nameof(SelectedPetSleep));
                     OnPropertyChanged(nameof(SelectedPetTopmost));
                     OnPropertyChanged(nameof(SelectedPetPacksEnabled));
@@ -579,8 +584,11 @@ namespace MiaoWu.App.ViewModels
                     CancelPetSizeEdit();
                     // 知识库位置可能在别的入口改过（迁移后刷新）；打开设置时重读一次。
                     OnPropertyChanged(nameof(KnowledgeRootDisplay));
-                    // 工作区版本历史四行同理：settings_set 工具也能改 agent.versions。
+                    OnPropertyChanged(nameof(SelectedExploreExpanded));
+                    // 工作区版本历史三行同理：settings_set 工具也能改 agent.versions。
                     RefreshVersionSettings();
+                    SubagentOnlineLimitEditor.CancelEdit();
+                    SubagentOnlineLimitEditor.Refresh();
                     // 界面材质可能被托盘 / 其它入口改过；高对比状态也在这里重算一次。
                     OnPropertyChanged(nameof(SelectedMaterial));
                     OnPropertyChanged(nameof(IsMaterialRowEnabled));
@@ -729,6 +737,38 @@ namespace MiaoWu.App.ViewModels
         }
 
         /// <summary>
+        /// 「探索展开」的选中项：开时运行中的执行过程组自动展开，关时等这一轮结束再让用户点开。
+        /// 保存即生效，下一次开组的判断就会重读该值。
+        /// </summary>
+        public AutoUpdateChoice SelectedExploreExpanded
+        {
+            get
+            {
+                bool current = _app.Settings.Agent.ExploreExpanded;
+                foreach (AutoUpdateChoice choice in ExploreExpandedOptions)
+                {
+                    if (choice.Enabled == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return ExploreExpandedOptions[0];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Agent.ExploreExpanded == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.ExploreExpanded = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+
+        /// <summary>
         /// 自动更新的选中项。保存即生效：开启后立即安排下一次后台检查，关闭后停止计时器；
         /// 不会打断已经在下载的安装包。
         /// </summary>
@@ -764,7 +804,7 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        // ---- 子智能体（docs/01 §16）：开关 / 委派深度 / 同时在线上限 / 通知文案语言 ----
+        // ---- 子智能体（docs/01 §16）：开关 / 委派深度 / 在线上限（通知语言跟随系统语言） ----
 
         /// <summary>子智能体开关：关掉后 subagent 系列工具不注册（模型看不到）。</summary>
         public AutoUpdateChoice SelectedSubagentEnabled
@@ -827,121 +867,38 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>每棵协作树在线子级的容量（1–16）；满员不排队，直接拒绝。</summary>
-        public SubagentNumberChoice SelectedSubagentMaxActive
+        /// <summary>
+        /// 系统语言：中文 / 英文（开发中）。子智能体完成通知的语言跟随它，
+        /// 不再单独配置，所以改这里会同步写回 <c>agent.subagents.noticeLocale</c>。
+        /// </summary>
+        public SystemLanguageChoice SelectedSystemLanguage
         {
             get
             {
-                int current = _app.Settings.Agent.Subagents.MaxActive;
-                foreach (SubagentNumberChoice choice in SubagentMaxActiveOptions)
+                string current = UiLanguage.Normalize(_app.Settings.Ui.Language);
+                foreach (SystemLanguageChoice choice in SystemLanguageOptions)
                 {
-                    if (choice.Value == current)
+                    if (string.Equals(choice.Value, current, StringComparison.Ordinal))
                     {
                         return choice;
                     }
                 }
 
-                return SubagentMaxActiveOptions[7];
-            }
-            set
-            {
-                if (value == null || _app.Settings.Agent.Subagents.MaxActive == value.Value)
-                {
-                    return;
-                }
-
-                _app.Settings.Agent.Subagents.MaxActive = value.Value;
-                OnPropertyChanged();
-                SaveSettings();
-            }
-        }
-
-        /// <summary>完成通知的文案语言（中文 / 英文对照）。</summary>
-        public SubagentLocaleChoice SelectedSubagentNoticeLocale
-        {
-            get
-            {
-                string current = SubagentSettings.NormalizeLocale(
-                    _app.Settings.Agent.Subagents.NoticeLocale);
-                foreach (SubagentLocaleChoice choice in SubagentLocaleOptions)
-                {
-                    if (string.Equals(choice.Locale, current, StringComparison.Ordinal))
-                    {
-                        return choice;
-                    }
-                }
-
-                return SubagentLocaleOptions[0];
+                return SystemLanguageOptions[0];
             }
             set
             {
                 if (value == null
                     || string.Equals(
-                        _app.Settings.Agent.Subagents.NoticeLocale,
-                        value.Locale,
+                        UiLanguage.Normalize(_app.Settings.Ui.Language),
+                        value.Value,
                         StringComparison.Ordinal))
                 {
                     return;
                 }
 
-                _app.Settings.Agent.Subagents.NoticeLocale = value.Locale;
-                OnPropertyChanged();
-                SaveSettings();
-            }
-        }
-
-        /// <summary>启用个人知识：关闭后知识页入口隐藏、工具返回不可用，文件保留。</summary>
-        public AutoUpdateChoice SelectedKnowledgeEnabled        {
-            get
-            {
-                bool current = _app.Settings.Agent.Knowledge.Enabled;
-                foreach (AutoUpdateChoice choice in KnowledgeToggleOptions)
-                {
-                    if (choice.Enabled == current)
-                    {
-                        return choice;
-                    }
-                }
-
-                return KnowledgeToggleOptions[0];
-            }
-            set
-            {
-                if (value == null || _app.Settings.Agent.Knowledge.Enabled == value.Enabled)
-                {
-                    return;
-                }
-
-                _app.Settings.Agent.Knowledge.Enabled = value.Enabled;
-                OnPropertyChanged();
-                SaveSettings();
-            }
-        }
-
-        /// <summary>导入后是否默认勾选「立即编译」。</summary>
-        public AutoUpdateChoice SelectedKnowledgeAutoCompile
-        {
-            get
-            {
-                bool current = _app.Settings.Agent.Knowledge.AutoCompile;
-                foreach (AutoUpdateChoice choice in KnowledgeToggleOptions)
-                {
-                    if (choice.Enabled == current)
-                    {
-                        return choice;
-                    }
-                }
-
-                return KnowledgeToggleOptions[0];
-            }
-            set
-            {
-                if (value == null || _app.Settings.Agent.Knowledge.AutoCompile == value.Enabled)
-                {
-                    return;
-                }
-
-                _app.Settings.Agent.Knowledge.AutoCompile = value.Enabled;
+                _app.Settings.Ui.Language = value.Value;
+                _app.Settings.Agent.Subagents.NoticeLocale = value.Value;
                 OnPropertyChanged();
                 SaveSettings();
             }
@@ -1028,35 +985,6 @@ namespace MiaoWu.App.ViewModels
                 }
 
                 _app.Settings.Ui.Pet.Enabled = value.Enabled;
-                OnPropertyChanged();
-                ApplyPetSettings();
-            }
-        }
-
-        /// <summary>桌宠抛掷重力：小 / 中 / 大，默认中。</summary>
-        public PetGravityChoice SelectedPetGravity
-        {
-            get
-            {
-                PetGravity current = _app.Settings.Ui.Pet.Gravity;
-                foreach (PetGravityChoice choice in PetGravityOptions)
-                {
-                    if (choice.Gravity == current)
-                    {
-                        return choice;
-                    }
-                }
-
-                return PetGravityOptions[1];
-            }
-            set
-            {
-                if (value == null || _app.Settings.Ui.Pet.Gravity == value.Gravity)
-                {
-                    return;
-                }
-
-                _app.Settings.Ui.Pet.Gravity = value.Gravity;
                 OnPropertyChanged();
                 ApplyPetSettings();
             }
@@ -1492,158 +1420,27 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>
-        /// 「磁盘上限」：写 agent.versions.maxBytes。配置里可能是 3 GB 这类中间值时，
-        /// 下拉显示最接近的一档（不碰它就不回写，避免只看一眼设置页就改掉配置）。
-        /// </summary>
-        public VersionMaxBytesChoice SelectedVersionsMaxBytes
-        {
-            get
-            {
-                int gigabytes = VersionStorageSizes.NearestGigabytes(
-                    _app.Settings.Agent.Versions.MaxBytes);
-                foreach (VersionMaxBytesChoice choice in VersionMaxBytesOptions)
-                {
-                    if (choice.Gigabytes == gigabytes)
-                    {
-                        return choice;
-                    }
-                }
-
-                return VersionMaxBytesOptions[0];
-            }
-            set
-            {
-                if (value == null || _app.Settings.Agent.Versions.MaxBytes == value.Bytes)
-                {
-                    return;
-                }
-
-                _app.Settings.Agent.Versions.MaxBytes = value.Bytes;
-                OnPropertyChanged();
-                SaveSettings();
-            }
-        }
-
-        /// <summary>「自动保存间隔」输入框的文本（分钟），Enter / 失焦时提交。</summary>
-        public string VersionsIntervalText
-        {
-            get { return _versionsIntervalText; }
-            set { SetProperty(ref _versionsIntervalText, value); }
-        }
-
-        /// <summary>「快照上限」输入框的文本，Enter / 失焦时提交。</summary>
-        public string VersionsMaxSnapshotsText
-        {
-            get { return _versionsMaxSnapshotsText; }
-            set { SetProperty(ref _versionsMaxSnapshotsText, value); }
-        }
-
-        /// <summary>
-        /// 提交「自动保存间隔」：非法值回退成当前配置并在状态行提示；合法值写回 config.json。
-        /// Core 的 Normalize 上限更低时（当前 60 分钟），把夹取后的真实值写回输入框并说明，
-        /// 不做静默改写。
-        /// </summary>
-        public void CommitVersionsInterval()
-        {
-            WorkspaceVersionSettings versions = _app.Settings.Agent.Versions;
-            int current = versions.IntervalMinutes;
-            int parsed;
-            if (!VersionSettingsInput.TryParse(
-                VersionsIntervalText,
-                VersionSettingsInput.MinIntervalMinutes,
-                VersionSettingsInput.MaxIntervalMinutes,
-                out parsed))
-            {
-                VersionsIntervalText = FormatVersionsNumber(current);
-                StatusText = Strings.VersionsSettingsInvalidNumber(
-                    VersionSettingsInput.MinIntervalMinutes,
-                    VersionSettingsInput.MaxIntervalMinutes);
-                return;
-            }
-
-            if (parsed == current)
-            {
-                VersionsIntervalText = FormatVersionsNumber(current);
-                return;
-            }
-
-            versions.IntervalMinutes = parsed;
-            SaveSettings();
-
-            int stored = _app.Settings.Agent.Versions.IntervalMinutes;
-            VersionsIntervalText = FormatVersionsNumber(stored);
-            if (stored != parsed && !HasStatus)
-            {
-                StatusText = Strings.VersionsSettingsIntervalClamped(stored);
-            }
-        }
-
-        /// <summary>Esc / 重新打开设置：输入框回到配置里的真实值，不改设置。</summary>
-        public void CancelVersionsIntervalEdit()
-        {
-            VersionsIntervalText = FormatVersionsNumber(
-                _app.Settings.Agent.Versions.IntervalMinutes);
-        }
-
-        /// <summary>提交「快照上限」：范围 50–2000，非法值回退并提示。</summary>
-        public void CommitVersionsMaxSnapshots()
-        {
-            WorkspaceVersionSettings versions = _app.Settings.Agent.Versions;
-            int current = versions.MaxSnapshots;
-            int parsed;
-            if (!VersionSettingsInput.TryParse(
-                VersionsMaxSnapshotsText,
-                VersionSettingsInput.MinMaxSnapshots,
-                VersionSettingsInput.MaxMaxSnapshots,
-                out parsed))
-            {
-                VersionsMaxSnapshotsText = FormatVersionsNumber(current);
-                StatusText = Strings.VersionsSettingsInvalidNumber(
-                    VersionSettingsInput.MinMaxSnapshots,
-                    VersionSettingsInput.MaxMaxSnapshots);
-                return;
-            }
-
-            if (parsed == current)
-            {
-                VersionsMaxSnapshotsText = FormatVersionsNumber(current);
-                return;
-            }
-
-            versions.MaxSnapshots = parsed;
-            SaveSettings();
-            VersionsMaxSnapshotsText = FormatVersionsNumber(
-                _app.Settings.Agent.Versions.MaxSnapshots);
-        }
-
-        /// <summary>Esc / 重新打开设置：快照上限回到配置里的真实值。</summary>
-        public void CancelVersionsMaxSnapshotsEdit()
-        {
-            VersionsMaxSnapshotsText = FormatVersionsNumber(
-                _app.Settings.Agent.Versions.MaxSnapshots);
-        }
-
-        /// <summary>打开设置 / 外部（settings_set 工具）改过配置后重新对齐四行。</summary>
+        /// <summary>打开设置 / 外部（settings_set 工具）改过配置后重新对齐三行。</summary>
         public void RefreshVersionSettings()
         {
             OnPropertyChanged(nameof(SelectedVersionsEnabled));
-            OnPropertyChanged(nameof(SelectedVersionsMaxBytes));
-            VersionsIntervalText = FormatVersionsNumber(
-                _app.Settings.Agent.Versions.IntervalMinutes);
-            VersionsMaxSnapshotsText = FormatVersionsNumber(
-                _app.Settings.Agent.Versions.MaxSnapshots);
-        }
+            if (VersionsMaxSnapshotsEditor != null)
+            {
+                VersionsMaxSnapshotsEditor.CancelEdit();
+                VersionsMaxSnapshotsEditor.Refresh();
+            }
 
-        private static string FormatVersionsNumber(int value)
-        {
-            return value.ToString(CultureInfo.InvariantCulture);
+            if (VersionsMaxBytesEditor != null)
+            {
+                VersionsMaxBytesEditor.CancelEdit();
+                VersionsMaxBytesEditor.Refresh();
+            }
         }
 
         // ---- 界面材质（基础组，docs/01 §7）----
 
         /// <summary>
-        /// 「界面材质」选中项：空串 = 跟随系统能力（显示「自动（雾光）」）。
+        /// 「界面材质」选中项：只有纸感与雾光，配置为空时按纸感显示。
         /// 改档先让 <see cref="MaterialModeService"/> 立刻换材质，再走既有 SaveSettings 写回。
         /// </summary>
         public MaterialModeChoice SelectedMaterial
@@ -1687,7 +1484,7 @@ namespace MiaoWu.App.ViewModels
         }
 
         /// <summary>
-        /// 自动 / 降级 / 高对比的说明；没有要解释的时候返回 <c>null</c>，不弹空 tooltip。
+        /// 降级 / 高对比的说明；没有要解释的时候返回 <c>null</c>，不弹空 tooltip。
         /// </summary>
         public string MaterialTooltip
         {
@@ -1708,15 +1505,15 @@ namespace MiaoWu.App.ViewModels
                     return Strings.SettingsMaterialDowngradedTooltip;
                 }
 
-                return string.IsNullOrEmpty(requested) ? Strings.SettingsMaterialAutoTooltip : null;
+                return null;
             }
         }
 
-        /// <summary>配置值归一成空串（自动）或稳定的 paper / mist / glass。</summary>
+        /// <summary>配置值归一成稳定的 paper / mist；缺失或未知值按纸感。</summary>
         private string NormalizedMaterialValue()
         {
-            MaterialMode? mode = MaterialModes.Parse(_app.Settings.Ui.Material);
-            return mode.HasValue ? MaterialModes.ToConfigValue(mode.Value) : MaterialModes.AutoValue;
+            MaterialMode mode = MaterialModes.Parse(_app.Settings.Ui.Material) ?? MaterialMode.Paper;
+            return MaterialModes.ToConfigValue(mode);
         }
 
         /// <summary>关闭浮层“记住”后由 MainWindowViewModel 调用，刷新选中项。</summary>

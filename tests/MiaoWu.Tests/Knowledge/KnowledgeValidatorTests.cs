@@ -205,7 +205,6 @@ namespace MiaoWu.Tests.Knowledge
         {
             KnowledgeSettings defaults = KnowledgeSettings.Normalize(new KnowledgeSettings());
             Assert.True(defaults.Enabled);
-            Assert.False(defaults.AutoCompile);
             Assert.True(defaults.ArchiveAnswers);
             Assert.Equal(5000, defaults.MaxPages);
             Assert.Contains(".env", defaults.Excludes);

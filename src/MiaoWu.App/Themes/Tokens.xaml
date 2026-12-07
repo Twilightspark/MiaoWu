@@ -349,6 +349,7 @@
     <sys:Double x:Key="Metric.Window.Min.Height">760</sys:Double>
     <sys:Double x:Key="Metric.Window.CornerRadius">8</sys:Double>
     <sys:Double x:Key="Metric.Icon">16</sys:Double>
+    <sys:Double x:Key="Metric.Icon.Chevron">10</sys:Double>
     <sys:Double x:Key="Metric.Icon.Brand">28</sys:Double>
     <sys:Double x:Key="Metric.Icon.Stroke">1.25</sys:Double>
     <sys:Double x:Key="Metric.Focus.Stroke">1.5</sys:Double>

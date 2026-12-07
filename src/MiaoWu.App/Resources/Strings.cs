@@ -112,9 +112,7 @@ namespace MiaoWu.App.Resources
 
         public static string KnowledgeRootLabel => Get(nameof(KnowledgeRootLabel));
 
-        public static string KnowledgeEnabled => Get(nameof(KnowledgeEnabled));
-
-        public static string KnowledgeAutoCompile => Get(nameof(KnowledgeAutoCompile));
+        public static string KnowledgeSettingsGroup => Get(nameof(KnowledgeSettingsGroup));
 
         public static string KnowledgeArchiveAnswers => Get(nameof(KnowledgeArchiveAnswers));
 
@@ -558,42 +556,17 @@ namespace MiaoWu.App.Resources
 
         public static string VersionsSettingsEnabled => Get(nameof(VersionsSettingsEnabled));
 
-        public static string VersionsSettingsInterval => Get(nameof(VersionsSettingsInterval));
-
         public static string VersionsSettingsMaxSnapshots => Get(nameof(VersionsSettingsMaxSnapshots));
 
         public static string VersionsSettingsMaxBytes => Get(nameof(VersionsSettingsMaxBytes));
-
-        public static string VersionsSettingsMinutes => Get(nameof(VersionsSettingsMinutes));
-
-        public static string VersionsSettingsGb(int gigabytes)
-        {
-            return string.Format(Get("VersionsSettingsGbFormat"), gigabytes);
-        }
-
-        public static string VersionsSettingsInvalidNumber(int min, int max)
-        {
-            return string.Format(Get("VersionsSettingsInvalidNumberFormat"), min, max);
-        }
-
-        public static string VersionsSettingsIntervalClamped(int minutes)
-        {
-            return string.Format(Get("VersionsSettingsIntervalClampedFormat"), minutes);
-        }
 
         // ---- 设置页「界面材质」行（基础组）----
 
         public static string SettingsMaterial => Get(nameof(SettingsMaterial));
 
-        public static string SettingsMaterialAuto => Get(nameof(SettingsMaterialAuto));
-
         public static string SettingsMaterialPaper => Get(nameof(SettingsMaterialPaper));
 
         public static string SettingsMaterialMist => Get(nameof(SettingsMaterialMist));
-
-        public static string SettingsMaterialGlass => Get(nameof(SettingsMaterialGlass));
-
-        public static string SettingsMaterialAutoTooltip => Get(nameof(SettingsMaterialAutoTooltip));
 
         public static string SettingsMaterialDowngradedTooltip => Get(nameof(SettingsMaterialDowngradedTooltip));
 

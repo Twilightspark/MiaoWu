@@ -4,6 +4,7 @@ using System.IO;
 using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Documents;
+using MiaoWu.Core.Layout;
 using MiaoWu.Core.Pets;
 using MiaoWu.Core.Settings;
 using MiaoWu.Infrastructure.Json;
@@ -100,6 +101,8 @@ namespace MiaoWu.Infrastructure.Storage
                 value.ActiveFilePath = GetString(ui, "activeFilePath");
                 value.SelectedTabId = GetString(ui, "selectedTabId");
                 value.DocumentScrollOffset = GetDouble(ui, "documentScrollOffset", 0);
+                value.Language = UiLanguage.Normalize(GetString(ui, "language"));
+                value.Material = GetString(ui, "material");
                 value.Pet = ReadPet(ui.Get("pet"));
 
                 JsonValue tabs = ui.Get("tabs");
@@ -138,7 +141,8 @@ namespace MiaoWu.Infrastructure.Storage
 
             value.Enabled = GetBool(node, "enabled", value.Enabled);
             value.Scale = GetDouble(node, "scale", value.Scale);
-            value.Gravity = PetGravityLevels.Parse(GetString(node, "gravity"));
+            value.Gravity = ReadPetGravity(node.Get("gravity"), value.Gravity);
+            value.Restitution = GetDouble(node, "restitution", value.Restitution);
             value.SleepMinutes = GetInt(node, "sleepMinutes", value.SleepMinutes);
             value.Topmost = GetBool(node, "topmost", value.Topmost);
             value.HasPosition = GetBool(node, "hasPosition", false);
@@ -161,6 +165,30 @@ namespace MiaoWu.Infrastructure.Storage
             }
 
             return UiSettingsPolicy.NormalizePet(value);
+        }
+
+        /// <summary>
+        /// 抛掷重力：新配置是 0–1 的归一化数字；旧配置是 light / medium / heavy 字符串，
+        /// 读到就换算成 0.6 / 0.9 / 1.0。
+        /// </summary>
+        private static double ReadPetGravity(JsonValue node, double fallback)
+        {
+            if (node == null)
+            {
+                return fallback;
+            }
+
+            if (node.Kind == JsonKind.Number)
+            {
+                return node.AsDouble(fallback);
+            }
+
+            if (node.Kind == JsonKind.String)
+            {
+                return PetThrowFeel.FromLegacyGravity(node.AsString());
+            }
+
+            return fallback;
         }
 
         private static AgentSettings ReadAgent(JsonValue node)
@@ -193,6 +221,7 @@ namespace MiaoWu.Infrastructure.Storage
             value.SkillsEnabled = GetBool(node, "skillsEnabled", value.SkillsEnabled);
             value.ContextFilesEnabled = GetBool(node, "contextFilesEnabled", value.ContextFilesEnabled);
             value.AutoTitle = GetBool(node, "autoTitle", value.AutoTitle);
+            value.ExploreExpanded = GetBool(node, "exploreExpanded", value.ExploreExpanded);
             value.GoalAutoContinue = GetBool(node, "goalAutoContinue", value.GoalAutoContinue);
             value.ShowLogOnError = GetBool(node, "showLogOnError", value.ShowLogOnError);
             value.OnboardingCompleted = GetBool(node, "onboardingCompleted", value.OnboardingCompleted);
@@ -319,7 +348,6 @@ namespace MiaoWu.Infrastructure.Storage
                 KnowledgeSettings settings = value.Knowledge;
                 settings.Enabled = GetBool(knowledge, "enabled", settings.Enabled);
                 settings.Root = GetString(knowledge, "root") ?? settings.Root;
-                settings.AutoCompile = GetBool(knowledge, "autoCompile", settings.AutoCompile);
                 settings.ArchiveAnswers = GetBool(knowledge, "archiveAnswers", settings.ArchiveAnswers);
                 settings.MaxPages = GetInt(knowledge, "maxPages", settings.MaxPages);
                 settings.HistoryVersions = GetInt(knowledge, "historyVersions", settings.HistoryVersions);
@@ -437,6 +465,10 @@ namespace MiaoWu.Infrastructure.Storage
             ui["activeFilePath"] = StringValue(value.ActiveFilePath);
             ui["selectedTabId"] = StringValue(value.SelectedTabId);
             ui["documentScrollOffset"] = JsonValue.From(value.DocumentScrollOffset);
+            ui["language"] = StringValue(UiLanguage.Normalize(value.Language));
+            MaterialMode? material = MaterialModes.Parse(value.Material);
+            ui["material"] = StringValue(
+                material.HasValue ? MaterialModes.ToConfigValue(material.Value) : string.Empty);
 
             var tabs = JsonValue.NewArray();
             if (value.OpenTabs != null)
@@ -464,7 +496,8 @@ namespace MiaoWu.Infrastructure.Storage
             var petNode = JsonValue.NewObject();
             petNode["enabled"] = JsonValue.From(pet.Enabled);
             petNode["scale"] = JsonValue.From(pet.Scale);
-            petNode["gravity"] = JsonValue.From(PetGravityLevels.ToJson(pet.Gravity));
+            petNode["gravity"] = JsonValue.From(pet.Gravity);
+            petNode["restitution"] = JsonValue.From(pet.Restitution);
             petNode["sleepMinutes"] = JsonValue.From(pet.SleepMinutes);
             petNode["topmost"] = JsonValue.From(pet.Topmost);
             petNode["hasPosition"] = JsonValue.From(pet.HasPosition);
@@ -513,6 +546,7 @@ namespace MiaoWu.Infrastructure.Storage
             agent["skillsEnabled"] = JsonValue.From(agentValue.SkillsEnabled);
             agent["contextFilesEnabled"] = JsonValue.From(agentValue.ContextFilesEnabled);
             agent["autoTitle"] = JsonValue.From(agentValue.AutoTitle);
+            agent["exploreExpanded"] = JsonValue.From(agentValue.ExploreExpanded);
             agent["goalAutoContinue"] = JsonValue.From(agentValue.GoalAutoContinue);
             agent["showLogOnError"] = JsonValue.From(agentValue.ShowLogOnError);
             agent["onboardingCompleted"] = JsonValue.From(agentValue.OnboardingCompleted);
@@ -569,7 +603,6 @@ namespace MiaoWu.Infrastructure.Storage
             JsonValue knowledge = JsonValue.NewObject();
             knowledge["enabled"] = JsonValue.From(knowledgeValue.Enabled);
             knowledge["root"] = JsonValue.From(knowledgeValue.Root ?? string.Empty);
-            knowledge["autoCompile"] = JsonValue.From(knowledgeValue.AutoCompile);
             knowledge["archiveAnswers"] = JsonValue.From(knowledgeValue.ArchiveAnswers);
             knowledge["maxPages"] = JsonValue.From(knowledgeValue.MaxPages);
             knowledge["historyVersions"] = JsonValue.From(knowledgeValue.HistoryVersions);

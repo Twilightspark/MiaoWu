@@ -1240,7 +1240,7 @@ namespace MiaoWu.Infrastructure.Knowledge
             {
                 throw new KnowledgeException(
                     "knowledge_unavailable",
-                    "个人知识库未启用；请在设置 → 通用 → 个人知识里启用。");
+                    "知识库未启用（agent.knowledge.enabled=false）；可用 settings_set 打开后再试。");
             }
 
             string dataDirectory = string.IsNullOrWhiteSpace(_options.DataDirectory)

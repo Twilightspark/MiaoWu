@@ -1436,6 +1436,15 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>
+        /// 「探索展开」：运行中新建的执行过程组是否默认展开（设置 → 通用 → 智能体，默认开）。
+        /// 每次开组都重读配置，改档在下一轮立即生效；已开的组保持用户当前的手动状态。
+        /// </summary>
+        private bool ExploreExpanded
+        {
+            get { return _app.Settings.Agent.ExploreExpanded; }
+        }
+
         public bool IsIdle
         {
             get { return !_isRunning; }
@@ -4087,7 +4096,7 @@ namespace MiaoWu.App.ViewModels
             ProcessGroupViewModel group = _openGroup;
             if (group == null)
             {
-                group = new ProcessGroupViewModel(row.Timestamp, IsRunning);
+                group = new ProcessGroupViewModel(row.Timestamp, IsRunning && ExploreExpanded);
                 group.Emptied += OnGroupEmptied;
                 int index = Items.IndexOf(row);
                 Items.Insert(index < 0 ? Items.Count : index, group);
@@ -4151,7 +4160,7 @@ namespace MiaoWu.App.ViewModels
             ProcessGroupViewModel group = _openGroup;
             if (group == null)
             {
-                group = new ProcessGroupViewModel(assistant.Timestamp, IsRunning);
+                group = new ProcessGroupViewModel(assistant.Timestamp, IsRunning && ExploreExpanded);
                 group.Emptied += OnGroupEmptied;
                 group.SetPausable(CanPauseSession);
                 int index = Items.IndexOf(assistant);
@@ -4174,7 +4183,7 @@ namespace MiaoWu.App.ViewModels
             ProcessGroupViewModel group = _openGroup;
             if (group == null)
             {
-                group = new ProcessGroupViewModel(card.Timestamp, IsRunning);
+                group = new ProcessGroupViewModel(card.Timestamp, IsRunning && ExploreExpanded);
                 group.Emptied += OnGroupEmptied;
                 group.SetPausable(CanPauseSession);
                 Items.Add(group);
@@ -4664,7 +4673,7 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            var group = new ProcessGroupViewModel(user.Timestamp, true);
+            var group = new ProcessGroupViewModel(user.Timestamp, ExploreExpanded);
             group.Emptied += OnGroupEmptied;
             group.SetPausable(CanPauseSession);
             int index = Items.IndexOf(user);

@@ -441,6 +441,8 @@
                                         </ToggleButton.Template>
                                     </ToggleButton>
                                     <Path Margin="0,0,10,0"
+                                          Width="{StaticResource Metric.Icon.Chevron}"
+                                          Height="{StaticResource Metric.Icon.Chevron}"
                                           HorizontalAlignment="Right"
                                           Style="{StaticResource Icon}"
                                           Data="{StaticResource Ico.ChevronDown}"
@@ -518,6 +520,8 @@
                                               TextElement.Foreground="{TemplateBinding Foreground}" />
                             <Path x:Name="Chevron"
                                   Grid.Column="1"
+                                  Width="{StaticResource Metric.Icon.Chevron}"
+                                  Height="{StaticResource Metric.Icon.Chevron}"
                                   VerticalAlignment="Center"
                                   Style="{StaticResource Icon}"
                                   Data="{StaticResource Ico.ChevronDown}"
@@ -727,7 +731,9 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,11">
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
@@ -743,6 +749,24 @@
                                                           IsEnabled="{Binding IsMaterialRowEnabled}"
                                                           ToolTip="{Binding MaterialTooltip}"
                                                           AutomationProperties.Name="{x:Static res:Strings.SettingsMaterial}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="系统语言" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding SystemLanguageOptions}"
+                                                          DisplayMemberPath="Title"
+                                                          SelectedItem="{Binding SelectedSystemLanguage, Mode=TwoWay}"
+                                                          AutomationProperties.Name="系统语言" />
                                             </Grid>
                                         </Border>
                                     </StackPanel>
@@ -775,7 +799,9 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,11">
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
@@ -789,6 +815,23 @@
                                                           ItemsSource="{Binding GoalContinuationOptions}"
                                                           SelectedItem="{Binding SelectedGoalContinuation, Mode=TwoWay}"
                                                           AutomationProperties.Name="任务目标" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="探索展开" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ExploreExpandedOptions}"
+                                                          SelectedItem="{Binding SelectedExploreExpanded, Mode=TwoWay}"
+                                                          AutomationProperties.Name="探索展开" />
                                             </Grid>
                                         </Border>
                                     </StackPanel>
@@ -841,47 +884,47 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="同时在线上限" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding SubagentMaxActiveOptions}"
-                                                          DisplayMemberPath="Title"
-                                                          SelectedItem="{Binding SelectedSubagentMaxActive, Mode=TwoWay}"
-                                                          AutomationProperties.Name="子智能体同时在线上限" />
-                                            </Grid>
-                                        </Border>
-
                                         <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="通知语言" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding SubagentLocaleOptions}"
-                                                          DisplayMemberPath="Title"
-                                                          SelectedItem="{Binding SelectedSubagentNoticeLocale, Mode=TwoWay}"
-                                                          AutomationProperties.Name="完成通知语言" />
+                                                <TextBlock Text="在线上限" Style="{StaticResource SettingsRowLabel}" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <!-- 收起态：只读数字 + 单位，点一下进入编辑。 -->
+                                                    <Button x:Name="SubagentOnlineLimitValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding SubagentOnlineLimitEditor.Display}"
+                                                            Command="{Binding SubagentOnlineLimitEditor.BeginEditCommand}"
+                                                            Visibility="{Binding SubagentOnlineLimitEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="子智能体在线上限" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding SubagentOnlineLimitEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="SubagentOnlineLimitBox"
+                                                                 Width="44"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Tag="{Binding SubagentOnlineLimitEditor}"
+                                                                 Text="{Binding SubagentOnlineLimitEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
+                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
+                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
+                                                                 AutomationProperties.Name="子智能体在线上限（个）" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Text="个"
+                                                                   Style="{StaticResource Text.Meta}"
+                                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
                                         </Border>
                                     </StackPanel>
                                 </Border>
 
-                                <TextBlock Text="{x:Static res:Strings.PersonalKnowledge}" Style="{StaticResource SettingsGroupLabel}" />
+                                <TextBlock Text="{x:Static res:Strings.KnowledgeSettingsGroup}" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
                                         Padding="16,0"
                                         Background="{DynamicResource Brush.PaperSunken}"
@@ -889,44 +932,6 @@
                                         BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{x:Static res:Strings.KnowledgeEnabled}" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
-                                                          SelectedItem="{Binding SelectedKnowledgeEnabled, Mode=TwoWay}"
-                                                          AutomationProperties.Name="{x:Static res:Strings.KnowledgeEnabled}" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{x:Static res:Strings.KnowledgeAutoCompile}" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
-                                                          SelectedItem="{Binding SelectedKnowledgeAutoCompile, Mode=TwoWay}"
-                                                          AutomationProperties.Name="{x:Static res:Strings.KnowledgeAutoCompile}" />
-                                            </Grid>
-                                        </Border>
-
                                         <Border Padding="0,11"
                                                 BorderBrush="{DynamicResource Brush.Hairline}"
                                                 BorderThickness="0,0,0,1">
@@ -946,10 +951,8 @@
                                             </Grid>
                                         </Border>
 
-                                        <!-- 知识库位置：只读路径 + 更改 / 打开（迁移只能走这里）。 -->
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
+                                        <!-- 知识位置：只读路径 + 更改 / 打开（迁移只能走这里）。 -->
+                                        <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
@@ -983,21 +986,6 @@
                                                         Content="{x:Static res:Strings.KnowledgeOpenRoot}"
                                                         AutomationProperties.Name="{x:Static res:Strings.KnowledgeOpenRoot}"
                                                         KeyboardNavigation.TabIndex="31" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,11">
-                                            <Grid>
-                                                <TextBlock Text="{x:Static res:Strings.KnowledgeOpenFolder}" Style="{StaticResource SettingsRowLabel}" />
-                                                <Button HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center"
-                                                        Height="{StaticResource Metric.Button.Primary.Height}"
-                                                        Padding="8,0"
-                                                        Style="{StaticResource Button.Ghost}"
-                                                        Command="{Binding OpenKnowledgeFolderCommand}"
-                                                        Content="{x:Static res:Strings.KnowledgeOpenRoot}"
-                                                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeOpenFolder}"
-                                                        KeyboardNavigation.TabIndex="32" />
                                             </Grid>
                                         </Border>
                                     </StackPanel>
@@ -1038,45 +1026,35 @@
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{x:Static res:Strings.VersionsSettingsInterval}" Style="{StaticResource SettingsRowLabel}" />
-                                                <TextBox x:Name="VersionsIntervalBox"
-                                                         Grid.Column="1"
-                                                         Width="64"
-                                                         HorizontalAlignment="Right"
-                                                         Style="{StaticResource SettingsInlineNumber}"
-                                                         Text="{Binding VersionsIntervalText, UpdateSourceTrigger=PropertyChanged}"
-                                                         PreviewKeyDown="OnVersionsIntervalKeyDown"
-                                                         LostKeyboardFocus="OnVersionsIntervalLostFocus"
-                                                         AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsInterval}" />
-                                                <TextBlock Grid.Column="2"
-                                                           Margin="6,0,0,0"
-                                                           VerticalAlignment="Center"
-                                                           Text="{x:Static res:Strings.VersionsSettingsMinutes}"
-                                                           Style="{StaticResource Text.Meta}"
-                                                           Foreground="{DynamicResource Brush.Text3}" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{x:Static res:Strings.VersionsSettingsMaxSnapshots}" Style="{StaticResource SettingsRowLabel}" />
-                                                <TextBox x:Name="VersionsMaxSnapshotsBox"
-                                                         Grid.Column="1"
-                                                         Width="64"
-                                                         HorizontalAlignment="Right"
-                                                         Style="{StaticResource SettingsInlineNumber}"
-                                                         Text="{Binding VersionsMaxSnapshotsText, UpdateSourceTrigger=PropertyChanged}"
-                                                         PreviewKeyDown="OnVersionsMaxSnapshotsKeyDown"
-                                                         LostKeyboardFocus="OnVersionsMaxSnapshotsLostFocus"
-                                                         AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxSnapshots}" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <Button x:Name="VersionsMaxSnapshotsValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding VersionsMaxSnapshotsEditor.Display}"
+                                                            Command="{Binding VersionsMaxSnapshotsEditor.BeginEditCommand}"
+                                                            Visibility="{Binding VersionsMaxSnapshotsEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxSnapshots}" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding VersionsMaxSnapshotsEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="VersionsMaxSnapshotsBox"
+                                                                 Width="52"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Tag="{Binding VersionsMaxSnapshotsEditor}"
+                                                                 Text="{Binding VersionsMaxSnapshotsEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
+                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
+                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
+                                                                 AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxSnapshots}" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Text="个"
+                                                                   Style="{StaticResource Text.Meta}"
+                                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
                                         </Border>
 
@@ -1087,13 +1065,33 @@
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{x:Static res:Strings.VersionsSettingsMaxBytes}" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding VersionMaxBytesOptions}"
-                                                          SelectedItem="{Binding SelectedVersionsMaxBytes, Mode=TwoWay}"
-                                                          AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxBytes}" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <Button x:Name="VersionsMaxBytesValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding VersionsMaxBytesEditor.Display}"
+                                                            Command="{Binding VersionsMaxBytesEditor.BeginEditCommand}"
+                                                            Visibility="{Binding VersionsMaxBytesEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxBytes}" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding VersionsMaxBytesEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="VersionsMaxBytesBox"
+                                                                 Width="64"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Tag="{Binding VersionsMaxBytesEditor}"
+                                                                 Text="{Binding VersionsMaxBytesEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
+                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
+                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
+                                                                 AutomationProperties.Name="{x:Static res:Strings.VersionsSettingsMaxBytes}" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Text="MB"
+                                                                   Style="{StaticResource Text.Meta}"
+                                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
                                         </Border>
                                     </StackPanel>
@@ -1515,13 +1513,62 @@
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="抛掷重力" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding PetGravityOptions}"
-                                                          SelectedItem="{Binding SelectedPetGravity, Mode=TwoWay}"
-                                                          AutomationProperties.Name="抛掷重力" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <Button x:Name="PetGravityValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding PetGravityEditor.Display}"
+                                                            Command="{Binding PetGravityEditor.BeginEditCommand}"
+                                                            Visibility="{Binding PetGravityEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="抛掷重力" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding PetGravityEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="PetGravityBox"
+                                                                 Width="56"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Tag="{Binding PetGravityEditor}"
+                                                                 Text="{Binding PetGravityEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
+                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
+                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
+                                                                 AutomationProperties.Name="抛掷重力（0–1）" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="抛掷弹性" Style="{StaticResource SettingsRowLabel}" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <Button x:Name="PetRestitutionValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding PetRestitutionEditor.Display}"
+                                                            Command="{Binding PetRestitutionEditor.BeginEditCommand}"
+                                                            Visibility="{Binding PetRestitutionEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="抛掷弹性" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding PetRestitutionEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="PetRestitutionBox"
+                                                                 Width="56"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Tag="{Binding PetRestitutionEditor}"
+                                                                 Text="{Binding PetRestitutionEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
+                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
+                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
+                                                                 AutomationProperties.Name="抛掷弹性（0–1）" />
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
                                         </Border>
 

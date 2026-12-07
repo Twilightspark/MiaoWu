@@ -315,7 +315,6 @@ namespace MiaoWu.App.ViewModels
                     (title, message, confirmText, cancelText, destructive) =>
                         ConfirmPrompt.Confirm(title, message, confirmText, cancelText, destructive),
                     filePicker,
-                    () => services.Settings.Agent.Knowledge.AutoCompile,
                     ShowKnowledgeSettings,
                     path => Process.Start("explorer.exe", "\"" + path + "\""));
 

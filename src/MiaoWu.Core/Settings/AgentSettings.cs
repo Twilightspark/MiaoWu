@@ -91,7 +91,8 @@ namespace MiaoWu.Core.Settings
             SkillsEnabled = true;
             ContextFilesEnabled = true;
             AutoTitle = true;
-            GoalAutoContinue = false;
+            ExploreExpanded = true;
+            GoalAutoContinue = true;
             ShowLogOnError = true;
             ProxyMode = "system";
             StartMinimized = false;
@@ -170,8 +171,14 @@ namespace MiaoWu.Core.Settings
         public bool AutoTitle { get; set; }
 
         /// <summary>
+        /// 探索展开：为 true 时，运行中的「正在探索，用时 N秒」执行过程组默认展开；
+        /// 关掉后就等这一轮结束、用户自己点开。默认开启。
+        /// </summary>
+        public bool ExploreExpanded { get; set; }
+
+        /// <summary>
         /// 目标自动续跑：为 true 时，一轮正常结束后若会话目标仍是进行中且还有轮次预算，
-        /// 宿主会自动接一轮 continuation。默认关闭——桌面进程不应在用户离开后自行消耗额度。
+        /// 宿主会自动接一轮 continuation。默认开启。
         /// </summary>
         public bool GoalAutoContinue { get; set; }
 

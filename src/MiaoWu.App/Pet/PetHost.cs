@@ -251,8 +251,8 @@ namespace MiaoWu.App.Pet
 
             EnsureWindow(settings);
 
-            // 重力只是抛掷参数，飞行中的那一次保持原样，下一次松手就用新档位。
-            _physics = PetPhysicsOptions.ForGravity(settings.Gravity);
+            // 重力与弹性只是抛掷参数，飞行中的那一次保持原样，下一次松手就用新值。
+            _physics = PetPhysicsOptions.ForThrow(settings.Gravity, settings.Restitution);
 
             if (!_applied)
             {

@@ -657,10 +657,16 @@ namespace MiaoWu.Infrastructure.Settings
                         : ToolApprovalPolicy.Ask),
                 BoolDescriptor(
                     "agent.goalAutoContinue",
-                    "false",
+                    "true",
                     "设置 → 通用 → 智能体",
                     s => Agent(s).GoalAutoContinue,
                     (s, value) => Agent(s).GoalAutoContinue = value),
+                BoolDescriptor(
+                    "agent.exploreExpanded",
+                    "true",
+                    "设置 → 通用 → 智能体（探索展开）",
+                    s => Agent(s).ExploreExpanded,
+                    (s, value) => Agent(s).ExploreExpanded = value),
                 BoolDescriptor(
                     "agent.skillsEnabled",
                     "true",
@@ -732,15 +738,9 @@ namespace MiaoWu.Infrastructure.Settings
                 BoolDescriptor(
                     "agent.knowledge.enabled",
                     "true",
-                    KnowledgeUi,
+                    ConfigOnlyUi,
                     s => Knowledge(s).Enabled,
                     (s, value) => Knowledge(s).Enabled = value),
-                BoolDescriptor(
-                    "agent.knowledge.autoCompile",
-                    "false",
-                    KnowledgeUi,
-                    s => Knowledge(s).AutoCompile,
-                    (s, value) => Knowledge(s).AutoCompile = value),
                 BoolDescriptor(
                     "agent.knowledge.archiveAnswers",
                     "true",
@@ -752,7 +752,7 @@ namespace MiaoWu.Infrastructure.Settings
                     "5000",
                     100,
                     100000,
-                    "设置 → 通用 → 个人知识（高级 → 知识设置）",
+                    "设置 → 通用 → 知识库（高级 → 知识设置）",
                     s => Knowledge(s).MaxPages,
                     (s, value) => Knowledge(s).MaxPages = value),
                 new SettingDescriptor
@@ -760,13 +760,25 @@ namespace MiaoWu.Infrastructure.Settings
                     Key = "agent.knowledge.root",
                     Type = "string",
                     Default = "空（默认 用户目录\\.miaowu\\knowledge）",
-                    Ui = "设置 → 通用 → 个人知识 → 知识库位置",
+                    Ui = "设置 → 通用 → 知识库 → 知识位置",
                     Writable = false,
                     RestartRequired = false,
                     Values = new string[0],
-                    DeniedHint = "知识库迁移必须走设置页（设置 → 通用 → 个人知识 → 知识库位置）。",
+                    DeniedHint = "知识库迁移必须走设置页（设置 → 通用 → 知识库 → 知识位置）。",
                     Reader = s => Knowledge(s).Root ?? string.Empty
                 },
+                EnumDescriptor(
+                    "ui.language",
+                    UiLanguage.Chinese,
+                    "设置 → 通用 → 系统语言",
+                    new[] { UiLanguage.Chinese, UiLanguage.English },
+                    s => UiLanguage.Normalize(Ui(s).Language),
+                    (s, value) =>
+                    {
+                        Ui(s).Language = value;
+                        // 通知语言跟随系统语言：设置工具改语言时同步子智能体的通知文案语言。
+                        Subagents(s).NoticeLocale = value;
+                    }),
                 BoolDescriptor(
                     "ui.pet.enabled",
                     "false",
@@ -789,7 +801,7 @@ namespace MiaoWu.Infrastructure.Settings
         /// <summary>设置页没有对应控件的键；工具改完立即生效，但不引导用户去界面找。</summary>
         private const string ConfigOnlyUi = "config.json（设置页暂无入口）";
 
-        private const string KnowledgeUi = "设置 → 通用 → 个人知识";
+        private const string KnowledgeUi = "设置 → 通用 → 知识库";
 
         private static AgentSettings Agent(AppSettings settings)
         {
@@ -799,6 +811,17 @@ namespace MiaoWu.Infrastructure.Settings
             }
 
             return settings.Agent;
+        }
+
+        private static SubagentSettings Subagents(AppSettings settings)
+        {
+            AgentSettings agent = Agent(settings);
+            if (agent.Subagents == null)
+            {
+                agent.Subagents = new SubagentSettings();
+            }
+
+            return agent.Subagents;
         }
 
         private static KnowledgeSettings Knowledge(AppSettings settings)

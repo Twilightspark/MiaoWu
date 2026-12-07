@@ -5,15 +5,16 @@ namespace MiaoWu.Tests.Layout
 {
     /// <summary>
     /// 界面材质档位的解析与降级（docs/01 §7）：
-    /// 空 / 未知值跟随系统能力；高对比 / 远程 / Tier 0 一律纸感。
+    /// 只有纸感 / 雾光两档，空 / 未知值落到纸感；高对比 / 远程 / Tier 0 一律纸感。
     /// </summary>
     public sealed class MaterialModeTests
     {
         [Theory]
         [InlineData("paper", MaterialMode.Paper)]
         [InlineData("mist", MaterialMode.Mist)]
-        [InlineData("glass", MaterialMode.Glass)]
         [InlineData(" MIST ", MaterialMode.Mist)]
+        [InlineData("纸感", MaterialMode.Paper)]
+        [InlineData("雾光", MaterialMode.Mist)]
         public void ParseRecognizesConfigValues(string value, MaterialMode expected)
         {
             Assert.Equal(expected, MaterialModes.Parse(value));
@@ -24,9 +25,18 @@ namespace MiaoWu.Tests.Layout
         [InlineData(null)]
         [InlineData("acrylic")]
         [InlineData("纸张")]
-        public void ParseReturnsNullForAutoOrUnknown(string value)
+        public void ParseReturnsNullForDefaultOrUnknown(string value)
         {
             Assert.Null(MaterialModes.Parse(value));
+        }
+
+        [Theory]
+        [InlineData("glass")]
+        [InlineData("通透")]
+        public void RemovedGlassValueFallsBackToPaper(string value)
+        {
+            Assert.Equal(MaterialMode.Paper, MaterialModes.Parse(value));
+            Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve(value, false, 2, false));
         }
 
         [Fact]
@@ -34,10 +44,8 @@ namespace MiaoWu.Tests.Layout
         {
             Assert.Equal("paper", MaterialModes.ToConfigValue(MaterialMode.Paper));
             Assert.Equal("mist", MaterialModes.ToConfigValue(MaterialMode.Mist));
-            Assert.Equal("glass", MaterialModes.ToConfigValue(MaterialMode.Glass));
             Assert.Equal("纸感", MaterialModes.ToDisplayName(MaterialMode.Paper));
             Assert.Equal("雾光", MaterialModes.ToDisplayName(MaterialMode.Mist));
-            Assert.Equal("通透", MaterialModes.ToDisplayName(MaterialMode.Glass));
         }
 
         [Theory]
@@ -46,13 +54,15 @@ namespace MiaoWu.Tests.Layout
         [InlineData(false, 2, true)]
         public void HighContrastTierZeroAndRemoteForcePaper(bool highContrast, int tier, bool remote)
         {
-            Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve("glass", highContrast, tier, remote));
+            Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve("mist", highContrast, tier, remote));
         }
 
         [Fact]
-        public void AutoFallsBackToMistOnCapableMachine()
+        public void DefaultFallsBackToPaper()
         {
-            Assert.Equal(MaterialMode.Mist, MaterialModes.Resolve(string.Empty, false, 2, false));
+            Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve(string.Empty, false, 2, false));
+            Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve(null, false, 2, false));
+            Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve("acrylic", false, 2, false));
         }
 
         [Fact]
@@ -62,9 +72,10 @@ namespace MiaoWu.Tests.Layout
         }
 
         [Fact]
-        public void ExplicitGlassIsHonoredWhenTierIsOneOrMore()
+        public void ExplicitMistIsHonoredWhenCapable()
         {
-            Assert.Equal(MaterialMode.Glass, MaterialModes.Resolve("glass", false, 1, false));
+            Assert.Equal(MaterialMode.Mist, MaterialModes.Resolve("mist", false, 1, false));
+            Assert.Equal(MaterialMode.Mist, MaterialModes.Resolve("mist", false, 2, false));
         }
 
         [Fact]

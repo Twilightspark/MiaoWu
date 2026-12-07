@@ -1157,13 +1157,6 @@
                                          AutomationProperties.Name="来源标签"
                                          KeyboardNavigation.TabIndex="59" />
 
-                                <CheckBox Margin="0,14,0,0"
-                                          Content="立即编译"
-                                          IsChecked="{Binding ImportCompile, Mode=TwoWay}"
-                                          IsEnabled="{Binding IsImportInputEnabled}"
-                                          AutomationProperties.Name="立即编译"
-                                          KeyboardNavigation.TabIndex="60" />
-
                                 <TextBlock Margin="0,10,0,0"
                                            Text="{Binding ImportStatus}"
                                            Style="{StaticResource Text.Body}"

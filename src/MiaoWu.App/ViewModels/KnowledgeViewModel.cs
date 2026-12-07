@@ -858,7 +858,6 @@ namespace MiaoWu.App.ViewModels
         private readonly Action _closeRequested;
         private readonly Func<string, Task> _startSession;
         private readonly Func<string, string, string, string, bool, bool> _confirm;
-        private readonly Func<bool> _autoCompile;
         private readonly Action _openSettings;
         private readonly Action<string> _openPath;
         private readonly Func<DateTimeOffset> _now;
@@ -894,7 +893,6 @@ namespace MiaoWu.App.ViewModels
         private string _importText = string.Empty;
         private string _importTitle = string.Empty;
         private string _importTags = string.Empty;
-        private bool _importCompile;
         private string _importStatus = string.Empty;
         private bool _isImporting;
         private IReadOnlyList<string> _pickedFiles = new string[0];
@@ -908,7 +906,6 @@ namespace MiaoWu.App.ViewModels
             Func<string, Task> startSession,
             Func<string, string, string, string, bool, bool> confirm = null,
             IFilePicker filePicker = null,
-            Func<bool> autoCompile = null,
             Action openSettings = null,
             Action<string> openPath = null,
             Func<DateTimeOffset> now = null)
@@ -920,7 +917,6 @@ namespace MiaoWu.App.ViewModels
             _closeRequested = closeRequested;
             _startSession = startSession;
             _confirm = confirm;
-            _autoCompile = autoCompile;
             _openSettings = openSettings;
             _openPath = openPath;
             _now = now ?? (() => DateTimeOffset.Now);
@@ -1363,12 +1359,6 @@ namespace MiaoWu.App.ViewModels
         {
             get { return _importTags; }
             set { SetProperty(ref _importTags, value ?? string.Empty); }
-        }
-
-        public bool ImportCompile
-        {
-            get { return _importCompile; }
-            set { SetProperty(ref _importCompile, value); }
         }
 
         public string ImportStatus
@@ -2484,8 +2474,6 @@ namespace MiaoWu.App.ViewModels
         private void OpenImportPanel()
         {
             IsLintOpen = false;
-            _importCompile = _autoCompile == null || _autoCompile();
-            OnPropertyChanged(nameof(ImportCompile));
             ImportStatus = string.Empty;
             IsImportOpen = true;
             RaiseImportCommands();
@@ -2655,7 +2643,7 @@ namespace MiaoWu.App.ViewModels
                     text += "，跳过 " + duplicates.ToString(CultureInfo.InvariantCulture) + " 个重复";
                 }
 
-                if (_importCompile && raws.Count > 0)
+                if (raws.Count > 0)
                 {
                     int created = 0;
                     int updated = 0;
@@ -2710,10 +2698,6 @@ namespace MiaoWu.App.ViewModels
                     {
                         text += " · " + failures.ToString(CultureInfo.InvariantCulture) + " 个失败";
                     }
-                }
-                else if (result.NeedsCompile)
-                {
-                    text += "；勾选「立即编译」可以继续整理。";
                 }
 
                 ImportStatus = text + "。";

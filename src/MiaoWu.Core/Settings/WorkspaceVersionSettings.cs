@@ -11,8 +11,16 @@ namespace MiaoWu.Core.Settings
     {
         public const int DefaultIntervalMinutes = 10;
         public const int DefaultMaxSnapshots = 400;
-        public const long DefaultMaxBytes = 2L * 1024 * 1024 * 1024;
+        public const long DefaultMaxBytes = 512L * 1024 * 1024;
         public const int DefaultMaxFileBytes = 16 * 1024 * 1024;
+
+        /// <summary>版本总数上限的可选范围（设置页的行内输入共用）。</summary>
+        public const int MinMaxSnapshots = 50;
+        public const int MaxMaxSnapshots = 2000;
+
+        /// <summary>版本库磁盘上限的可选范围（MB，设置页按 MB 输入与显示）。</summary>
+        public const int MinMaxMegabytes = 256;
+        public const int MaxMaxMegabytes = 20480;
 
         public WorkspaceVersionSettings()
         {
@@ -79,8 +87,12 @@ namespace MiaoWu.Core.Settings
             WorkspaceVersionSettings value = settings ?? new WorkspaceVersionSettings();
 
             value.IntervalMinutes = Clamp(value.IntervalMinutes, 5, 60, DefaultIntervalMinutes);
-            value.MaxSnapshots = Clamp(value.MaxSnapshots, 50, 2000, DefaultMaxSnapshots);
-            value.MaxBytes = Clamp(value.MaxBytes, 256L * 1024 * 1024, 20L * 1024 * 1024 * 1024, DefaultMaxBytes);
+            value.MaxSnapshots = Clamp(value.MaxSnapshots, MinMaxSnapshots, MaxMaxSnapshots, DefaultMaxSnapshots);
+            value.MaxBytes = Clamp(
+                value.MaxBytes,
+                MinMaxMegabytes * 1024L * 1024L,
+                MaxMaxMegabytes * 1024L * 1024L,
+                DefaultMaxBytes);
             value.MaxFileBytes = Clamp(
                 value.MaxFileBytes,
                 1024 * 1024,

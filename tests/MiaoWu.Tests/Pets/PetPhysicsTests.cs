@@ -109,12 +109,12 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Fact]
-        public void LighterGravityKeepsBouncingLonger()
+        public void HigherRestitutionKeepsBouncingLonger()
         {
-            int light = CountBounces(PetGravity.Light);
-            int heavy = CountBounces(PetGravity.Heavy);
+            int springy = CountBounces(PetThrowFeel.DefaultGravity, 0.95);
+            int dead = CountBounces(PetThrowFeel.DefaultGravity, 0.55);
 
-            Assert.True(light > heavy + 2, "light=" + light + " heavy=" + heavy);
+            Assert.True(springy > dead + 2, "springy=" + springy + " dead=" + dead);
         }
 
         [Fact]
@@ -197,30 +197,30 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Theory]
-        [InlineData(PetGravity.Light, 1200.0)]
-        [InlineData(PetGravity.Medium, 1800.0)]
-        [InlineData(PetGravity.Heavy, 2400.0)]
-        public void GravityLevelsMapToTheirAcceleration(PetGravity level, double expected)
+        [InlineData(0.6, 1200.0)]
+        [InlineData(0.9, 1800.0)]
+        [InlineData(1.0, 2000.0)]
+        public void NormalizedGravityMapsToAcceleration(double normalized, double expected)
         {
-            Assert.Equal(expected, PetGravityLevels.GravityOf(level), 3);
-            Assert.Equal(expected, PetPhysicsOptions.ForGravity(level).Gravity, 3);
+            Assert.Equal(expected, PetThrowFeel.GravityToAcceleration(normalized), 3);
+            Assert.Equal(expected, PetPhysicsOptions.ForThrow(normalized, 0.9).Gravity, 3);
         }
 
         [Fact]
-        public void DefaultPhysicsUsesTheMediumGravity()
+        public void DefaultPhysicsUsesTheDefaultThrowFeel()
         {
-            // 旧版默认 2400 被用户反馈「太重」，现在默认中档 1800，重档仍是原来的手感。
-            Assert.Equal(PetGravityLevels.MediumGravity, PetPhysicsOptions.Default.Gravity, 3);
-            Assert.True(PetPhysicsOptions.Default.Gravity < 2400.0);
+            // 默认重力 0.9（1800 DIP/s²），弹性 0.90（原「小」档手感）。
+            Assert.Equal(PetThrowFeel.MaxGravity * PetThrowFeel.DefaultGravity, PetPhysicsOptions.Default.Gravity, 3);
+            Assert.Equal(PetThrowFeel.DefaultRestitution, PetPhysicsOptions.Default.Restitution, 3);
         }
 
         [Fact]
         public void LighterGravityFallsMoreSlowly()
         {
             PetThrowSimulation light = LaunchWith(
-                PetPhysicsOptions.ForGravity(PetGravity.Light), 800, 400, 0, 0);
+                PetPhysicsOptions.ForThrow(0.6, 0.9), 800, 400, 0, 0);
             PetThrowSimulation heavy = LaunchWith(
-                PetPhysicsOptions.ForGravity(PetGravity.Heavy), 800, 400, 0, 0);
+                PetPhysicsOptions.ForThrow(1.0, 0.9), 800, 400, 0, 0);
 
             light.Step(0.2);
             heavy.Step(0.2);
@@ -229,16 +229,28 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Theory]
-        [InlineData(null, PetGravity.Medium)]
-        [InlineData("light", PetGravity.Light)]
-        [InlineData("heavy", PetGravity.Heavy)]
-        [InlineData("bogus", PetGravity.Medium)]
-        public void GravityTextRoundTripsAndFallsBackToMedium(string text, PetGravity expected)
+        [InlineData(null, PetThrowFeel.DefaultGravity)]
+        [InlineData("light", 0.6)]
+        [InlineData("heavy", 1.0)]
+        [InlineData("bogus", PetThrowFeel.DefaultGravity)]
+        public void LegacyGravityTextFallsBackToNormalizedValues(string text, double expected)
         {
-            Assert.Equal(expected, PetGravityLevels.Parse(text));
+            Assert.Equal(expected, PetThrowFeel.FromLegacyGravity(text), 3);
             Assert.Equal(
-                PetGravityLevels.ToJson(expected),
-                PetGravityLevels.ToJson(PetGravityLevels.Parse(PetGravityLevels.ToJson(expected))));
+                expected,
+                PetThrowFeel.NormalizeGravity(PetThrowFeel.FromLegacyGravity(text)),
+                3);
+        }
+
+        [Theory]
+        [InlineData(-0.5, 0.0)]
+        [InlineData(0.35, 0.35)]
+        [InlineData(1.4, 1.0)]
+        [InlineData(double.NaN, PetThrowFeel.DefaultGravity)]
+        public void GravityAndRestitutionAreClamped(double value, double expected)
+        {
+            Assert.Equal(expected, PetThrowFeel.NormalizeGravity(value), 3);
+            Assert.Equal(expected, PetThrowFeel.NormalizeRestitution(value), 3);
         }
 
         [Fact]
@@ -377,11 +389,11 @@ namespace MiaoWu.Tests.Pets
             return LaunchWith(PetPhysicsOptions.Default, left, top, velocityX, velocityY);
         }
 
-        /// <summary>同一条斜抛轨迹在某个重力档下弹了多少次（含地面 / 天花板 / 左右墙）。</summary>
-        private static int CountBounces(PetGravity level)
+        /// <summary>同一条斜抛轨迹在指定重力 / 弹性下弹了多少次（含地面 / 天花板 / 左右墙）。</summary>
+        private static int CountBounces(double gravity, double restitution)
         {
             PetThrowSimulation flight = LaunchWith(
-                PetPhysicsOptions.ForGravity(level), 900, 1000, 1500, -2000);
+                PetPhysicsOptions.ForThrow(gravity, restitution), 900, 1000, 1500, -2000);
             int count = 0;
             for (int i = 0; i < 1200 && !flight.IsAtRest; i++)
             {
