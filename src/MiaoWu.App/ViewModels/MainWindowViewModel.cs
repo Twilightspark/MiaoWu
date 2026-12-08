@@ -20,6 +20,7 @@ using MiaoWu.Core.Markdown;
 using MiaoWu.Core.Notifications;
 using MiaoWu.Core.Sessions;
 using MiaoWu.Core.Settings;
+using MiaoWu.Core.Skills;
 using MiaoWu.Core.Workspaces;
 using MiaoWu.Infrastructure.Skills;
 
@@ -300,11 +301,14 @@ namespace MiaoWu.App.ViewModels
                     () => new DateTimeOffset(now()));
 
                 Market = new MarketViewModel(
-                    new SkillCatalogService(services.Paths.UserSkillsDirectory),
-                    () => Left.ActiveWorkspace == null ? null : Left.ActiveWorkspace.Path,
-                    () => Left.ActiveWorkspace == null ? null : Left.ActiveWorkspace.Name,
+                    new SkillCatalogService(services.Paths.UserSkillsDirectory, services.Paths.SkillPoolDirectory),
+                    () => Left.Workspaces
+                        .Where(item => item.Model != null)
+                        .Select(item => new SkillWorkspaceTarget(item.Id, item.Model.Name, item.Model.Path))
+                        .ToList(),
                     folderPicker,
-                    clipboard,
+                    filePicker,
+                    dialogs,
                     path => Process.Start(path),
                     folder => Process.Start("explorer.exe", "\"" + folder + "\""));
 
@@ -746,7 +750,10 @@ namespace MiaoWu.App.ViewModels
             ToggleMarket();
         }
 
-        /// <summary>左栏「能力市场」入口：打开 / 收起页面态；与定时任务页互斥。</summary>
+        /// <summary>
+        /// 左栏「能力市场」入口：打开 / 收起页面态；与定时任务页互斥。
+        /// 能力市场是全局页面，打开时先把左栏的工作区选中清掉，页面不再跟着当前工作区走。
+        /// </summary>
         public void ToggleMarket()
         {
             if (Market == null)
@@ -773,6 +780,10 @@ namespace MiaoWu.App.ViewModels
 
             CloseSettings();
             Overlay.Close();
+
+            // 先清工作区选中再 Open：清理会触发一次会话选中变化，此时页面还没打开，
+            // 不会反过来把刚打开的页面关掉。
+            Left.ClearActiveWorkspace();
             Market.Open();
         }
 
@@ -1593,11 +1604,6 @@ namespace MiaoWu.App.ViewModels
             if (workspaceChanged && Canvas != null)
             {
                 Canvas.OnWorkspaceChanged();
-            }
-
-            if (workspaceChanged && Market != null && Market.IsOpen)
-            {
-                Market.OnWorkspaceChanged();
             }
 
             if (model == null)

@@ -17,6 +17,8 @@ namespace MiaoWu.Infrastructure
         private const string LogsFolderName = "logs";
         private const string CacheFolderName = "cache";
         private const string ExportsFolderName = "exports";
+        private const string SkillsFolderName = "skills";
+        private const string SkillPoolFolderName = "skill-pool";
 
         public AppPaths(string rootDirectory)
         {
@@ -36,7 +38,8 @@ namespace MiaoWu.Infrastructure
             DatabaseFilePath = Path.Combine(DataDirectory, "miaowu.db");
             ProvidersFilePath = Path.Combine(DataDirectory, "providers.json");
             SecretsFilePath = Path.Combine(DataDirectory, "secrets.dat");
-            UserSkillsDirectory = Path.Combine(RootDirectory, "skills");
+            UserSkillsDirectory = Path.Combine(RootDirectory, SkillsFolderName);
+            SkillPoolDirectory = Path.Combine(RootDirectory, SkillPoolFolderName);
             UserInstructionsFilePath = Path.Combine(RootDirectory, "AGENTS.md");
             ToolOutputCacheDirectory = Path.Combine(CacheDirectory, "tool-output");
             UpdatesCacheDirectory = Path.Combine(CacheDirectory, "updates");
@@ -66,6 +69,8 @@ namespace MiaoWu.Infrastructure
         public string SecretsFilePath { get; }
 
         public string UserSkillsDirectory { get; }
+
+        public string SkillPoolDirectory { get; }
 
         public string UserInstructionsFilePath { get; }
 
@@ -107,6 +112,7 @@ namespace MiaoWu.Infrastructure
             FolderAccess.EnsureWritable(CacheDirectory);
             FolderAccess.EnsureWritable(ExportsDirectory);
             FolderAccess.EnsureWritable(UserSkillsDirectory);
+            FolderAccess.EnsureWritable(SkillPoolDirectory);
             FolderAccess.EnsureWritable(ToolOutputCacheDirectory);
             FolderAccess.EnsureWritable(UpdatesCacheDirectory);
             FolderAccess.EnsureWritable(PetsDirectory);

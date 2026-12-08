@@ -15,6 +15,9 @@ namespace MiaoWu.App.Services
         /// 只从列表移除工作区这类可逆操作传 false，确认按钮保持普通文字色。
         /// </param>
         bool Confirm(string title, string message, string confirmText, string cancelText, bool destructive = true);
+
+        /// <summary>只提示、不需要用户做选择的应用内弹窗（例如导入失败）。</summary>
+        void Alert(string title, string message, string confirmText);
     }
 
     /// <summary>
@@ -44,6 +47,16 @@ namespace MiaoWu.App.Services
             }
 
             return _prompt.Confirm(title, message, confirmText, cancelText, destructive);
+        }
+
+        public void Alert(string title, string message, string confirmText)
+        {
+            if (Application.Current == null || Application.Current.Dispatcher == null)
+            {
+                return;
+            }
+
+            _prompt.Alert(title, message, confirmText);
         }
     }
 }

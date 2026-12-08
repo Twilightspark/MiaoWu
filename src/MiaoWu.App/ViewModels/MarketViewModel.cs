@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Windows.Media;
 using MiaoWu.App.Mvvm;
 using MiaoWu.App.Services;
 using MiaoWu.Core.Conversations;
@@ -12,16 +12,15 @@ using MiaoWu.Core.Skills;
 
 namespace MiaoWu.App.ViewModels
 {
-    /// <summary>能力市场列表里的一条技能。开关只改当前工作区的启用状态，不改变行顺序。</summary>
+    /// <summary>能力市场卡片：技能池里的一条技能，激活状态只读，写动作回到页面。</summary>
     public sealed class SkillRowViewModel : ObservableObject
     {
-        private readonly MarketViewModel _owner;
+        private int _workspaceActivationCount;
 
-        public SkillRowViewModel(MarketViewModel owner, SkillDescriptor model)
+        public SkillRowViewModel(SkillDescriptor model)
         {
-            _owner = owner;
             Model = model;
-            ToggleEnabledCommand = new RelayCommand(() => _owner.ToggleEnabled(this));
+            _workspaceActivationCount = 0;
         }
 
         public SkillDescriptor Model { get; }
@@ -41,6 +40,7 @@ namespace MiaoWu.App.ViewModels
             get { return Model.Description; }
         }
 
+        /// <summary>卡片右上角的来源标签：预设 / 用户级 / 工作区 / 只在技能池。</summary>
         public string SourceLabel
         {
             get
@@ -50,23 +50,29 @@ namespace MiaoWu.App.ViewModels
                     return "预设";
                 }
 
-                return Model.Source == SkillSource.Workspace ? "工作区" : "用户级";
+                if (Model.IsUserActivated)
+                {
+                    return "用户级";
+                }
+
+                return _workspaceActivationCount > 0 ? "工作区" : "技能池";
             }
         }
 
-        public bool IsEnabled
+        public bool IsUserActivated
         {
-            get { return Model.IsEnabled; }
+            get { return Model.IsUserActivated; }
+        }
+
+        /// <summary>当前有多少个工作区里放着这份技能副本；用户级激活时恒为 0。</summary>
+        public int WorkspaceActivationCount
+        {
+            get { return _workspaceActivationCount; }
         }
 
         public bool IsValid
         {
             get { return Model.IsValid; }
-        }
-
-        public bool CanToggle
-        {
-            get { return _owner.HasWorkspace && Model.IsValid; }
         }
 
         public bool HasWarning
@@ -83,8 +89,33 @@ namespace MiaoWu.App.ViewModels
                     return "无法加载 · " + (string.IsNullOrWhiteSpace(Model.InvalidReason) ? "读取失败" : Model.InvalidReason);
                 }
 
-                string prefix = Model.IsEnabled ? string.Empty : "已停用 · ";
-                return prefix + (string.IsNullOrWhiteSpace(Model.Description) ? "没有描述" : Model.Description);
+                return string.IsNullOrWhiteSpace(Model.Description) ? "没有描述" : Model.Description;
+            }
+        }
+
+        /// <summary>卡片底部的一行激活状态；用户级与工作区级互斥，只会显示其中一种。</summary>
+        public string ActivationText
+        {
+            get
+            {
+                if (!Model.IsValid)
+                {
+                    return "无法激活";
+                }
+
+                if (Model.IsUserActivated)
+                {
+                    return "用户级已激活";
+                }
+
+                if (_workspaceActivationCount == 1)
+                {
+                    return "工作区已激活";
+                }
+
+                return _workspaceActivationCount > 1
+                    ? "工作区已激活（" + _workspaceActivationCount + " 个）"
+                    : "未激活";
             }
         }
 
@@ -92,35 +123,103 @@ namespace MiaoWu.App.ViewModels
         {
             get
             {
-                string state = !Model.IsValid ? "无法加载" : (Model.IsEnabled ? "已启用" : "已停用");
-                return Model.Name + "，" + state + "，" + SourceLabel + "技能，" + Description;
+                string state = !Model.IsValid
+                    ? "无法加载"
+                    : (Model.IsUserActivated
+                        ? "用户级已激活"
+                        : (_workspaceActivationCount > 0 ? "工作区已激活" : "未激活"));
+                return Model.Name + "，" + state + "，" + Description;
             }
         }
 
-        public RelayCommand ToggleEnabledCommand { get; }
+        /// <summary>同步激活状态；<paramref name="workspaceActivationCount"/> 是放有副本的工作区数量。</summary>
+        public void RefreshActivation(bool userActivated, int workspaceActivationCount)
+        {
+            Model.IsUserActivated = userActivated;
+            _workspaceActivationCount = workspaceActivationCount < 0 ? 0 : workspaceActivationCount;
+            OnPropertyChanged(nameof(IsUserActivated));
+            OnPropertyChanged(nameof(WorkspaceActivationCount));
+            OnPropertyChanged(nameof(SourceLabel));
+            OnPropertyChanged(nameof(Subtitle));
+            OnPropertyChanged(nameof(ActivationText));
+            OnPropertyChanged(nameof(AutomationName));
+            OnPropertyChanged(nameof(HasWarning));
+        }
 
         public void Refresh()
         {
-            OnPropertyChanged(nameof(IsEnabled));
-            OnPropertyChanged(nameof(Subtitle));
-            OnPropertyChanged(nameof(AutomationName));
-            OnPropertyChanged(nameof(CanToggle));
-            OnPropertyChanged(nameof(HasWarning));
+            RefreshActivation(Model.IsUserActivated, _workspaceActivationCount);
         }
     }
 
-    /// <summary>详情页签。</summary>
-    public sealed class MarketTabOption
+    /// <summary>
+    /// 「工作区级激活」列表里的一行：开关状态来自目标工作区里有没有副本，
+    /// 点一下在副本存在 / 不存在之间切换；用户级与工作区级互斥由页面统一裁决。
+    /// </summary>
+    public sealed class SkillWorkspaceOptionViewModel : ObservableObject
     {
-        public MarketTabOption(int index, string label)
+        private readonly MarketViewModel _owner;
+        private readonly SkillRowViewModel _row;
+        private readonly bool _isLast;
+        private bool _isActivated;
+
+        public SkillWorkspaceOptionViewModel(
+            MarketViewModel owner,
+            SkillRowViewModel row,
+            SkillWorkspaceTarget target,
+            bool isLast = false)
         {
-            Index = index;
-            Label = label;
+            _owner = owner;
+            _row = row;
+            _isLast = isLast;
+            Target = target;
+            ToggleCommand = new RelayCommand(Toggle);
+            _isActivated = _owner.IsWorkspaceActivated(_row, Target);
         }
 
-        public int Index { get; }
+        public SkillWorkspaceTarget Target { get; }
 
-        public string Label { get; }
+        public string Name
+        {
+            get { return Target.Name; }
+        }
+
+        public string RootPath
+        {
+            get { return Target.RootPath; }
+        }
+
+        public bool IsActivated
+        {
+            get { return _isActivated; }
+        }
+
+        /// <summary>列表最后一行：界面据此去掉底部发丝线，避免和卡片边框叠在一起。</summary>
+        public bool IsLast
+        {
+            get { return _isLast; }
+        }
+
+        /// <summary>读屏名：工作区名 + 当前激活态，路径放在行 tooltip 里。</summary>
+        public string AutomationName
+        {
+            get { return Name + (_isActivated ? "，已激活" : "，未激活"); }
+        }
+
+        public RelayCommand ToggleCommand { get; }
+
+        /// <summary>激活状态在别处变化后刷新开关；即使状态没变也重发一次通知。</summary>
+        public void Refresh()
+        {
+            _isActivated = _owner.IsWorkspaceActivated(_row, Target);
+            OnPropertyChanged(nameof(IsActivated));
+            OnPropertyChanged(nameof(AutomationName));
+        }
+
+        private void Toggle()
+        {
+            _owner.ToggleWorkspaceActivation(_row, Target);
+        }
     }
 
     /// <summary>「包含文件」的一行。</summary>
@@ -131,6 +230,7 @@ namespace MiaoWu.App.ViewModels
             RelativePath = entry.RelativePath;
             FullPath = entry.FullPath;
             SizeText = MarketViewModel.FormatSize(entry.SizeBytes);
+            IconSource = FileAppIcon.Load(entry.FullPath);
         }
 
         public string RelativePath { get; }
@@ -138,54 +238,58 @@ namespace MiaoWu.App.ViewModels
         public string FullPath { get; }
 
         public string SizeText { get; }
+
+        /// <summary>系统默认打开该类型文件的应用图标；取不到为 null，界面退回通用文件图标。</summary>
+        public ImageSource IconSource { get; }
     }
 
-    /// <summary>技能详情：概览与只读正文。所有写动作都回到 <see cref="MarketViewModel"/>。</summary>
+    /// <summary>技能详情：激活与文件列表。所有写动作都回到 <see cref="MarketViewModel"/>。</summary>
     public sealed class SkillDetailViewModel : ObservableObject
     {
-        private static readonly MarketTabOption[] TabOptions =
-        {
-            new MarketTabOption(0, "概览"),
-            new MarketTabOption(1, "正文")
-        };
-
         private readonly MarketViewModel _owner;
-        private MarketTabOption _selectedTab = TabOptions[0];
-        private string _bodyText;
-        private string _bodyError;
-        private bool _bodyLoaded;
+        private readonly IReadOnlyList<SkillWorkspaceTarget> _workspaces;
+        private readonly IReadOnlyList<SkillWorkspaceOptionViewModel> _workspaceOptions;
         private readonly IReadOnlyList<SkillFileRowViewModel> _files;
-        private readonly int _extraFileCount;
 
         public SkillDetailViewModel(MarketViewModel owner, SkillRowViewModel row)
         {
             _owner = owner;
             Row = row;
+            // 工作区列表在详情打开时取一次：每次读都新建列表会让开关行与状态对不上。
+            _workspaces = _owner.WorkspaceTargets;
+
+            var options = new List<SkillWorkspaceOptionViewModel>(_workspaces.Count);
+            for (int i = 0; i < _workspaces.Count; i++)
+            {
+                options.Add(new SkillWorkspaceOptionViewModel(
+                    _owner,
+                    row,
+                    _workspaces[i],
+                    i == _workspaces.Count - 1));
+            }
+
+            _workspaceOptions = options;
 
             // 文件列表只按描述符算一次：以前每次读 Files 都 new 一个 List + 新的行对象，
             // 绑定与 HasFiles 反复读它，ItemsSource 每次都是新集合，选中 / 滚动 / 容器复用全部丢失。
+            // 现在列出全部文件，由列表自己滚动。
             if (row != null && row.Model != null && row.Model.Files != null)
             {
-                var files = new List<SkillFileRowViewModel>();
-                int take = Math.Min(5, row.Model.Files.Count);
-                for (int i = 0; i < take; i++)
+                var files = new List<SkillFileRowViewModel>(row.Model.Files.Count);
+                for (int i = 0; i < row.Model.Files.Count; i++)
                 {
                     files.Add(new SkillFileRowViewModel(row.Model.Files[i]));
                 }
 
                 _files = files;
-                _extraFileCount = Math.Max(0, row.Model.Files.Count - take);
             }
             else
             {
                 _files = new SkillFileRowViewModel[0];
-                _extraFileCount = 0;
             }
 
-            ToggleEnabledCommand = new RelayCommand(() => _owner.ToggleEnabled(Row));
+            ToggleUserCommand = new RelayCommand(() => _owner.ToggleUserActivation(Row));
             OpenFolderCommand = new RelayCommand(() => _owner.OpenFolder(Row));
-            OpenInEditorCommand = new RelayCommand(() => _owner.OpenInEditor(Row));
-            CopyPathCommand = new RelayCommand(() => _owner.CopyPath(Row));
             OpenFileCommand = new RelayCommand(parameter => _owner.OpenFile(parameter as SkillFileRowViewModel));
         }
 
@@ -201,6 +305,7 @@ namespace MiaoWu.App.ViewModels
             get { return Model.Name; }
         }
 
+        /// <summary>技能概述：frontmatter 里的 description；为空时给一句说明，避免出现空框。</summary>
         public string Description
         {
             get
@@ -211,143 +316,35 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        public bool HasDescription
+        public bool IsUserActivated
         {
-            get { return !string.IsNullOrWhiteSpace(Model.Description); }
+            get { return _owner.IsUserActivated(Row); }
         }
 
-        public string SourceLabel
+        public bool CanToggleUser
         {
-            get
-            {
-                if (Model.IsPreset)
-                {
-                    return "预设技能";
-                }
-
-                return Model.Source == SkillSource.Workspace ? "工作区技能" : "用户级技能";
-            }
+            get { return Model.IsValid; }
         }
 
-        public string LocationText
+        /// <summary>用户级激活打开时隐藏；关闭后在下方按工作区逐个列出开关。</summary>
+        public bool ShowWorkspaceList
         {
-            get { return _owner.DisplayPath(Model.BodyPath); }
+            get { return Model.IsValid && !IsUserActivated; }
         }
 
-        public string UpdatedText
+        public IReadOnlyList<SkillWorkspaceOptionViewModel> WorkspaceOptions
         {
-            get { return Model.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture); }
+            get { return _workspaceOptions; }
         }
 
-        public string SizeText
+        public bool HasWorkspaces
         {
-            get
-            {
-                string size = MarketViewModel.FormatSize(Model.SizeBytes);
-                return Model.LineCount > 0
-                    ? size + " · " + Model.LineCount.ToString(CultureInfo.InvariantCulture) + " 行"
-                    : size;
-            }
-        }
-
-        public string EnabledHint
-        {
-            get
-            {
-                return Model.IsPreset
-                    ? "预设技能随应用提供，不需要时在这里停用即可；停用不会删除文件。"
-                    : "停用后模型看不到这个技能，文件不会被删除。";
-            }
-        }
-
-        public bool IsEnabled
-        {
-            get { return Model.IsEnabled; }
-        }
-
-        public bool CanToggle
-        {
-            get { return _owner.HasWorkspace && Model.IsValid; }
-        }
-
-        public IReadOnlyList<MarketTabOption> Tabs
-        {
-            get { return TabOptions; }
-        }
-
-        public MarketTabOption SelectedTab
-        {
-            get { return _selectedTab; }
-            set
-            {
-                if (value == null || ReferenceEquals(_selectedTab, value))
-                {
-                    return;
-                }
-
-                _selectedTab = value;
-                OnPropertyChanged(nameof(SelectedTab));
-                OnPropertyChanged(nameof(IsOverview));
-                OnPropertyChanged(nameof(IsBody));
-
-                if (value.Index == 1)
-                {
-                    EnsureBody();
-                }
-            }
-        }
-
-        public bool IsOverview
-        {
-            get { return _selectedTab.Index == 0; }
-        }
-
-        public bool IsBody
-        {
-            get { return _selectedTab.Index == 1; }
-        }
-
-        public string BodyText
-        {
-            get
-            {
-                EnsureBody();
-                return _bodyText ?? string.Empty;
-            }
-        }
-
-        public string BodyError
-        {
-            get
-            {
-                EnsureBody();
-                return _bodyError ?? string.Empty;
-            }
-        }
-
-        public bool HasBodyError
-        {
-            get { return !string.IsNullOrEmpty(BodyError); }
+            get { return _workspaceOptions.Count > 0; }
         }
 
         public IReadOnlyList<SkillFileRowViewModel> Files
         {
             get { return _files; }
-        }
-
-        public int ExtraFileCount
-        {
-            get { return _extraFileCount; }
-        }
-
-        public bool HasExtraFiles
-        {
-            get { return ExtraFileCount > 0; }
-        }
-
-        public string ExtraFilesText
-        {
-            get { return "还有 " + ExtraFileCount + " 个文件"; }
         }
 
         public bool HasFiles
@@ -383,57 +380,38 @@ namespace MiaoWu.App.ViewModels
             get { return Diagnostics.Count > 0; }
         }
 
-        public RelayCommand ToggleEnabledCommand { get; }
+        public RelayCommand ToggleUserCommand { get; }
 
         public RelayCommand OpenFolderCommand { get; }
 
-        public RelayCommand OpenInEditorCommand { get; }
-
-        public RelayCommand CopyPathCommand { get; }
-
         public RelayCommand OpenFileCommand { get; }
 
-        /// <summary>开关在别处被切换后刷新绑定。</summary>
-        public void RefreshEnabled()
+        /// <summary>激活状态在别处变化后刷新绑定。</summary>
+        public void RefreshActivation()
         {
-            OnPropertyChanged(nameof(IsEnabled));
-            OnPropertyChanged(nameof(CanToggle));
-        }
-
-        private void EnsureBody()
-        {
-            if (_bodyLoaded)
+            OnPropertyChanged(nameof(IsUserActivated));
+            OnPropertyChanged(nameof(CanToggleUser));
+            OnPropertyChanged(nameof(ShowWorkspaceList));
+            OnPropertyChanged(nameof(HasWorkspaces));
+            for (int i = 0; i < _workspaceOptions.Count; i++)
             {
-                return;
+                _workspaceOptions[i].Refresh();
             }
-
-            _bodyLoaded = true;
-            try
-            {
-                _bodyText = _owner.ReadBody(Row);
-            }
-            catch (Exception exception)
-            {
-                _bodyError = "正文读不出来：" + exception.Message;
-            }
-
-            OnPropertyChanged(nameof(BodyText));
-            OnPropertyChanged(nameof(BodyError));
-            OnPropertyChanged(nameof(HasBodyError));
         }
     }
 
     /// <summary>
-    /// 能力市场页面：工作区技能的目录、启用状态与详情。没有范围切换、没有筛选 chip；
-    /// 用户级技能与工作区技能一起列出，靠来源标签区分。导入以文件夹为单位。
+    /// 能力市场页面：只展示技能池里的技能，不跟当前工作区绑定。
+    /// 详情里可以把池内技能复制到用户级目录或若干工作区的技能目录（激活）；
+    /// 用户级与工作区级互斥，取消激活只删除副本，池内母本不动。导入以文件夹为单位，落到技能池。
     /// </summary>
     public sealed class MarketViewModel : ObservableObject, IDisposable
     {
         private readonly ISkillCatalogService _catalog;
-        private readonly Func<string> _workspaceRoot;
-        private readonly Func<string> _workspaceName;
+        private readonly Func<IReadOnlyList<SkillWorkspaceTarget>> _workspaces;
         private readonly IFolderPicker _folderPicker;
-        private readonly IClipboardService _clipboard;
+        private readonly IFilePicker _filePicker;
+        private readonly IDialogService _dialogs;
         private readonly Action<string> _openPath;
         private readonly Action<string> _openFolder;
 
@@ -442,37 +420,34 @@ namespace MiaoWu.App.ViewModels
         private SkillRowViewModel _selected;
         private SkillDetailViewModel _detail;
         private string _searchText = string.Empty;
-        private string _statusMessage = string.Empty;
         private bool _isOpen;
-        private bool _hasWorkspace;
         private bool _disposed;
 
         public MarketViewModel(
             ISkillCatalogService catalog,
-            Func<string> workspaceRoot,
-            Func<string> workspaceName,
+            Func<IReadOnlyList<SkillWorkspaceTarget>> workspaces,
             IFolderPicker folderPicker,
-            IClipboardService clipboard,
+            IFilePicker filePicker,
+            IDialogService dialogs,
             Action<string> openPath,
             Action<string> openFolder)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-            _workspaceRoot = workspaceRoot ?? (() => null);
-            _workspaceName = workspaceName ?? (() => null);
+            _workspaces = workspaces ?? (() => new SkillWorkspaceTarget[0]);
             _folderPicker = folderPicker;
-            _clipboard = clipboard;
+            _filePicker = filePicker;
+            _dialogs = dialogs;
             _openPath = openPath;
             _openFolder = openFolder;
 
             Items = new ObservableCollection<SkillRowViewModel>();
 
-            ImportCommand = new RelayCommand(Import, () => HasWorkspace);
+            ImportCommand = new RelayCommand(Import);
+            ImportZipCommand = new RelayCommand(ImportZip);
             ClearSearchCommand = new RelayCommand(() => SearchText = string.Empty);
             RefreshCommand = new RelayCommand(() => Reload(Selected == null ? null : Selected.Key));
-            CloseCommand = new RelayCommand(Close);
             CollapseCommand = new RelayCommand(() => Selected = null, () => Selected != null);
-            OpenSkillsFolderCommand = new RelayCommand(OpenWorkspaceSkillsFolder, () => HasWorkspace);
-            OpenUserSkillsFolderCommand = new RelayCommand(OpenUserSkillsFolder);
+            OpenSkillPoolFolderCommand = new RelayCommand(OpenSkillPoolFolder);
             EscapeCommand = new RelayCommand(Escape);
 
             _catalogDiagnostics = new List<SkillDiagnostic>();
@@ -486,19 +461,20 @@ namespace MiaoWu.App.ViewModels
             private set { SetProperty(ref _isOpen, value); }
         }
 
-        public bool HasWorkspace
+        /// <summary>技能池目录；页面菜单「打开技能目录」与详情路径都指向它。</summary>
+        public string SkillPoolDirectory
         {
-            get { return _hasWorkspace; }
+            get { return _catalog.SkillPoolDirectory; }
         }
 
-        public string WorkspaceRoot
+        /// <summary>工作区级激活的候选目标；每次读取都取当前左栏工作区列表。</summary>
+        public IReadOnlyList<SkillWorkspaceTarget> WorkspaceTargets
         {
-            get { return _workspaceRoot(); }
-        }
-
-        public string UserSkillsDirectory
-        {
-            get { return _catalog.UserSkillsDirectory; }
+            get
+            {
+                IReadOnlyList<SkillWorkspaceTarget> targets = _workspaces();
+                return targets ?? new SkillWorkspaceTarget[0];
+            }
         }
 
         public string SearchText
@@ -509,8 +485,6 @@ namespace MiaoWu.App.ViewModels
                 if (SetProperty(ref _searchText, value ?? string.Empty))
                 {
                     ApplySearch(null);
-                    _statusMessage = string.Empty;
-                    OnPropertyChanged(nameof(StatusText));
                     OnPropertyChanged(nameof(ShowEmptyImport));
                     OnPropertyChanged(nameof(ShowEmptyClear));
                 }
@@ -533,8 +507,6 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged(nameof(Detail));
                 OnPropertyChanged(nameof(HasSelection));
                 OnPropertyChanged(nameof(IsDetailCollapsed));
-                _statusMessage = string.Empty;
-                OnPropertyChanged(nameof(StatusText));
                 CollapseCommand.RaiseCanExecuteChanged();
             }
         }
@@ -568,17 +540,12 @@ namespace MiaoWu.App.ViewModels
         {
             get
             {
-                if (!HasWorkspace)
-                {
-                    return "先选择一个工作区";
-                }
-
                 if (!string.IsNullOrWhiteSpace(_searchText))
                 {
                     return "没有匹配的技能";
                 }
 
-                return "这个工作区还没有技能";
+                return "技能池还是空的";
             }
         }
 
@@ -586,23 +553,18 @@ namespace MiaoWu.App.ViewModels
         {
             get
             {
-                if (!HasWorkspace)
-                {
-                    return "技能按工作区启用；导入技能需要先选择一个工作区。";
-                }
-
                 if (!string.IsNullOrWhiteSpace(_searchText))
                 {
                     return "没有匹配「" + _searchText.Trim() + "」的技能。清除搜索后再试。";
                 }
 
-                return "技能是一份按需读取的说明；模型只在任务匹配时打开它。";
+                return "导入一个带 SKILL.md 的文件夹或 ZIP 技能包；技能放进技能池后，按需激活到用户级或某个工作区。";
             }
         }
 
         public bool ShowEmptyImport
         {
-            get { return HasWorkspace && string.IsNullOrWhiteSpace(_searchText); }
+            get { return string.IsNullOrWhiteSpace(_searchText); }
         }
 
         public bool ShowEmptyClear
@@ -612,44 +574,7 @@ namespace MiaoWu.App.ViewModels
 
         public bool ShowEmptyBrand
         {
-            get { return !HasWorkspace || string.IsNullOrWhiteSpace(_searchText); }
-        }
-
-        public string StatusText
-        {
-            get
-            {
-                if (!string.IsNullOrWhiteSpace(_statusMessage))
-                {
-                    return _statusMessage;
-                }
-
-                int enabled = 0;
-                int invalid = 0;
-                for (int i = 0; i < _all.Count; i++)
-                {
-                    SkillRowViewModel row = _all[i];
-                    if (!row.IsValid || (row.Model.Diagnostics != null && row.Model.Diagnostics.Count > 0))
-                    {
-                        invalid++;
-                    }
-                    else if (row.IsEnabled)
-                    {
-                        enabled++;
-                    }
-                }
-
-                string workspace = _workspaceName();
-                string prefix = string.IsNullOrWhiteSpace(workspace) ? string.Empty : workspace + " · ";
-                string text = prefix + _all.Count.ToString(CultureInfo.InvariantCulture) + " 个技能 · "
-                    + enabled.ToString(CultureInfo.InvariantCulture) + " 个已启用";
-                if (invalid > 0)
-                {
-                    text += " · " + invalid.ToString(CultureInfo.InvariantCulture) + " 个需处理";
-                }
-
-                return text;
-            }
+            get { return string.IsNullOrWhiteSpace(_searchText); }
         }
 
         public string LoadError
@@ -672,17 +597,15 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand ImportCommand { get; }
 
+        public RelayCommand ImportZipCommand { get; }
+
         public RelayCommand ClearSearchCommand { get; }
 
         public RelayCommand RefreshCommand { get; }
 
-        public RelayCommand CloseCommand { get; }
-
         public RelayCommand CollapseCommand { get; }
 
-        public RelayCommand OpenSkillsFolderCommand { get; }
-
-        public RelayCommand OpenUserSkillsFolderCommand { get; }
+        public RelayCommand OpenSkillPoolFolderCommand { get; }
 
         public RelayCommand EscapeCommand { get; }
 
@@ -690,7 +613,6 @@ namespace MiaoWu.App.ViewModels
         public void Open()
         {
             IsOpen = true;
-            _statusMessage = string.Empty;
             Selected = null;
             _searchText = string.Empty;
             OnPropertyChanged(nameof(SearchText));
@@ -700,10 +622,9 @@ namespace MiaoWu.App.ViewModels
         public void Close()
         {
             IsOpen = false;
-            _statusMessage = string.Empty;
         }
 
-        /// <summary>重新扫描目录；<paramref name="selectKey"/> 指定刷新后仍要选中的技能。</summary>
+        /// <summary>重新扫描技能池；<paramref name="selectKey"/> 指定刷新后仍要选中的技能。</summary>
         public void Reload(string selectKey)
         {
             if (_disposed)
@@ -711,25 +632,26 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            string root = _workspaceRoot();
-            _hasWorkspace = !string.IsNullOrWhiteSpace(root);
-
-            SkillCatalog catalog = _catalog.Load(root);
+            SkillCatalog catalog = _catalog.LoadPool();
             _catalogDiagnostics = catalog.Diagnostics ?? new SkillDiagnostic[0];
 
             string keep = selectKey ?? (Selected == null ? null : Selected.Key);
             _all.Clear();
+            IReadOnlyList<string> workspaceDirectories = GetWorkspaceSkillsDirectories();
             for (int i = 0; i < catalog.Skills.Count; i++)
             {
                 SkillDescriptor skill = catalog.Skills[i];
                 if (skill != null)
                 {
-                    _all.Add(new SkillRowViewModel(this, skill));
+                    var row = new SkillRowViewModel(skill);
+                    row.RefreshActivation(
+                        _catalog.IsActivated(skill, _catalog.UserSkillsDirectory),
+                        CountWorkspaceActivations(skill, workspaceDirectories));
+                    _all.Add(row);
                 }
             }
 
             ApplySearch(keep);
-            OnPropertyChanged(nameof(HasWorkspace));
             OnPropertyChanged(nameof(HasNoItems));
             OnPropertyChanged(nameof(ShowEmpty));
             OnPropertyChanged(nameof(EmptyTitle));
@@ -737,123 +659,173 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(ShowEmptyImport));
             OnPropertyChanged(nameof(ShowEmptyClear));
             OnPropertyChanged(nameof(ShowEmptyBrand));
-            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(SkillPoolDirectory));
             OnPropertyChanged(nameof(LoadError));
             OnPropertyChanged(nameof(HasLoadError));
-            OnPropertyChanged(nameof(UserSkillsDirectory));
             ImportCommand.RaiseCanExecuteChanged();
-            OpenSkillsFolderCommand.RaiseCanExecuteChanged();
+            ImportZipCommand.RaiseCanExecuteChanged();
             CollapseCommand.RaiseCanExecuteChanged();
         }
 
-        /// <summary>切换当前工作区的启用状态；不重排列表。</summary>
-        public void ToggleEnabled(SkillRowViewModel row)
+        public bool IsUserActivated(SkillRowViewModel row)
         {
-            if (row == null || !HasWorkspace || !row.Model.IsValid)
-            {
-                return;
-            }
-
-            string root = _workspaceRoot();
-            bool enable = !row.Model.IsEnabled;
-            if (!_catalog.SetEnabled(root, row.Model.Name, enable))
-            {
-                _statusMessage = "启用状态保存失败。";
-                row.Refresh();
-                if (_detail != null && ReferenceEquals(_detail.Row, row))
-                {
-                    _detail.RefreshEnabled();
-                }
-
-                OnPropertyChanged(nameof(StatusText));
-                return;
-            }
-
-            row.Model.IsEnabled = enable;
-            row.Refresh();
-            if (_detail != null && ReferenceEquals(_detail.Row, row))
-            {
-                _detail.RefreshEnabled();
-            }
-
-            _statusMessage = enable ? "已启用「" + row.Model.Name + "」。" : "已停用「" + row.Model.Name + "」。";
-            OnPropertyChanged(nameof(StatusText));
+            return row != null && _catalog.IsActivated(row.Model, _catalog.UserSkillsDirectory);
         }
 
-        /// <summary>导入 skill 文件夹；成功后选中新技能。</summary>
-        public void Import()
+        public bool IsWorkspaceActivated(SkillRowViewModel row, SkillWorkspaceTarget target)
         {
-            if (!HasWorkspace)
+            string directory = GetWorkspaceSkillsDirectory(target);
+            return row != null && !string.IsNullOrWhiteSpace(directory) && _catalog.IsActivated(row.Model, directory);
+        }
+
+        /// <summary>
+        /// 切换用户级激活：打开时从技能池复制到用户级目录，并清掉全部工作区副本；
+        /// 关闭时只删除用户级副本，由下方的工作区开关列表接管。
+        /// </summary>
+        public void ToggleUserActivation(SkillRowViewModel row)
+        {
+            if (row == null || !row.Model.IsValid)
             {
-                _statusMessage = "先选择一个工作区，再导入技能。";
-                OnPropertyChanged(nameof(StatusText));
                 return;
             }
 
+            bool activated = _catalog.IsActivated(row.Model, _catalog.UserSkillsDirectory);
+            SkillActivationResult result = activated
+                ? _catalog.Deactivate(row.Model, _catalog.UserSkillsDirectory)
+                : _catalog.ActivateExclusive(
+                    row.Model,
+                    _catalog.UserSkillsDirectory,
+                    GetWorkspaceSkillsDirectories());
+            ApplyActivationResult(row, result);
+        }
+
+        /// <summary>
+        /// 切换某个工作区的激活：勾选时复制到该工作区的 <c>.miaowu\skills</c>，并清掉用户级副本
+        /// （互斥）；取消勾选只删除这个工作区的副本，其它工作区不受影响。
+        /// </summary>
+        public void ToggleWorkspaceActivation(SkillRowViewModel row, SkillWorkspaceTarget target)
+        {
+            if (row == null || !row.Model.IsValid || target == null)
+            {
+                return;
+            }
+
+            string directory = GetWorkspaceSkillsDirectory(target);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                Alert("无法激活技能", "工作区路径不可用。");
+                return;
+            }
+
+            bool activated = _catalog.IsActivated(row.Model, directory);
+            SkillActivationResult result = activated
+                ? _catalog.Deactivate(row.Model, directory)
+                : _catalog.ActivateExclusive(
+                    row.Model,
+                    directory,
+                    new[] { _catalog.UserSkillsDirectory });
+            ApplyActivationResult(row, result);
+        }
+
+        /// <summary>
+        /// 激活 / 取消激活后刷新卡片与开关。页面不再有页脚状态行：成功只改状态，
+        /// 失败与「互斥副本没能删掉」走应用内提示弹窗。
+        /// </summary>
+        private void ApplyActivationResult(SkillRowViewModel row, SkillActivationResult result)
+        {
+            if (result == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<string> workspaceDirectories = GetWorkspaceSkillsDirectories();
+            row.RefreshActivation(
+                _catalog.IsActivated(row.Model, _catalog.UserSkillsDirectory),
+                CountWorkspaceActivations(row.Model, workspaceDirectories));
+            if (_detail != null && ReferenceEquals(_detail.Row, row))
+            {
+                _detail.RefreshActivation();
+            }
+
+            if (result.Status == SkillActivationStatus.Failed)
+            {
+                Alert("无法激活技能", string.IsNullOrWhiteSpace(result.Message) ? "激活失败。" : result.Message);
+                return;
+            }
+
+            if (result.ExclusiveRemovalFailures > 0)
+            {
+                Alert(
+                    "已激活，但清理未完成",
+                    "另有 " + result.ExclusiveRemovalFailures + " 处互斥副本未能删除，请手动检查技能目录。");
+            }
+        }
+
+        /// <summary>导入技能文件夹到技能池；成功后选中新技能，失败弹应用内提示。</summary>
+        public void Import()
+        {
             string folder = _folderPicker == null
                 ? null
-                : _folderPicker.PickFolder("选择技能文件夹（文件夹里要有 SKILL.md）", _workspaceRoot());
+                : _folderPicker.PickFolder("选择技能文件夹（文件夹里要有 SKILL.md）", _catalog.SkillPoolDirectory);
             if (string.IsNullOrWhiteSpace(folder))
             {
                 return;
             }
 
-            SkillImportResult result = _catalog.Import(_workspaceRoot(), folder);
-            _statusMessage = result.Message;
-            if (result.Status == SkillImportStatus.Imported)
-            {
-                // 搜索词可能把刚导入的技能过滤掉：先清空搜索，再按 key（不是显示名）
-                // 从刷新后的列表里选中，否则用户会看到“导入成功但没有选中任何东西”。
-                if (!string.IsNullOrEmpty(_searchText))
-                {
-                    _searchText = string.Empty;
-                    OnPropertyChanged(nameof(SearchText));
-                }
-
-                string key = "w:" + (result.Name ?? string.Empty).ToLowerInvariant();
-                Reload(key);
-                SelectByKey(key);
-                _statusMessage = result.Message;
-            }
-
-            OnPropertyChanged(nameof(StatusText));
+            HandleImportResult(_catalog.ImportToPool(folder));
         }
 
-        public string ReadBody(SkillRowViewModel row)
+        /// <summary>导入 ZIP 技能包到技能池；压缩包里没有 SKILL.md 时弹应用内提示。</summary>
+        public void ImportZip()
         {
-            return row == null ? string.Empty : _catalog.ReadBody(row.Model);
+            string archive = _filePicker == null
+                ? null
+                : _filePicker.PickFile(
+                    "选择技能 ZIP 包",
+                    _catalog.SkillPoolDirectory,
+                    "技能包 (*.zip)|*.zip|所有文件 (*.*)|*.*");
+            if (string.IsNullOrWhiteSpace(archive))
+            {
+                return;
+            }
+
+            HandleImportResult(_catalog.ImportArchiveToPool(archive));
         }
 
-        public string DisplayPath(string path)
+        private void HandleImportResult(SkillImportResult result)
         {
-            if (string.IsNullOrWhiteSpace(path))
+            if (result == null)
             {
-                return string.Empty;
+                return;
             }
 
-            string root = _workspaceRoot();
-            if (string.IsNullOrWhiteSpace(root))
+            if (result.Status != SkillImportStatus.Imported)
             {
-                return path;
+                Alert(
+                    "无法导入技能",
+                    string.IsNullOrWhiteSpace(result.Message) ? "导入失败。" : result.Message);
+                return;
             }
 
-            try
+            // 搜索词可能把刚导入的技能过滤掉：先清空搜索，再按 key（不是显示名）
+            // 从刷新后的列表里选中，否则用户会看到“导入成功但没有选中任何东西”。
+            if (!string.IsNullOrEmpty(_searchText))
             {
-                string normalizedRoot = Path.GetFullPath(root)
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string normalizedPath = Path.GetFullPath(path);
-                if (normalizedPath.StartsWith(
-                    normalizedRoot + Path.DirectorySeparatorChar,
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    return normalizedPath.Substring(normalizedRoot.Length + 1);
-                }
-            }
-            catch (Exception)
-            {
+                _searchText = string.Empty;
+                OnPropertyChanged(nameof(SearchText));
             }
 
-            return path;
+            string key = "p:" + (result.Name ?? string.Empty).ToLowerInvariant();
+            Reload(key);
+            SelectByKey(key);
+        }
+
+        private void Alert(string title, string message)
+        {
+            if (_dialogs != null)
+            {
+                _dialogs.Alert(title, message, "知道了");
+            }
         }
 
         public void OpenFolder(SkillRowViewModel row)
@@ -872,14 +844,6 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        public void OpenInEditor(SkillRowViewModel row)
-        {
-            if (row != null && !string.IsNullOrWhiteSpace(row.Model.BodyPath) && _openPath != null)
-            {
-                _openPath(row.Model.BodyPath);
-            }
-        }
-
         public void OpenFile(SkillFileRowViewModel file)
         {
             if (file != null && !string.IsNullOrWhiteSpace(file.FullPath) && _openPath != null)
@@ -888,39 +852,10 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        public void CopyPath(SkillRowViewModel row)
+        /// <summary>页面菜单「打开技能目录」：指向技能池。</summary>
+        public void OpenSkillPoolFolder()
         {
-            if (row == null || _clipboard == null)
-            {
-                return;
-            }
-
-            if (_clipboard.SetText(row.Model.BodyPath))
-            {
-                _statusMessage = "已复制路径。";
-                OnPropertyChanged(nameof(StatusText));
-            }
-        }
-
-        public void OpenWorkspaceSkillsFolder()
-        {
-            string root = _workspaceRoot();
-            if (string.IsNullOrWhiteSpace(root))
-            {
-                return;
-            }
-
-            string directory = AgentWorkspaceLayout.GetSkillsDirectory(root);
-            Directory.CreateDirectory(directory);
-            if (_openFolder != null)
-            {
-                _openFolder(directory);
-            }
-        }
-
-        public void OpenUserSkillsFolder()
-        {
-            string directory = _catalog.UserSkillsDirectory;
+            string directory = _catalog.SkillPoolDirectory;
             if (string.IsNullOrWhiteSpace(directory))
             {
                 return;
@@ -950,18 +885,6 @@ namespace MiaoWu.App.ViewModels
             Close();
         }
 
-        /// <summary>当工作区变化后保持页面打开并重新扫描。</summary>
-        public void OnWorkspaceChanged()
-        {
-            if (!IsOpen)
-            {
-                return;
-            }
-
-            Selected = null;
-            Reload(null);
-        }
-
         public void Dispose()
         {
             _disposed = true;
@@ -981,6 +904,59 @@ namespace MiaoWu.App.ViewModels
             }
 
             return (value / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB";
+        }
+
+        private string GetWorkspaceSkillsDirectory(SkillWorkspaceTarget target)
+        {
+            if (target == null || string.IsNullOrWhiteSpace(target.RootPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                return AgentWorkspaceLayout.GetSkillsDirectory(target.RootPath);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>当前左栏里全部工作区的技能目录；用户级激活要清掉这些位置里的副本。</summary>
+        private IReadOnlyList<string> GetWorkspaceSkillsDirectories()
+        {
+            IReadOnlyList<SkillWorkspaceTarget> targets = WorkspaceTargets;
+            var directories = new List<string>(targets.Count);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string directory = GetWorkspaceSkillsDirectory(targets[i]);
+                if (!string.IsNullOrWhiteSpace(directory))
+                {
+                    directories.Add(directory);
+                }
+            }
+
+            return directories;
+        }
+
+        private int CountWorkspaceActivations(SkillDescriptor skill, IReadOnlyList<string> directories)
+        {
+            if (skill == null || directories == null)
+            {
+                return 0;
+            }
+
+            int count = 0;
+            for (int i = 0; i < directories.Count; i++)
+            {
+                if (_catalog.IsActivated(skill, directories[i]))
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         private void ApplySearch(string keepKey)
@@ -1006,7 +982,6 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(ShowEmpty));
             OnPropertyChanged(nameof(EmptyTitle));
             OnPropertyChanged(nameof(EmptyText));
-            OnPropertyChanged(nameof(StatusText));
 
             SkillRowViewModel target = null;
             if (!string.IsNullOrEmpty(keepKey))

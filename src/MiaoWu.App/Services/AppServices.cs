@@ -175,12 +175,46 @@ namespace MiaoWu.App.Services
                 SystemClock.Instance,
                 DeliverScheduleAsync,
                 message => Logger.Warn("schedule.deliver", message));
-            // 程序预设技能：释放到用户级技能目录，能力市场默认可见；只在内容变化或缺失时写盘。
-            // 失败（权限、资源缺失）只记日志，不影响启动，也不影响用户自己的技能。
-            PresetSkillInstall = new PresetSkillInstaller(paths.UserSkillsDirectory).Install();
-            if (PresetSkillInstall.Changed || PresetSkillInstall.HasFailures)
+            // 技能池是所有技能的母本：预设技能先释放进池；旧版本直接放在用户级目录里的
+            // 技能再补一份进池，保证升级后能力市场不空。只补缺失项，不改用户级目录。
+            bool firstPool = PresetSkills.All.All(package =>
+                !Directory.Exists(System.IO.Path.Combine(paths.SkillPoolDirectory, package.Id)));
+            try
             {
-                Logger.Info("skill.preset", "预设技能：" + PresetSkillInstall.Describe());
+                PresetSkillInstallReport poolPresets =
+                    new PresetSkillInstaller(paths.SkillPoolDirectory).Install();
+                if (poolPresets.HasFailures)
+                {
+                    Logger.Warn("skill.pool", "预设技能池：" + poolPresets.Describe());
+                }
+
+                int seeded = new SkillPoolSeeder(paths.UserSkillsDirectory, paths.SkillPoolDirectory).Seed();
+                if (seeded > 0)
+                {
+                    Logger.Info("skill.pool", "已把 " + seeded + " 个用户级技能补进技能池。");
+                }
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("skill.pool", "技能池初始化失败：" + exception.Message);
+            }
+
+            // 预设技能激活到用户级：只有第一次建池（全新安装 / 从旧版升级）才补建副本，
+            // 之后只刷新已存在的那份。否则用户把预设改成工作区级激活、删掉用户级副本后，
+            // 下次启动又会补回来，用户级与工作区级就会同时存在。
+            try
+            {
+                PresetSkillInstall = firstPool
+                    ? new PresetSkillInstaller(paths.UserSkillsDirectory).Install()
+                    : new PresetSkillInstaller(paths.UserSkillsDirectory).InstallExisting();
+                if (PresetSkillInstall.Changed || PresetSkillInstall.HasFailures)
+                {
+                    Logger.Info("skill.preset", "预设技能：" + PresetSkillInstall.Describe());
+                }
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("skill.preset", "预设技能初始化失败：" + exception.Message);
             }
 
             // 设置工具与设置页共用同一份 AppSettings：进程内改完立即保存，不存在外部写文件

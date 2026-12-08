@@ -58,22 +58,12 @@ namespace MiaoWu.Tests.Layout
         }
 
         [Fact]
-        public void DefaultFallsBackToPaper()
+        public void KnownValuesResolveAndFallBackToPaper()
         {
             Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve(string.Empty, false, 2, false));
             Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve(null, false, 2, false));
             Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve("acrylic", false, 2, false));
-        }
-
-        [Fact]
-        public void ExplicitPaperIsHonored()
-        {
             Assert.Equal(MaterialMode.Paper, MaterialModes.Resolve("paper", false, 2, false));
-        }
-
-        [Fact]
-        public void ExplicitMistIsHonoredWhenCapable()
-        {
             Assert.Equal(MaterialMode.Mist, MaterialModes.Resolve("mist", false, 1, false));
             Assert.Equal(MaterialMode.Mist, MaterialModes.Resolve("mist", false, 2, false));
         }

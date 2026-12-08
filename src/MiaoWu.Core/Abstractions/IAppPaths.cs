@@ -31,8 +31,14 @@ namespace MiaoWu.Core.Abstractions
         /// <summary>data\secrets.dat：DPAPI 加密的 API Key。</summary>
         string SecretsFilePath { get; }
 
-        /// <summary>用户级技能目录（跨工作区）。</summary>
+        /// <summary>用户级技能目录（跨工作区）；技能池激活到用户级时的落地目录。</summary>
         string UserSkillsDirectory { get; }
+
+        /// <summary>
+        /// 技能池目录（<c>用户目录\.miaowu\skill-pool</c>）：所有技能文件的母本，
+        /// 用户级 / 工作区级激活只复制副本，母本不动。
+        /// </summary>
+        string SkillPoolDirectory { get; }
 
         /// <summary>用户全局指令 AGENTS.md。</summary>
         string UserInstructionsFilePath { get; }

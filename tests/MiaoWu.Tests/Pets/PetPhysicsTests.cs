@@ -20,169 +20,162 @@ namespace MiaoWu.Tests.Pets
         private static readonly DateTime Start = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
 
         [Fact]
-        public void ThrownPetFallsUnderGravity()
+        public void GravityAndRestitutionShapeTheFlight()
         {
-            PetThrowSimulation flight = Launch(800, 500, 0, 0);
-            double startTop = flight.AnchorTop;
+            PetThrowSimulation falling = Launch(800, 500, 0, 0);
+            double startTop = falling.AnchorTop;
+            falling.Step(1.0 / 30.0);
+            Assert.True(falling.AnchorTop > startTop);
+            Assert.True(falling.VelocityY > 0);
 
-            flight.Step(1.0 / 30.0);
+            PetThrowSimulation sliding = Launch(400, WorkBottom, 900, 0);
+            sliding.Step(0.1);
+            Assert.True(sliding.AnchorLeft > 400);
+            Assert.False(sliding.IsAtRest);
 
-            Assert.True(flight.AnchorTop > startTop);
-            Assert.True(flight.VelocityY > 0);
-        }
-
-        [Fact]
-        public void HorizontalThrowSlidesAlongTheFloor()
-        {
-            PetThrowSimulation flight = Launch(400, WorkBottom, 900, 0);
-
-            flight.Step(0.1);
-
-            Assert.True(flight.AnchorLeft > 400);
-            Assert.False(flight.IsAtRest);
-        }
-
-        [Fact]
-        public void BounceReportsTheImpactSpeedAndLiftsThePet()
-        {
-            PetThrowSimulation flight = Launch(900, WorkBottom - 40, 0, 900);
-
-            PetThrowStep step = default(PetThrowStep);
-            for (int i = 0; i < 30 && !step.Bounced; i++)
-            {
-                step = flight.Step(1.0 / 60.0);
-            }
-
-            Assert.True(step.Bounced);
-            Assert.Equal(PetImpactSurface.Floor, step.Surface);
-            Assert.True(step.ImpactSpeed > 220.0);
-            Assert.True(flight.VelocityY < 0);
-        }
-
-        [Fact]
-        public void WallBounceReversesHorizontalVelocity()
-        {
-            PetThrowSimulation flight = Launch(WorkRight - 120, 700, 1200, 0);
-
-            PetThrowStep step = default(PetThrowStep);
-            for (int i = 0; i < 30 && !step.Bounced; i++)
-            {
-                step = flight.Step(1.0 / 60.0);
-            }
-
-            Assert.True(step.Bounced);
-            Assert.Equal(PetImpactSurface.Wall, step.Surface);
-            Assert.True(flight.VelocityX < 0);
-            Assert.True(flight.AnchorLeft >= WorkRight - 120 - 1.0);
-            Assert.True(flight.AnchorLeft <= WorkRight - HalfWidth + 1.0);
-        }
-
-        [Fact]
-        public void CeilingKeepsTheFlyingPetInsideTheWorkArea()
-        {
-            PetThrowSimulation flight = Launch(900, 500, 0, -1500);
-
-            for (int i = 0; i < 60; i++)
-            {
-                flight.Step(1.0 / 60.0);
-                Assert.True(flight.AnchorTop - BodyHeight >= WorkTop - 0.001);
-            }
-        }
-
-        [Fact]
-        public void CeilingBounceHappensWhenTheHeadReachesTheTop()
-        {
-            PetThrowSimulation flight = Launch(900, 1000, 0, -2400);
-            double highest = double.MaxValue;
-            bool bounced = false;
-
-            for (int i = 0; i < 240 && !flight.IsAtRest; i++)
-            {
-                PetThrowStep step = flight.Step(1.0 / 60.0);
-                bounced |= step.Surface == PetImpactSurface.Ceiling;
-                highest = Math.Min(highest, flight.AnchorTop - BodyHeight);
-            }
-
-            Assert.True(bounced);
-            // 头顶正好停在工作区上沿：不能拿画布上方的透明留白提前反弹。
-            Assert.Equal(WorkTop, highest, 1);
-        }
-
-        [Fact]
-        public void HigherRestitutionKeepsBouncingLonger()
-        {
             int springy = CountBounces(PetThrowFeel.DefaultGravity, 0.95);
             int dead = CountBounces(PetThrowFeel.DefaultGravity, 0.55);
-
             Assert.True(springy > dead + 2, "springy=" + springy + " dead=" + dead);
+
+            PetThrowSimulation light = LaunchWith(
+                PetPhysicsOptions.ForThrow(0.6, 0.9), 800, 400, 0, 0);
+            PetThrowSimulation heavy = LaunchWith(
+                PetPhysicsOptions.ForThrow(1.0, 0.9), 800, 400, 0, 0);
+            light.Step(0.2);
+            heavy.Step(0.2);
+            Assert.True(light.AnchorTop < heavy.AnchorTop);
         }
 
         [Fact]
-        public void StrongDiagonalThrowHitsFloorCeilingAndWalls()
+        public void BouncesReportTheirSurfaceAndStayInsideTheWorkArea()
         {
-            PetThrowSimulation flight = LaunchWith(
-                PetPhysicsOptions.Default, 900, 1000, 1600, -2400);
-            bool floor = false;
-            bool ceiling = false;
-            bool wall = false;
-
-            for (int i = 0; i < 600 && !flight.IsAtRest; i++)
+            PetThrowSimulation floorFlight = Launch(900, WorkBottom - 40, 0, 900);
+            PetThrowStep floorStep = default(PetThrowStep);
+            for (int i = 0; i < 30 && !floorStep.Bounced; i++)
             {
-                PetThrowStep step = flight.Step(1.0 / 60.0);
+                floorStep = floorFlight.Step(1.0 / 60.0);
+            }
+
+            Assert.True(floorStep.Bounced);
+            Assert.Equal(PetImpactSurface.Floor, floorStep.Surface);
+            Assert.True(floorStep.ImpactSpeed > 220.0);
+            Assert.True(floorFlight.VelocityY < 0);
+
+            PetThrowSimulation wallFlight = Launch(WorkRight - 120, 700, 1200, 0);
+            PetThrowStep wallStep = default(PetThrowStep);
+            for (int i = 0; i < 30 && !wallStep.Bounced; i++)
+            {
+                wallStep = wallFlight.Step(1.0 / 60.0);
+            }
+
+            Assert.True(wallStep.Bounced);
+            Assert.Equal(PetImpactSurface.Wall, wallStep.Surface);
+            Assert.True(wallFlight.VelocityX < 0);
+            Assert.True(wallFlight.AnchorLeft >= WorkRight - 120 - 1.0);
+            Assert.True(wallFlight.AnchorLeft <= WorkRight - HalfWidth + 1.0);
+
+            PetThrowSimulation ceilingFlight = Launch(900, 500, 0, -1500);
+            for (int i = 0; i < 60; i++)
+            {
+                ceilingFlight.Step(1.0 / 60.0);
+                Assert.True(ceilingFlight.AnchorTop - BodyHeight >= WorkTop - 0.001);
+            }
+
+            PetThrowSimulation highFlight = Launch(900, 1000, 0, -2400);
+            double highest = double.MaxValue;
+            bool ceilingBounced = false;
+            for (int i = 0; i < 240 && !highFlight.IsAtRest; i++)
+            {
+                PetThrowStep step = highFlight.Step(1.0 / 60.0);
+                ceilingBounced |= step.Surface == PetImpactSurface.Ceiling;
+                highest = Math.Min(highest, highFlight.AnchorTop - BodyHeight);
+            }
+
+            Assert.True(ceilingBounced);
+            // 头顶正好停在工作区上沿：不能拿画布上方的透明留白提前反弹。
+            Assert.Equal(WorkTop, highest, 1);
+
+            PetThrowSimulation diagonal = LaunchWith(
+                PetPhysicsOptions.Default, 900, 1000, 1600, -2400);
+            bool hitFloor = false;
+            bool hitCeiling = false;
+            bool hitWall = false;
+            for (int i = 0; i < 600 && !diagonal.IsAtRest; i++)
+            {
+                PetThrowStep step = diagonal.Step(1.0 / 60.0);
                 if (!step.Bounced)
                 {
                     continue;
                 }
 
-                floor |= step.Surface == PetImpactSurface.Floor;
-                ceiling |= step.Surface == PetImpactSurface.Ceiling;
-                wall |= step.Surface == PetImpactSurface.Wall;
+                hitFloor |= step.Surface == PetImpactSurface.Floor;
+                hitCeiling |= step.Surface == PetImpactSurface.Ceiling;
+                hitWall |= step.Surface == PetImpactSurface.Wall;
             }
 
-            Assert.True(floor, "没有撞地面");
-            Assert.True(ceiling, "没有撞天花板");
-            Assert.True(wall, "没有撞左右墙");
+            Assert.True(hitFloor, "没有撞地面");
+            Assert.True(hitCeiling, "没有撞天花板");
+            Assert.True(hitWall, "没有撞左右墙");
         }
 
         [Fact]
-        public void LongFrameDoesNotTunnelThroughTheFloor()
+        public void LongFrameSettlesOnTheFloorAndThenIgnoresSteps()
         {
-            PetThrowSimulation flight = Launch(900, 1000, 0, 1800);
-
+            PetThrowSimulation stabbed = Launch(900, 1000, 0, 1800);
             // 卡顿 5 秒：补算上限之内也不许穿到地板下面。
-            flight.Step(5.0);
+            stabbed.Step(5.0);
+            Assert.InRange(stabbed.AnchorTop, WorkTop, WorkBottom);
 
-            Assert.InRange(flight.AnchorTop, WorkTop, WorkBottom);
+            PetThrowSimulation settling = Launch(400, 500, 1600, -1200);
+            for (int i = 0; i < 900 && !settling.IsAtRest; i++)
+            {
+                settling.Step(1.0 / 60.0);
+            }
+
+            Assert.True(settling.IsAtRest);
+            Assert.Equal(WorkBottom, settling.AnchorTop, 1);
+            Assert.InRange(settling.AnchorLeft, HalfWidth, WorkRight - HalfWidth);
+            Assert.Equal(0.0, settling.VelocityX);
+            Assert.Equal(0.0, settling.VelocityY);
+
+            PetThrowSimulation resting = Launch(400, WorkBottom, 0, 0);
+            resting.Step(1.0 / 60.0);
+            Assert.True(resting.IsAtRest);
+            PetThrowStep step = resting.Step(1.0);
+            Assert.False(step.Bounced);
+            Assert.Equal(WorkBottom, resting.AnchorTop, 1);
         }
 
         [Fact]
-        public void ThrowSettlesOnTheFloorAndStops()
+        public void NarrowWorkAreaKeepsThePetInside()
         {
-            PetThrowSimulation flight = Launch(400, 500, 1600, -1200);
+            var widerThanArea = new PetThrowSimulation(
+                PetPhysicsOptions.Default,
+                0,
+                0,
+                100,
+                800,
+                120,
+                260,
+                0,
+                400,
+                800,
+                0);
+            Assert.Equal(50.0, widerThanArea.AnchorLeft, 0);
 
-            for (int i = 0; i < 900 && !flight.IsAtRest; i++)
+            // 工作区（100 宽）比猫（半宽 90）还窄：没有横墙可弹，但也不能飞出工作区。
+            var flight = new PetThrowSimulation(
+                PetPhysicsOptions.Default,
+                0, 0, 100, 400,
+                HalfWidth, BodyHeight,
+                50, 400,
+                3000, 0);
+            for (int i = 0; i < 120; i++)
             {
                 flight.Step(1.0 / 60.0);
             }
 
-            Assert.True(flight.IsAtRest);
-            Assert.Equal(WorkBottom, flight.AnchorTop, 1);
-            Assert.InRange(flight.AnchorLeft, HalfWidth, WorkRight - HalfWidth);
-            Assert.Equal(0.0, flight.VelocityX);
-            Assert.Equal(0.0, flight.VelocityY);
-        }
-
-        [Fact]
-        public void RestingSimulationIgnoresFurtherSteps()
-        {
-            PetThrowSimulation flight = Launch(400, WorkBottom, 0, 0);
-            flight.Step(1.0 / 60.0);
-            Assert.True(flight.IsAtRest);
-
-            PetThrowStep step = flight.Step(1.0);
-
-            Assert.False(step.Bounced);
-            Assert.Equal(WorkBottom, flight.AnchorTop, 1);
+            Assert.InRange(flight.AnchorLeft, 0.0, 100.0);
         }
 
         [Fact]
@@ -214,20 +207,6 @@ namespace MiaoWu.Tests.Pets
             Assert.Equal(PetThrowFeel.DefaultRestitution, PetPhysicsOptions.Default.Restitution, 3);
         }
 
-        [Fact]
-        public void LighterGravityFallsMoreSlowly()
-        {
-            PetThrowSimulation light = LaunchWith(
-                PetPhysicsOptions.ForThrow(0.6, 0.9), 800, 400, 0, 0);
-            PetThrowSimulation heavy = LaunchWith(
-                PetPhysicsOptions.ForThrow(1.0, 0.9), 800, 400, 0, 0);
-
-            light.Step(0.2);
-            heavy.Step(0.2);
-
-            Assert.True(light.AnchorTop < heavy.AnchorTop);
-        }
-
         [Theory]
         [InlineData(null, PetThrowFeel.DefaultGravity)]
         [InlineData("light", 0.6)]
@@ -254,26 +233,7 @@ namespace MiaoWu.Tests.Pets
         }
 
         [Fact]
-        public void PetWiderThanTheWorkAreaStartsCentered()
-        {
-            var flight = new PetThrowSimulation(
-                PetPhysicsOptions.Default,
-                0,
-                0,
-                100,
-                800,
-                120,
-                260,
-                0,
-                400,
-                800,
-                0);
-
-            Assert.Equal(50.0, flight.AnchorLeft, 0);
-        }
-
-        [Fact]
-        public void ReleaseVelocityUsesTheLastHundredMilliseconds()
+        public void TrackerMeasuresAndClampsReleaseVelocity()
         {
             var tracker = new PetThrowVelocityTracker();
             tracker.Add(0, 0, Start);
@@ -287,74 +247,26 @@ namespace MiaoWu.Tests.Pets
                 PetPhysicsOptions.Default.MaxThrowSpeed,
                 out velocityX,
                 out velocityY));
-
             Assert.Equal(1200.0, velocityX, 0);
             Assert.Equal(0.0, velocityY, 0);
-        }
 
-        [Fact]
-        public void ReleaseVelocityIsClampedToTheMaximumSpeed()
-        {
-            var tracker = new PetThrowVelocityTracker();
-            tracker.Add(0, 0, Start);
-            tracker.Add(900, 0, Start.AddMilliseconds(100));
-
-            double velocityX;
-            double velocityY;
-            Assert.True(tracker.TryGetVelocity(
+            var fast = new PetThrowVelocityTracker();
+            fast.Add(0, 0, Start);
+            fast.Add(900, 0, Start.AddMilliseconds(100));
+            Assert.True(fast.TryGetVelocity(
                 Start.AddMilliseconds(100),
                 PetPhysicsOptions.Default.MaxThrowSpeed,
                 out velocityX,
                 out velocityY));
-
             Assert.Equal(PetPhysicsOptions.Default.MaxThrowSpeed, velocityX, 0);
         }
 
         [Fact]
-        public void StaleSamplesDoNotThrowAfterTheHandStops()
-        {
-            var tracker = new PetThrowVelocityTracker();
-            tracker.Add(0, 0, Start);
-            tracker.Add(400, 0, Start.AddMilliseconds(100));
-
-            double velocityX;
-            double velocityY;
-
-            // 拖完停住 480ms 再松手：采样点已经过期，不能拿旧的位移把猫甩出去。
-            Assert.False(tracker.TryGetVelocity(
-                Start.AddMilliseconds(580),
-                PetPhysicsOptions.Default.MaxThrowSpeed,
-                out velocityX,
-                out velocityY));
-        }
-
-        [Fact]
-        public void NarrowWorkAreaKeepsThePetCentered()
-        {
-            // 工作区（100 宽）比猫（半宽 90）还窄：没有横墙可弹，但也不能飞出工作区。
-            var options = PetPhysicsOptions.Default;
-            var flight = new PetThrowSimulation(
-                options,
-                0, 0, 100, 400,
-                HalfWidth, BodyHeight,
-                50, 400,
-                3000, 0);
-
-            for (int i = 0; i < 120; i++)
-            {
-                flight.Step(1.0 / 60.0);
-            }
-
-            Assert.InRange(flight.AnchorLeft, 0.0, 100.0);
-        }
-
-        [Fact]
-        public void TrackerNeedsTwoSamplesAndMeasurableTime()
+        public void TrackerRejectsIncompleteStaleOrResetSamples()
         {
             var tracker = new PetThrowVelocityTracker();
             double velocityX;
             double velocityY;
-
             Assert.False(tracker.TryGetVelocity(Start, 1800, out velocityX, out velocityY));
 
             tracker.Add(0, 0, Start);
@@ -363,22 +275,21 @@ namespace MiaoWu.Tests.Pets
             // 两次采样只差 3ms：GetCursorPos 的抖动不算甩动。
             tracker.Add(50, 0, Start.AddMilliseconds(3));
             Assert.False(tracker.TryGetVelocity(Start.AddMilliseconds(3), 1800, out velocityX, out velocityY));
-        }
 
-        [Fact]
-        public void ResetForgetsThePreviousDrag()
-        {
-            var tracker = new PetThrowVelocityTracker();
-            tracker.Add(0, 0, Start);
-            tracker.Add(200, 0, Start.AddMilliseconds(100));
+            var stale = new PetThrowVelocityTracker();
+            stale.Add(0, 0, Start);
+            stale.Add(400, 0, Start.AddMilliseconds(100));
+            // 拖完停住 480ms 再松手：采样点已经过期，不能拿旧的位移把猫甩出去。
+            Assert.False(stale.TryGetVelocity(
+                Start.AddMilliseconds(580),
+                PetPhysicsOptions.Default.MaxThrowSpeed,
+                out velocityX,
+                out velocityY));
 
-            tracker.Reset();
-
-            double velocityX;
-            double velocityY;
-            Assert.Equal(0, tracker.SampleCount);
-            Assert.False(tracker.TryGetVelocity(
-                Start.AddMilliseconds(100),
+            stale.Reset();
+            Assert.Equal(0, stale.SampleCount);
+            Assert.False(stale.TryGetVelocity(
+                Start.AddMilliseconds(580),
                 1800,
                 out velocityX,
                 out velocityY));

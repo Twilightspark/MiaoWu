@@ -10,7 +10,10 @@ namespace MiaoWu.Core.Skills
         Workspace = 0,
 
         /// <summary>用户级技能目录（对全部工作区可见）。</summary>
-        User = 1
+        User = 1,
+
+        /// <summary>技能池（<c>用户目录\.miaowu\skill-pool</c>），能力市场只展示这一层。</summary>
+        Pool = 2
     }
 
     /// <summary>诊断级别：错误会阻止加载，警告只提示。</summary>
@@ -98,6 +101,9 @@ namespace MiaoWu.Core.Skills
         /// <summary>当前工作区是否启用；由 catalog 服务结合 skills.json 填写。</summary>
         public bool IsEnabled { get; set; }
 
+        /// <summary>技能池条目是否已在用户级技能目录里激活（有一份同名副本）。</summary>
+        public bool IsUserActivated { get; set; }
+
         public DateTimeOffset UpdatedAt { get; set; }
 
         public long SizeBytes { get; set; }
@@ -113,7 +119,20 @@ namespace MiaoWu.Core.Skills
         {
             get
             {
-                string prefix = Source == SkillSource.Workspace ? "w:" : "u:";
+                string prefix;
+                switch (Source)
+                {
+                    case SkillSource.Workspace:
+                        prefix = "w:";
+                        break;
+                    case SkillSource.Pool:
+                        prefix = "p:";
+                        break;
+                    default:
+                        prefix = "u:";
+                        break;
+                }
+
                 return prefix + (Name ?? string.Empty).ToLowerInvariant();
             }
         }
@@ -164,8 +183,59 @@ namespace MiaoWu.Core.Skills
         public SkillDescriptor Skill { get; set; }
     }
 
+    /// <summary>激活 / 取消激活的结果。</summary>
+    public enum SkillActivationStatus
+    {
+        /// <summary>已复制到目标技能目录。</summary>
+        Activated = 0,
+
+        /// <summary>已从目标技能目录删除副本。</summary>
+        Deactivated = 1,
+
+        /// <summary>目标技能目录里已经有同名副本，没有写盘。</summary>
+        AlreadyActive = 2,
+
+        /// <summary>目标技能目录里没有同名副本，无需删除。</summary>
+        NotActive = 3,
+
+        Failed = 4
+    }
+
+    public sealed class SkillActivationResult
+    {
+        public SkillActivationStatus Status { get; set; }
+
+        public string Name { get; set; }
+
+        public string Message { get; set; }
+
+        /// <summary>为保持用户级 / 工作区级互斥而删掉的其它目录副本数量。</summary>
+        public int ExclusiveCopiesRemoved { get; set; }
+
+        /// <summary>互斥清理时删除失败的目录数量；失败时副本会留在原处。</summary>
+        public int ExclusiveRemovalFailures { get; set; }
+    }
+
+    /// <summary>工作区级激活的目标：工作区标识、显示名与根目录。</summary>
+    public sealed class SkillWorkspaceTarget
+    {
+        public SkillWorkspaceTarget(string id, string name, string rootPath)
+        {
+            Id = id ?? string.Empty;
+            Name = name ?? string.Empty;
+            RootPath = rootPath ?? string.Empty;
+        }
+
+        public string Id { get; }
+
+        public string Name { get; }
+
+        public string RootPath { get; }
+    }
+
     /// <summary>
-    /// 技能目录服务：扫描工作区 / 用户级技能，读写工作区级启用状态，导入技能文件夹。
+    /// 技能目录服务：扫描工作区 / 用户级技能与技能池，读写工作区级启用状态，
+    /// 在技能池与用户级 / 工作区级目录之间激活技能，导入技能文件夹。
     /// 页面与 <c>skill</c> 工具共用同一份扫描与过滤规则，避免界面看到的和模型可用的不一致。
     /// </summary>
     public interface ISkillCatalogService
@@ -173,14 +243,48 @@ namespace MiaoWu.Core.Skills
         /// <summary>用户级技能目录；没有配置时为空串。</summary>
         string UserSkillsDirectory { get; }
 
+        /// <summary>技能池目录（所有技能的母本）；没有配置时为空串。</summary>
+        string SkillPoolDirectory { get; }
+
         /// <summary>扫描一次。工作区为空时只返回用户级技能；异常写进 catalog 诊断，不抛出。</summary>
         SkillCatalog Load(string workspaceRoot);
+
+        /// <summary>扫描技能池；池内技能不参与工作区启用名单，只标注用户级激活状态。</summary>
+        SkillCatalog LoadPool();
 
         /// <summary>写入 / 移除工作区 <c>.miaowu\skills.json</c> 里的停用名单。</summary>
         bool SetEnabled(string workspaceRoot, string name, bool enabled);
 
         /// <summary>把一个包含 <c>SKILL.md</c> 的文件夹复制到工作区技能目录。</summary>
         SkillImportResult Import(string workspaceRoot, string sourceDirectory);
+
+        /// <summary>把一个包含 <c>SKILL.md</c> 的文件夹复制到技能池。</summary>
+        SkillImportResult ImportToPool(string sourceDirectory);
+
+        /// <summary>
+        /// 把 ZIP 技能包解压后导入技能池。压缩包根目录或唯一的一级目录里要有 <c>SKILL.md</c>，
+        /// 逐条目校验落点，文件数与总大小与文件夹导入同一套上限。
+        /// </summary>
+        SkillImportResult ImportArchiveToPool(string archivePath);
+
+        /// <summary>目标技能目录里是否有这份池内技能的同名副本。</summary>
+        bool IsActivated(SkillDescriptor skill, string targetSkillsDirectory);
+
+        /// <summary>把池内技能复制到目标技能目录（用户级或某个工作区的 <c>.miaowu\skills</c>）。</summary>
+        SkillActivationResult Activate(SkillDescriptor skill, string targetSkillsDirectory);
+
+        /// <summary>
+        /// 激活到目标目录，并删除 <paramref name="exclusiveDirectories"/> 里的同名副本。
+        /// 用户级激活与工作区级激活互斥：激活用户级时传全部工作区的技能目录，
+        /// 激活某个工作区时只传用户级目录（多个工作区之间可以同时激活）。
+        /// </summary>
+        SkillActivationResult ActivateExclusive(
+            SkillDescriptor skill,
+            string targetSkillsDirectory,
+            IEnumerable<string> exclusiveDirectories);
+
+        /// <summary>删除目标技能目录里的同名副本；池内母本不动。</summary>
+        SkillActivationResult Deactivate(SkillDescriptor skill, string targetSkillsDirectory);
 
         /// <summary>按严格 UTF-8 读取正文；不可读时抛出 <see cref="System.IO.InvalidDataException"/>。</summary>
         string ReadBody(SkillDescriptor skill);

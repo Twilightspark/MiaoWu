@@ -23,13 +23,21 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
-        public void IsValidAcceptsExactly32Characters()
+        public void IsValidEnforcesThe32CharacterBoundaryAndAcceptsSlugs()
         {
-            string name = new string('a', SubagentNames.MaxLength);
+            string atLimit = new string('a', SubagentNames.MaxLength);
+            string overLimit = new string('a', SubagentNames.MaxLength + 1);
+            Assert.True(SubagentNames.IsValid(atLimit), "32 字符是边界内的合法长度。");
+            Assert.False(SubagentNames.IsValid(overLimit), "超过 32 字符的名字必须被拒绝。");
 
-            Assert.True(
-                SubagentNames.IsValid(name),
-                "32 字符是边界内的合法长度，实际被拒绝。");
+            // 从 label 推导出来的名字必须能直接通过 IsValid（否则「省略 name」会造非法名）。
+            foreach (string label in new[] { "审查 diff", "Hello World", "2nd pass", "fix: 宠物抛掷" })
+            {
+                string slug = SubagentNames.Slug(label);
+                Assert.True(
+                    slug.Length == 0 || SubagentNames.IsValid(slug),
+                    "从 label 推导的名字不合法：" + label + " → " + slug);
+            }
         }
 
         [Theory]
@@ -45,16 +53,6 @@ namespace MiaoWu.Tests.Agents
         public void IsValidRejectsIllegalNames(string name, string reason)
         {
             Assert.True(!SubagentNames.IsValid(name), "这个名字应该被拒绝：" + (name ?? "null") + "（" + reason + "）");
-        }
-
-        [Fact]
-        public void IsValidRejects33Characters()
-        {
-            string name = new string('a', SubagentNames.MaxLength + 1);
-
-            Assert.True(
-                !SubagentNames.IsValid(name),
-                "超过 32 字符的名字必须被拒绝，实际被接受。");
         }
 
         [Fact]
@@ -93,34 +91,17 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
-        public void FullPathPrependsParentName()
+        public void FullPathHandlesMissingSegmentsAndTrims()
         {
             // 完整名是「从根起的斜杠路径」，不带 lead/ 前缀（docs/04 §12.3）：
             // 直接子级就是它的单段名字，孙级才是 reviewer/checker。
             Assert.Equal("reviewer", SubagentNames.FullPath("lead", "reviewer"));
-            Assert.Equal(
-                "reviewer/checker",
-                SubagentNames.FullPath("reviewer", "checker"));
-        }
-
-        [Fact]
-        public void FullPathWithoutParentIsJustTheChildName()
-        {
+            Assert.Equal("reviewer/checker", SubagentNames.FullPath("reviewer", "checker"));
             Assert.Equal("reviewer", SubagentNames.FullPath(null, "reviewer"));
             Assert.Equal("reviewer", SubagentNames.FullPath("", "reviewer"));
             Assert.Equal("reviewer", SubagentNames.FullPath("   ", "reviewer"));
-        }
-
-        [Fact]
-        public void FullPathWithoutChildIsJustTheParentName()
-        {
             Assert.Equal("lead", SubagentNames.FullPath("lead", null));
             Assert.Equal("lead", SubagentNames.FullPath("lead", "  "));
-        }
-
-        [Fact]
-        public void FullPathTrimsBothSegments()
-        {
             Assert.Equal("reviewer", SubagentNames.FullPath(" lead ", " reviewer "));
         }
 
@@ -170,19 +151,6 @@ namespace MiaoWu.Tests.Agents
                 slug.Length <= SubagentNames.MaxLength,
                 "slug 不能超过名字长度上限，实际 " + slug.Length + " 字符。");
             Assert.Equal(new string('a', SubagentNames.MaxLength), slug);
-        }
-
-        [Fact]
-        public void ValidSlugsCanBeUsedAsNames()
-        {
-            // 从 label 推导出来的名字必须能直接通过 IsValid（否则「省略 name」会造非法名）。
-            foreach (string label in new[] { "审查 diff", "Hello World", "2nd pass", "fix: 宠物抛掷" })
-            {
-                string slug = SubagentNames.Slug(label);
-                Assert.True(
-                    slug.Length == 0 || SubagentNames.IsValid(slug),
-                    "从 label 推导的名字不合法：" + label + " → " + slug);
-            }
         }
     }
 }

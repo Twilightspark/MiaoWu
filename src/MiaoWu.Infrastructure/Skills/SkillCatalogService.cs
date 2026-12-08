@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -35,18 +36,33 @@ namespace MiaoWu.Infrastructure.Skills
             RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         private readonly string _userSkillsDirectory;
+        private readonly string _skillPoolDirectory;
 
         public SkillCatalogService(string userSkillsDirectory)
+            : this(userSkillsDirectory, null)
+        {
+        }
+
+        public SkillCatalogService(string userSkillsDirectory, string skillPoolDirectory)
         {
             _userSkillsDirectory = string.IsNullOrWhiteSpace(userSkillsDirectory)
                 ? null
                 : Path.GetFullPath(userSkillsDirectory);
+            _skillPoolDirectory = string.IsNullOrWhiteSpace(skillPoolDirectory)
+                ? null
+                : Path.GetFullPath(skillPoolDirectory);
         }
 
         /// <summary>用户级技能目录；没有配置时只扫描工作区技能。</summary>
         public string UserSkillsDirectory
         {
             get { return _userSkillsDirectory ?? string.Empty; }
+        }
+
+        /// <summary>技能池目录；没有配置时能力市场没有可展示的技能。</summary>
+        public string SkillPoolDirectory
+        {
+            get { return _skillPoolDirectory ?? string.Empty; }
         }
 
         public SkillCatalog Load(string workspaceRoot)
@@ -92,6 +108,33 @@ namespace MiaoWu.Infrastructure.Skills
             return catalog;
         }
 
+        /// <summary>
+        /// 扫描技能池。池内技能不参与工作区停用名单；只按用户级技能目录标出是否已激活。
+        /// 能力市场只读这一层，所以没有工作区也能列出全部技能。
+        /// </summary>
+        public SkillCatalog LoadPool()
+        {
+            var catalog = new SkillCatalog(null);
+            var diagnostics = new List<SkillDiagnostic>();
+            var skills = new List<SkillDescriptor>();
+            var seen = new Dictionary<string, SkillDescriptor>(StringComparer.OrdinalIgnoreCase);
+
+            AddDirectory(skills, seen, diagnostics, _skillPoolDirectory, SkillSource.Pool);
+            foreach (SkillDescriptor skill in skills)
+            {
+                skill.IsEnabled = true;
+                skill.IsUserActivated = IsActivated(skill, _userSkillsDirectory);
+            }
+
+            skills.Sort(CompareSkills);
+
+            catalog.Skills = skills;
+            catalog.Diagnostics = diagnostics;
+            catalog.Disabled = new List<string>();
+            catalog.ScannedAt = DateTimeOffset.Now;
+            return catalog;
+        }
+
         public bool SetEnabled(string workspaceRoot, string name, bool enabled)
         {
             if (string.IsNullOrWhiteSpace(workspaceRoot) || string.IsNullOrWhiteSpace(name)
@@ -126,6 +169,184 @@ namespace MiaoWu.Infrastructure.Skills
                 };
             }
 
+            return ImportCore(workspaceRoot, sourceDirectory, false);
+        }
+
+        /// <summary>导入到技能池：不需要工作区，所有工作区共享这一份母本。</summary>
+        public SkillImportResult ImportToPool(string sourceDirectory)
+        {
+            return ImportCore(null, sourceDirectory, true);
+        }
+
+        /// <summary>
+        /// 导入 ZIP 技能包：解压到临时目录（逐条目校验落点、文件数与总大小），
+        /// 找到唯一的技能根目录（含 <c>SKILL.md</c>）后走文件夹导入，最后清掉临时目录。
+        /// </summary>
+        public SkillImportResult ImportArchiveToPool(string archivePath)
+        {
+            if (string.IsNullOrWhiteSpace(archivePath) || !File.Exists(archivePath))
+            {
+                return new SkillImportResult
+                {
+                    Status = SkillImportStatus.InvalidSource,
+                    Message = "选择的压缩包不存在。"
+                };
+            }
+
+            if (!archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                return new SkillImportResult
+                {
+                    Status = SkillImportStatus.InvalidSource,
+                    Message = "只支持 .zip 技能包。"
+                };
+            }
+
+            string temp = Path.Combine(
+                Path.GetTempPath(),
+                "miaowu-skill-import-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(temp);
+                ExtractSafely(archivePath, temp);
+
+                List<string> roots = FindSkillRoots(temp);
+                if (roots.Count == 0)
+                {
+                    return new SkillImportResult
+                    {
+                        Status = SkillImportStatus.InvalidSource,
+                        Message = "压缩包里没有找到 SKILL.md。请把 SKILL.md 放在压缩包根目录或唯一的一级文件夹里。"
+                    };
+                }
+
+                if (roots.Count > 1)
+                {
+                    return new SkillImportResult
+                    {
+                        Status = SkillImportStatus.InvalidSource,
+                        Message = "压缩包里有多个 SKILL.md，请一次只打包一个技能。"
+                    };
+                }
+
+                return ImportCore(null, roots[0], true);
+            }
+            catch (Exception exception) when (
+                exception is InvalidDataException
+                || exception is IOException
+                || exception is UnauthorizedAccessException
+                || exception is ArgumentException
+                || exception is NotSupportedException)
+            {
+                return new SkillImportResult
+                {
+                    Status = SkillImportStatus.Failed,
+                    Message = "读取压缩包失败：" + exception.Message
+                };
+            }
+            finally
+            {
+                TryDeleteDirectory(temp);
+            }
+        }
+
+        /// <summary>
+        /// 解压并逐个条目校验落点：拒绝根路径、盘符与 <c>..</c>，跳过 <c>__MACOSX</c> 与目录条目；
+        /// 文件数 / 总大小超限或任何越界条目都整包放弃。
+        /// </summary>
+        private static void ExtractSafely(string archivePath, string targetDirectory)
+        {
+            string root = Path.GetFullPath(targetDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+            using (ZipArchive archive = ZipFile.OpenRead(archivePath))
+            {
+                int fileCount = 0;
+                long totalBytes = 0;
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (entry.FullName.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)
+                        || entry.FullName.StartsWith("__MACOSX\\", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(entry.Name)
+                        && (entry.FullName.EndsWith("/", StringComparison.Ordinal)
+                            || entry.FullName.EndsWith("\\", StringComparison.Ordinal)))
+                    {
+                        continue;
+                    }
+
+                    fileCount++;
+                    totalBytes += entry.Length;
+                    if (fileCount > MaxImportFiles || totalBytes > MaxImportBytes)
+                    {
+                        throw new InvalidDataException(
+                            "技能包太大（最多 " + MaxImportFiles + " 个文件 / 5 MB）。");
+                    }
+
+                    string destination = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                    if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidDataException("技能包里的条目越界：" + entry.FullName);
+                    }
+
+                    string parent = Path.GetDirectoryName(destination);
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        Directory.CreateDirectory(parent);
+                    }
+
+                    entry.ExtractToFile(destination, true);
+                }
+            }
+        }
+
+        /// <summary>找出解压目录里含 SKILL.md 的文件夹；最多返回两个（用来判断“有多个技能”）。</summary>
+        private static List<string> FindSkillRoots(string directory)
+        {
+            var roots = new List<string>();
+            foreach (string file in Directory.GetFiles(directory, SkillFileName, SearchOption.AllDirectories))
+            {
+                string relative = file.Substring(directory.Length)
+                    .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (relative.StartsWith("__MACOSX", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string parent = Path.GetDirectoryName(file);
+                if (string.IsNullOrEmpty(parent))
+                {
+                    continue;
+                }
+
+                bool known = false;
+                for (int i = 0; i < roots.Count; i++)
+                {
+                    if (string.Equals(roots[i], parent, StringComparison.OrdinalIgnoreCase))
+                    {
+                        known = true;
+                        break;
+                    }
+                }
+
+                if (!known)
+                {
+                    roots.Add(parent);
+                    if (roots.Count > 1)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            return roots;
+        }
+
+        private SkillImportResult ImportCore(string workspaceRoot, string sourceDirectory, bool toPool)
+        {
             if (string.IsNullOrWhiteSpace(sourceDirectory) || !Directory.Exists(sourceDirectory))
             {
                 return new SkillImportResult
@@ -141,7 +362,19 @@ namespace MiaoWu.Infrastructure.Skills
             {
                 source = Path.GetFullPath(sourceDirectory)
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                skillsRoot = Path.GetFullPath(AgentWorkspaceLayout.GetSkillsDirectory(workspaceRoot))
+                string root = toPool
+                    ? _skillPoolDirectory
+                    : AgentWorkspaceLayout.GetSkillsDirectory(workspaceRoot);
+                if (string.IsNullOrWhiteSpace(root))
+                {
+                    return new SkillImportResult
+                    {
+                        Status = SkillImportStatus.Failed,
+                        Message = toPool ? "技能池目录不可用。" : "技能目录不可用。"
+                    };
+                }
+
+                skillsRoot = Path.GetFullPath(root)
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             }
             catch (Exception exception)
@@ -258,17 +491,343 @@ namespace MiaoWu.Infrastructure.Skills
                 };
             }
 
-            SkillDescriptor imported = Load(workspaceRoot).Skills
+            SkillDescriptor imported = (toPool ? LoadPool() : Load(workspaceRoot)).Skills
                 .FirstOrDefault(skill => string.Equals(skill.Name, name, StringComparison.OrdinalIgnoreCase)
-                    && skill.Source == SkillSource.Workspace);
+                    && skill.Source == (toPool ? SkillSource.Pool : SkillSource.Workspace));
 
             return new SkillImportResult
             {
                 Status = SkillImportStatus.Imported,
                 Name = name,
                 Skill = imported,
-                Message = "已导入「" + name + "」。"
+                Message = toPool ? "已导入技能池「" + name + "」。" : "已导入「" + name + "」。"
             };
+        }
+
+        public bool IsActivated(SkillDescriptor skill, string targetSkillsDirectory)
+        {
+            string name = NormalizeActivationName(skill);
+            string target;
+            if (name == null
+                || !TryResolveActivationTarget(skill, targetSkillsDirectory, name, out target))
+            {
+                return false;
+            }
+
+            return Directory.Exists(target) || File.Exists(target);
+        }
+
+        public SkillActivationResult Activate(SkillDescriptor skill, string targetSkillsDirectory)
+        {
+            string name = NormalizeActivationName(skill);
+            if (skill == null || name == null)
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.Failed,
+                    Message = "技能名称不能用作目录名。"
+                };
+            }
+
+            if (!skill.IsValid)
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.Failed,
+                    Name = name,
+                    Message = "技能无法加载，不能激活。"
+                };
+            }
+
+            string target;
+            if (!TryResolveActivationTarget(skill, targetSkillsDirectory, name, out target))
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.Failed,
+                    Name = name,
+                    Message = "目标技能目录不可用。"
+                };
+            }
+
+            if (Directory.Exists(target) || File.Exists(target))
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.AlreadyActive,
+                    Name = name,
+                    Message = "目标技能目录里已经有「" + name + "」。"
+                };
+            }
+
+            try
+            {
+                string targetRoot = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(targetRoot))
+                {
+                    Directory.CreateDirectory(targetRoot);
+                }
+
+                if (skill.IsLegacy)
+                {
+                    File.Copy(skill.BodyPath, target, false);
+                }
+                else
+                {
+                    CopySkillFolder(skill, target);
+                }
+            }
+            catch (Exception exception)
+            {
+                TryDeleteDirectory(target);
+                TryDeleteFile(target);
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.Failed,
+                    Name = name,
+                    Message = "激活失败：" + exception.Message
+                };
+            }
+
+            return new SkillActivationResult
+            {
+                Status = SkillActivationStatus.Activated,
+                Name = name,
+                Message = "已激活「" + name + "」。"
+            };
+        }
+
+        public SkillActivationResult ActivateExclusive(
+            SkillDescriptor skill,
+            string targetSkillsDirectory,
+            IEnumerable<string> exclusiveDirectories)
+        {
+            SkillActivationResult result = Activate(skill, targetSkillsDirectory);
+            if (result.Status != SkillActivationStatus.Activated
+                && result.Status != SkillActivationStatus.AlreadyActive)
+            {
+                // 目标没激活成功就不要再动别处，否则会让技能彻底消失。
+                return result;
+            }
+
+            if (exclusiveDirectories == null)
+            {
+                return result;
+            }
+
+            string normalizedTarget = TryNormalizeDirectory(targetSkillsDirectory);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string directory in exclusiveDirectories)
+            {
+                string normalized = TryNormalizeDirectory(directory);
+                if (normalized == null)
+                {
+                    continue;
+                }
+
+                if (normalizedTarget != null
+                    && string.Equals(normalized, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!seen.Add(normalized))
+                {
+                    continue;
+                }
+
+                SkillActivationResult removal = Deactivate(skill, normalized);
+                if (removal.Status == SkillActivationStatus.Deactivated)
+                {
+                    result.ExclusiveCopiesRemoved++;
+                }
+                else if (removal.Status == SkillActivationStatus.Failed)
+                {
+                    result.ExclusiveRemovalFailures++;
+                }
+            }
+
+            return result;
+        }
+
+        private static string TryNormalizeDirectory(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return null;
+            }
+
+            try
+            {
+                return Path.GetFullPath(directory)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public SkillActivationResult Deactivate(SkillDescriptor skill, string targetSkillsDirectory)
+        {
+            string name = NormalizeActivationName(skill);
+            string target;
+            if (skill == null || name == null
+                || !TryResolveActivationTarget(skill, targetSkillsDirectory, name, out target))
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.Failed,
+                    Message = "目标技能目录不可用。"
+                };
+            }
+
+            bool hasDirectory = Directory.Exists(target);
+            bool hasFile = File.Exists(target);
+            if (!hasDirectory && !hasFile)
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.NotActive,
+                    Name = name,
+                    Message = "目标技能目录里没有「" + name + "」。"
+                };
+            }
+
+            try
+            {
+                if (hasDirectory)
+                {
+                    Directory.Delete(target, true);
+                }
+
+                if (hasFile)
+                {
+                    File.Delete(target);
+                }
+            }
+            catch (Exception exception)
+            {
+                return new SkillActivationResult
+                {
+                    Status = SkillActivationStatus.Failed,
+                    Name = name,
+                    Message = "取消激活失败：" + exception.Message
+                };
+            }
+
+            return new SkillActivationResult
+            {
+                Status = SkillActivationStatus.Deactivated,
+                Name = name,
+                Message = "已取消激活「" + name + "」。"
+            };
+        }
+
+        private void CopySkillFolder(SkillDescriptor skill, string target)
+        {
+            string sourceRoot = skill.DirectoryPath;
+            if (string.IsNullOrWhiteSpace(sourceRoot) || !Directory.Exists(sourceRoot))
+            {
+                Directory.CreateDirectory(target);
+                File.Copy(skill.BodyPath, Path.Combine(target, SkillFileName), false);
+                return;
+            }
+
+            string normalizedSource = Path.GetFullPath(sourceRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string[] files = Directory.GetFiles(normalizedSource, "*", SearchOption.AllDirectories);
+            if (files.Length > MaxImportFiles)
+            {
+                throw new InvalidDataException("技能文件夹太大（最多 " + MaxImportFiles + " 个文件）。");
+            }
+
+            long totalBytes = 0;
+            foreach (string file in files)
+            {
+                totalBytes += new FileInfo(file).Length;
+                if (totalBytes > MaxImportBytes)
+                {
+                    throw new InvalidDataException("技能文件夹太大（最多 5 MB）。");
+                }
+            }
+
+            Directory.CreateDirectory(target);
+            foreach (string file in files)
+            {
+                string relative = file.Substring(normalizedSource.Length)
+                    .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string destination = Path.GetFullPath(Path.Combine(target, relative));
+                if (!IsInside(target, destination))
+                {
+                    continue;
+                }
+
+                string parent = Path.GetDirectoryName(destination);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    Directory.CreateDirectory(parent);
+                }
+
+                File.Copy(file, destination, false);
+            }
+        }
+
+        private static string NormalizeActivationName(SkillDescriptor skill)
+        {
+            if (skill == null || string.IsNullOrWhiteSpace(skill.Name))
+            {
+                return null;
+            }
+
+            string name = skill.Name.Trim().ToLowerInvariant();
+            return SkillNamePattern.IsMatch(name) ? name : null;
+        }
+
+        private static bool TryResolveActivationTarget(
+            SkillDescriptor skill,
+            string targetSkillsDirectory,
+            string name,
+            out string target)
+        {
+            target = null;
+            if (string.IsNullOrWhiteSpace(targetSkillsDirectory))
+            {
+                return false;
+            }
+
+            try
+            {
+                string root = Path.GetFullPath(targetSkillsDirectory)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string leaf = skill != null && skill.IsLegacy ? name + ".md" : name;
+                string full = Path.GetFullPath(Path.Combine(root, leaf));
+                if (!IsInside(root, full))
+                {
+                    return false;
+                }
+
+                target = full;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception)
+            {
+            }
         }
 
         public string ReadBody(SkillDescriptor skill)

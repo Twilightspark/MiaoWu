@@ -12,15 +12,10 @@ namespace MiaoWu.Tests.Text
         [InlineData("a\r\nb\nc", TextNewLineStyle.Mixed)]
         [InlineData("single line", TextNewLineStyle.None)]
         [InlineData("", TextNewLineStyle.None)]
+        [InlineData(null, TextNewLineStyle.None)]
         public void DetectReportsNewLineStyle(string text, TextNewLineStyle expected)
         {
             Assert.Equal(expected, NewLineDetector.Detect(text));
-        }
-
-        [Fact]
-        public void DetectTreatsNullAsNone()
-        {
-            Assert.Equal(TextNewLineStyle.None, NewLineDetector.Detect(null));
         }
 
         [Theory]
@@ -43,15 +38,10 @@ namespace MiaoWu.Tests.Text
         [InlineData("a\r\nb\r\n", 2)]
         [InlineData("a\rb", 2)]
         [InlineData("a\n\nb", 3)]
+        [InlineData(null, 0)]
         public void CountReportsLogicalLines(string text, int expected)
         {
             Assert.Equal(expected, TextLineCounter.Count(text));
-        }
-
-        [Fact]
-        public void CountTreatsNullAsZero()
-        {
-            Assert.Equal(0, TextLineCounter.Count(null));
         }
 
         [Theory]

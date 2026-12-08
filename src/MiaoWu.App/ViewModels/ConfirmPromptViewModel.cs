@@ -32,6 +32,7 @@ namespace MiaoWu.App.ViewModels
         private string _cancelText = string.Empty;
         private bool _isOpen;
         private bool _isDestructive = true;
+        private bool _showCancel = true;
 
         public ConfirmPromptViewModel()
         {
@@ -87,6 +88,13 @@ namespace MiaoWu.App.ViewModels
             private set { SetProperty(ref _isDestructive, value); }
         }
 
+        /// <summary>纯提示（<see cref="Alert"/>）时只有一个确认按钮，取消按钮隐藏。</summary>
+        public bool ShowCancel
+        {
+            get { return _showCancel; }
+            private set { SetProperty(ref _showCancel, value); }
+        }
+
         /// <summary>
         /// 同步询问用户：打开浮层并阻塞到用户点确认 / 取消 / Esc / 点遮罩。
         /// 没有 UI 线程可用（例如纯单元测试环境）时按取消处理，绝不静默放行删除。
@@ -107,10 +115,28 @@ namespace MiaoWu.App.ViewModels
             if (!dispatcher.CheckAccess())
             {
                 return (bool)dispatcher.Invoke(
-                    new Func<bool>(() => ConfirmCore(title, message, confirmText, cancelText, destructive)));
+                    new Func<bool>(() => ConfirmCore(title, message, confirmText, cancelText, destructive, true)));
             }
 
-            return ConfirmCore(title, message, confirmText, cancelText, destructive);
+            return ConfirmCore(title, message, confirmText, cancelText, destructive, true);
+        }
+
+        /// <summary>只提示、不需要选择：只有一个确认按钮，Esc / 点遮罩 / 关闭图标都等同确认。</summary>
+        public void Alert(string title, string message, string confirmText)
+        {
+            Dispatcher dispatcher = Application.Current == null ? null : Application.Current.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            if (!dispatcher.CheckAccess())
+            {
+                dispatcher.Invoke(new Action(() => AlertCore(title, message, confirmText)));
+                return;
+            }
+
+            AlertCore(title, message, confirmText);
         }
 
         /// <summary>只打开浮层、不阻塞；离屏快照与探针用。</summary>
@@ -119,14 +145,15 @@ namespace MiaoWu.App.ViewModels
             string message,
             string confirmText,
             string cancelText,
-            bool destructive = true)
+            bool destructive = true,
+            bool showCancel = true)
         {
             if (IsOpen)
             {
                 return;
             }
 
-            Apply(title, message, confirmText, cancelText, destructive);
+            Apply(title, message, confirmText, cancelText, destructive, showCancel);
             IsOpen = true;
         }
 
@@ -157,14 +184,15 @@ namespace MiaoWu.App.ViewModels
             string message,
             string confirmText,
             string cancelText,
-            bool destructive)
+            bool destructive,
+            bool showCancel)
         {
             if (IsOpen)
             {
                 return false;
             }
 
-            Apply(title, message, confirmText, cancelText, destructive);
+            Apply(title, message, confirmText, cancelText, destructive, showCancel);
 
             bool accepted = false;
             var frame = new DispatcherFrame();
@@ -192,18 +220,45 @@ namespace MiaoWu.App.ViewModels
             return accepted;
         }
 
+        private void AlertCore(string title, string message, string confirmText)
+        {
+            if (IsOpen)
+            {
+                return;
+            }
+
+            Apply(title, message, confirmText, "关闭", false, false);
+
+            var frame = new DispatcherFrame();
+            EventHandler<ConfirmPromptDecidedEventArgs> handler = (sender, args) => frame.Continue = false;
+
+            Decided += handler;
+            try
+            {
+                IsOpen = true;
+                Dispatcher.PushFrame(frame);
+            }
+            finally
+            {
+                Decided -= handler;
+                IsOpen = false;
+            }
+        }
+
         private void Apply(
             string title,
             string message,
             string confirmText,
             string cancelText,
-            bool destructive)
+            bool destructive,
+            bool showCancel)
         {
             Title = title ?? string.Empty;
             Message = message ?? string.Empty;
             ConfirmText = confirmText ?? string.Empty;
             CancelText = cancelText ?? string.Empty;
             IsDestructive = destructive;
+            ShowCancel = showCancel;
         }
 
         private void RaiseDecided(bool accepted)

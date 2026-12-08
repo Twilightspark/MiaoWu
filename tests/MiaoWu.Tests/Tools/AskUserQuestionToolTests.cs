@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using MiaoWu.Core.Agents.Tools;
@@ -213,16 +212,40 @@ namespace MiaoWu.Tests.Tools
 
         private static UserQuestionRequest WaitForPending(UserQuestionService service)
         {
-            var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < TimeSpan.FromSeconds(5))
+            // 等 Changed 事件而不是 10ms 轮询：全量跑测试时线程池可能被占满，
+            // 轮询会在 5 秒后假失败（工具线程只是还没被调度到第二问）。
+            using (var signal = new ManualResetEventSlim(false))
             {
-                IReadOnlyList<UserQuestionRequest> pending = service.GetPending();
-                if (pending.Count > 0)
+                EventHandler<UserQuestionEventArgs> handler = (sender, args) =>
                 {
-                    return pending[0];
-                }
+                    if (args.Kind == UserQuestionChangeKind.Requested)
+                    {
+                        signal.Set();
+                    }
+                };
 
-                Thread.Sleep(10);
+                service.Changed += handler;
+                try
+                {
+                    IReadOnlyList<UserQuestionRequest> pending = service.GetPending();
+                    if (pending.Count > 0)
+                    {
+                        return pending[0];
+                    }
+
+                    if (signal.Wait(TimeSpan.FromSeconds(15)))
+                    {
+                        pending = service.GetPending();
+                        if (pending.Count > 0)
+                        {
+                            return pending[0];
+                        }
+                    }
+                }
+                finally
+                {
+                    service.Changed -= handler;
+                }
             }
 
             Assert.Fail("等待提问挂起超时。");

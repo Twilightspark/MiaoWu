@@ -11,7 +11,7 @@
              d:DesignHeight="760"
              x:Name="Root"
              Focusable="False"
-             Background="{DynamicResource Brush.Canvas}"
+             Background="Transparent"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
 
@@ -113,6 +113,15 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- 页头菜单：刷新目录与返回会话。 -->
+        <ContextMenu x:Key="SchedulePageMenu" x:Shared="False">
+            <MenuItem Header="{x:Static res:Strings.Refresh}"
+                      Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <Separator />
+            <MenuItem Header="{x:Static res:Strings.SchedulesCloseTooltip}"
+                      Command="{Binding PlacementTarget.DataContext.CloseCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+        </ContextMenu>
 
         <ContextMenu x:Key="ScheduleTaskMenu" x:Shared="False">
             <MenuItem Header="立即执行"
@@ -436,31 +445,43 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页头：时钟 + 标题 + 返回会话 -->
+        <!-- 页头：左侧页面名称 + 说明，右侧新建图标按钮 + 更多菜单（与能力市场同一形式）。 -->
         <Grid Grid.Row="0" Margin="0,0,0,14">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Style="{StaticResource Icon.Stroke.Exact}"
-                      Data="{StaticResource Ico.Clock}"
-                      Stroke="{DynamicResource Brush.Text2}" />
-                <TextBlock Margin="9,0,0,0"
-                           VerticalAlignment="Center"
+                <TextBlock VerticalAlignment="Center"
                            Text="{x:Static res:Strings.ScheduledTasks}"
-                           Style="{StaticResource Text.PageTitle}" />
+                           Style="{StaticResource Text.Section}" />
                 <TextBlock Margin="10,0,0,0"
                            VerticalAlignment="Center"
                            Text="到点把内容投递到会话；应用关闭时不投递。"
                            Style="{StaticResource Text.Meta}" />
             </StackPanel>
-            <Button HorizontalAlignment="Right"
-                    Style="{StaticResource Button.Icon}"
-                    Command="{Binding CloseCommand}"
-                    ToolTip="{x:Static res:Strings.SchedulesCloseTooltip}"
-                    AutomationProperties.Name="{x:Static res:Strings.SchedulesCloseTooltip}"
-                    KeyboardNavigation.TabIndex="0">
-                <Path Style="{StaticResource Icon}"
-                      Data="{StaticResource Ico.Close}"
-                      Fill="{DynamicResource Brush.Text3}" />
-            </Button>
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <Button x:Name="NewButton"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding NewCommand}"
+                        ToolTip="{x:Static res:Strings.SchedulesNew}"
+                        AutomationProperties.Name="{x:Static res:Strings.SchedulesNew}"
+                        KeyboardNavigation.TabIndex="0">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Plus}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
+                <Button x:Name="PageMenuButton"
+                        Margin="8,0,0,0"
+                        Style="{StaticResource Button.Icon}"
+                        Click="OnPageMenuClick"
+                        ContextMenu="{StaticResource SchedulePageMenu}"
+                        ToolTip="{x:Static res:Strings.SchedulesActions}"
+                        AutomationProperties.Name="{x:Static res:Strings.SchedulesActions}"
+                        KeyboardNavigation.TabIndex="1">
+                    <Path Style="{StaticResource Icon.Solid}"
+                          Data="{StaticResource Ico.More}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1"
@@ -473,7 +494,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- 左列：筛选 + 搜索 + 新建 + 任务列表 -->
+            <!-- 左列：筛选 + 搜索 + 任务列表（新建在页头）。 -->
             <Grid Grid.Column="0" Margin="0,0,18,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -487,7 +508,7 @@
                          ItemsSource="{Binding Filters}"
                          SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
                          AutomationProperties.Name="{x:Static res:Strings.SchedulesFilterAutomation}"
-                         KeyboardNavigation.TabIndex="1">
+                         KeyboardNavigation.TabIndex="2">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding Label}" />
@@ -496,34 +517,20 @@
                 </ListBox>
 
                 <Grid Grid.Row="1" Margin="0,10,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid>
-                        <TextBox x:Name="SearchBox"
-                                 Height="{StaticResource Metric.Field.Height}"
-                                 Padding="{StaticResource Pad.Schedules.Field}"
-                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                 VerticalContentAlignment="Center"
-                                 AutomationProperties.Name="{x:Static res:Strings.SchedulesSearchHint}"
-                                 KeyboardNavigation.TabIndex="2" />
-                        <TextBlock Margin="10,0,0,0"
-                                   VerticalAlignment="Center"
-                                   IsHitTestVisible="False"
-                                   Text="{x:Static res:Strings.SchedulesSearchHint}"
-                                   Style="{StaticResource Text.Body}"
-                                   Foreground="{DynamicResource Brush.Text3}"
-                                   Visibility="{Binding SearchText, Converter={StaticResource EmptyStringToVisibility}}" />
-                    </Grid>
-                    <Button Grid.Column="1"
-                            Margin="8,0,0,0"
-                            Style="{StaticResource Button.Primary}"
-                            Height="{StaticResource Metric.Field.Height}"
-                            Command="{Binding NewCommand}"
-                            Content="{x:Static res:Strings.SchedulesNew}"
-                            AutomationProperties.Name="{x:Static res:Strings.SchedulesNew}"
-                            KeyboardNavigation.TabIndex="3" />
+                    <TextBox x:Name="SearchBox"
+                             Height="{StaticResource Metric.Field.Height}"
+                             Padding="{StaticResource Pad.Schedules.Field}"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             VerticalContentAlignment="Center"
+                             AutomationProperties.Name="{x:Static res:Strings.SchedulesSearchHint}"
+                             KeyboardNavigation.TabIndex="3" />
+                    <TextBlock Margin="10,0,0,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"
+                               Text="{x:Static res:Strings.SchedulesSearchHint}"
+                               Style="{StaticResource Text.Body}"
+                               Foreground="{DynamicResource Brush.Text3}"
+                               Visibility="{Binding SearchText, Converter={StaticResource EmptyStringToVisibility}}" />
                 </Grid>
 
                 <Grid Grid.Row="2">

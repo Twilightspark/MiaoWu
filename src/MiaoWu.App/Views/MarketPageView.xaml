@@ -4,7 +4,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:conv="clr-namespace:MiaoWu.App.Converters"
-             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
              xmlns:res="clr-namespace:MiaoWu.App.Resources"
              xmlns:skills="clr-namespace:MiaoWu.Core.Skills;assembly=MiaoWu.Core"
              mc:Ignorable="d"
@@ -12,7 +11,7 @@
              d:DesignHeight="760"
              x:Name="Root"
              Focusable="False"
-             Background="{DynamicResource Brush.Canvas}"
+             Background="Transparent"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True"
              PreviewKeyDown="OnPreviewKeyDown">
@@ -22,85 +21,42 @@
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
         <conv:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibility" />
 
-        <Style x:Key="MarketTabItem" TargetType="ListBoxItem">
-            <Setter Property="Height" Value="{StaticResource Metric.Segment.Height}" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Padding" Value="{StaticResource Pad.Segment}" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-            <Setter Property="FontSize" Value="{StaticResource Font.Segment.Size}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource Radius.SegmentItem}"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              TextElement.Foreground="{TemplateBinding Foreground}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Canvas}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.TabBorder}" />
-                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
-                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="MarketTabList" TargetType="ListBox">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="ItemContainerStyle" Value="{StaticResource MarketTabItem}" />
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ItemsPanel">
-                <Setter.Value>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- 列表行：两行正文 + 右侧来源，整行可点。 -->
+        <!-- 技能卡片：300 宽，悬停时抬起一层阴影；选中用描边 + 浅底，不改变尺寸。 -->
         <Style x:Key="MarketSkillItem" TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="0,0,0,2" />
-            <Setter Property="Padding" Value="{StaticResource Pad.Schedules.Row}" />
+            <Setter Property="Width" Value="{StaticResource Metric.Market.Card.Width}" />
+            <Setter Property="MinHeight" Value="{StaticResource Metric.Market.Card.MinHeight}" />
+            <Setter Property="Margin" Value="{StaticResource Margin.Market.Card}" />
+            <Setter Property="Padding" Value="{StaticResource Pad.Market.Card}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Bd"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
+                                Background="{DynamicResource Brush.Canvas}"
+                                BorderBrush="{DynamicResource Brush.Line2}"
                                 BorderThickness="1"
-                                CornerRadius="{StaticResource Radius.Row}"
+                                CornerRadius="{StaticResource Radius.Market.Card}"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Line3}" />
+                                <Setter TargetName="Bd" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="{StaticResource Opacity.Market.CardShadow}" Color="{StaticResource Color.Market.CardShadow}" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Panel.ZIndex" Value="1" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Selected}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -115,8 +71,13 @@
             <Setter Property="ItemContainerStyle" Value="{StaticResource MarketSkillItem}" />
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
-            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
-            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- 36×20 开关：关闭是灰色轨道，开启是主题色；圆点 16。 -->
@@ -193,199 +154,205 @@
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
         </Style>
 
-        <Style x:Key="MarketRowValue" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
+        <!-- 概述只读框：无边框、透明底，滚动交给外层 ScrollViewer；仍可选中复制。 -->
+        <Style x:Key="MarketDescriptionText" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-            <Setter Property="TextWrapping" Value="NoWrap" />
-            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
         </Style>
 
-        <ContextMenu x:Key="MarketPageMenu" x:Shared="False">
-            <MenuItem Header="{x:Static res:Strings.MarketImportFolder}"
+        <!-- 工作区级激活的一行：40 高、底部发丝线，右侧一枚开关；名称过长时省略，完整路径进 tooltip。 -->
+        <Style x:Key="MarketWorkspaceRow" TargetType="Border">
+            <Setter Property="Height" Value="{StaticResource Metric.Market.WorkspaceRow.Height}" />
+            <Setter Property="Padding" Value="{StaticResource Pad.Market.CardRow}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line2}" />
+            <Setter Property="BorderThickness" Value="{StaticResource Thickness.Schedules.RowDivider}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- 页面菜单只保留重新扫描与打开技能目录，中间不要分割线。 -->
+        <!-- 导入有两种来源：技能文件夹，或打包好的 ZIP。点导入图标先选一种。 -->
+        <ContextMenu x:Key="MarketImportMenu" x:Shared="False">
+            <MenuItem Header="导入文件夹…"
                       Command="{Binding PlacementTarget.DataContext.ImportCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <MenuItem Header="导入技能包（ZIP）…"
+                      Command="{Binding PlacementTarget.DataContext.ImportZipCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+        </ContextMenu>
+
+        <ContextMenu x:Key="MarketPageMenu" x:Shared="False">
             <MenuItem Header="{x:Static res:Strings.MarketRefresh}"
                       InputGestureText="F5"
                       Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <Separator />
             <MenuItem Header="{x:Static res:Strings.MarketOpenSkillsFolder}"
-                      Command="{Binding PlacementTarget.DataContext.OpenSkillsFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <MenuItem Header="{x:Static res:Strings.MarketOpenUserFolder}"
-                      Command="{Binding PlacementTarget.DataContext.OpenUserSkillsFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-        </ContextMenu>
-
-        <ContextMenu x:Key="MarketDetailMenu" x:Shared="False">
-            <MenuItem Header="{x:Static res:Strings.MarketOpenFolder}"
-                      Command="{Binding PlacementTarget.DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <MenuItem Header="{x:Static res:Strings.MarketOpenInEditor}"
-                      Command="{Binding PlacementTarget.DataContext.OpenInEditorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <MenuItem Header="{x:Static res:Strings.MarketCopyPath}"
-                      Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                      Command="{Binding PlacementTarget.DataContext.OpenSkillPoolFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </ContextMenu>
     </UserControl.Resources>
 
-    <Grid Margin="{StaticResource Pad.Schedules.Page}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <Grid>
+        <Grid Margin="{StaticResource Pad.Schedules.Page}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-        <!-- 页头：能力市场 + 说明；右侧页面菜单与关闭。 -->
-        <Grid Grid.Row="0" Margin="0,0,0,14">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Style="{StaticResource Icon.Solid}"
-                      Data="{StaticResource Ico.Market}"
-                      Fill="{DynamicResource Brush.Text2}" />
-                <TextBlock Margin="9,0,0,0"
-                           VerticalAlignment="Center"
-                           Text="{x:Static res:Strings.CapabilityMarket}"
-                           Style="{StaticResource Text.PageTitle}" />
-                <TextBlock Margin="10,0,0,0"
-                           VerticalAlignment="Center"
-                           Text="技能按工作区启用；模型只在需要时读取正文。"
-                           Style="{StaticResource Text.Meta}" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center">
-                <Button x:Name="PageMenuButton"
-                        Style="{StaticResource Button.Icon}"
-                        Click="OnPageMenuClick"
-                        ContextMenu="{StaticResource MarketPageMenu}"
-                        ToolTip="{x:Static res:Strings.MarketActions}"
-                        AutomationProperties.Name="{x:Static res:Strings.MarketActions}"
-                        KeyboardNavigation.TabIndex="0">
-                    <Path Style="{StaticResource Icon.Solid}"
-                          Data="{StaticResource Ico.More}"
-                          Fill="{DynamicResource Brush.Text3}" />
-                </Button>
-                <Button Margin="8,0,0,0"
-                        Style="{StaticResource Button.Icon}"
-                        Command="{Binding CloseCommand}"
-                        ToolTip="{x:Static res:Strings.MarketCloseTooltip}"
-                        AutomationProperties.Name="{x:Static res:Strings.MarketCloseTooltip}"
-                        KeyboardNavigation.TabIndex="1">
-                    <Path Style="{StaticResource Icon}"
-                          Data="{StaticResource Ico.Close}"
-                          Fill="{DynamicResource Brush.Text3}" />
-                </Button>
-            </StackPanel>
-        </Grid>
+            <!-- 页头：左侧只有页面名称，右侧功能图标按钮 + 更多菜单；名称用设置页顶栏的 Text.Section。 -->
+            <Grid Grid.Row="0" Margin="0,0,0,14">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock VerticalAlignment="Center"
+                               Text="{x:Static res:Strings.CapabilityMarket}"
+                               Style="{StaticResource Text.Section}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <Button x:Name="ImportButton"
+                            Style="{StaticResource Button.Icon}"
+                            Click="OnImportMenuClick"
+                            ContextMenu="{StaticResource MarketImportMenu}"
+                            ToolTip="{x:Static res:Strings.MarketImport}"
+                            AutomationProperties.Name="{x:Static res:Strings.MarketImport}"
+                            KeyboardNavigation.TabIndex="0">
+                        <Path Style="{StaticResource Icon}"
+                              Data="{StaticResource Ico.FolderPlus}"
+                              Fill="{DynamicResource Brush.Text3}" />
+                    </Button>
+                    <Button x:Name="PageMenuButton"
+                            Margin="8,0,0,0"
+                            Style="{StaticResource Button.Icon}"
+                            Click="OnPageMenuClick"
+                            ContextMenu="{StaticResource MarketPageMenu}"
+                            ToolTip="{x:Static res:Strings.MarketActions}"
+                            AutomationProperties.Name="{x:Static res:Strings.MarketActions}"
+                            KeyboardNavigation.TabIndex="1">
+                        <Path Style="{StaticResource Icon.Solid}"
+                              Data="{StaticResource Ico.More}"
+                              Fill="{DynamicResource Brush.Text3}" />
+                    </Button>
+                </StackPanel>
+            </Grid>
 
-        <Grid Grid.Row="1"
-              x:Name="MarketContent"
-              SizeChanged="OnMarketContentSizeChanged"
-              MaxWidth="{StaticResource Metric.Schedules.Content.MaxWidth}"
-              HorizontalAlignment="Stretch">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <!-- 左列：搜索 + 导入 + 技能目录。没有筛选 chip，也没有范围切换。 -->
-            <Grid Grid.Column="0" Margin="0,0,18,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Grid Grid.Row="0" Margin="0,0,0,10">
+            <!-- 搜索：36 高胶囊，左侧放大镜，左右 50% 圆角。 -->
+            <Border Grid.Row="1"
+                    Height="{StaticResource Metric.Field.Height}"
+                    Margin="0,0,0,14"
+                    Padding="{StaticResource Pad.Market.Search}"
+                    Background="{DynamicResource Brush.PaperSunken}"
+                    CornerRadius="{StaticResource Radius.Market.Search}"
+                    SnapsToDevicePixels="True">
+                <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Grid>
+                    <Path Grid.Column="0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Search}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                    <Grid Grid.Column="1" Margin="8,0,0,0">
                         <TextBox x:Name="SearchBox"
-                                 Height="{StaticResource Metric.Field.Height}"
-                                 Padding="{StaticResource Pad.Schedules.Field}"
-                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="0"
                                  VerticalContentAlignment="Center"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                  AutomationProperties.Name="{x:Static res:Strings.MarketSearchHint}"
                                  KeyboardNavigation.TabIndex="2" />
-                        <TextBlock Margin="10,0,0,0"
-                                   VerticalAlignment="Center"
+                        <TextBlock VerticalAlignment="Center"
                                    IsHitTestVisible="False"
                                    Text="{x:Static res:Strings.MarketSearchHint}"
                                    Style="{StaticResource Text.Body}"
                                    Foreground="{DynamicResource Brush.Text3}"
                                    Visibility="{Binding SearchText, Converter={StaticResource EmptyStringToVisibility}}" />
                     </Grid>
-                    <Button Grid.Column="1"
-                            Margin="8,0,0,0"
-                            Style="{StaticResource Button.Primary}"
-                            Height="{StaticResource Metric.Field.Height}"
-                            Command="{Binding ImportCommand}"
-                            Content="{x:Static res:Strings.MarketImport}"
-                            AutomationProperties.Name="{x:Static res:Strings.MarketImport}"
-                            KeyboardNavigation.TabIndex="3" />
                 </Grid>
+            </Border>
 
-                <Grid Grid.Row="1">
+            <Grid Grid.Row="2"
+                  x:Name="MarketContent"
+                  MaxWidth="{StaticResource Metric.Schedules.Content.MaxWidth}"
+                  HorizontalAlignment="Stretch">
+                <!-- 卡片网格：技能池里的全部技能；悬停抬起阴影，点击选中后弹窗看详情。 -->
+                <Grid>
                     <ListBox x:Name="SkillList"
                              Style="{StaticResource MarketSkillList}"
                              ItemsSource="{Binding Items}"
                              SelectedItem="{Binding Selected, Mode=TwoWay}"
                              AutomationProperties.Name="{x:Static res:Strings.CapabilityMarket}"
-                             KeyboardNavigation.TabIndex="4">
+                             KeyboardNavigation.TabIndex="3">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                    <Path Grid.Column="0"
-                                          Margin="0,3,0,0"
-                                          VerticalAlignment="Top"
-                                          Style="{StaticResource Icon.Stroke.Exact}"
-                                          Data="{StaticResource Ico.Browse}"
-                                          Stroke="{DynamicResource Brush.Text3}" />
-
-                                    <StackPanel Grid.Column="1" Margin="10,0,10,0">
-                                        <TextBlock x:Name="SkillName"
+                                    <Grid Grid.Row="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Column="0"
+                                              VerticalAlignment="Center"
+                                              Style="{StaticResource Icon.Stroke.Exact}"
+                                              Data="{StaticResource Ico.Browse}"
+                                              Stroke="{DynamicResource Brush.Text3}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Margin="8,0,8,0"
+                                                   VerticalAlignment="Center"
                                                    Text="{Binding Name}"
                                                    Style="{StaticResource Text.H3}"
                                                    FontWeight="{StaticResource Font.Weight.Medium}"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="SkillSubtitle"
-                                                   Margin="0,2,0,0"
-                                                   Text="{Binding Subtitle}"
-                                                   Style="{StaticResource Text.Meta}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
+                                        <TextBlock Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding SourceLabel}"
+                                                   Style="{StaticResource Text.Time}"
+                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                    </Grid>
 
-                                    <StackPanel Grid.Column="2"
-                                                Orientation="Horizontal"
-                                                VerticalAlignment="Center">
-                                        <Path Margin="0,0,6,0"
+                                    <TextBlock Grid.Row="1"
+                                               x:Name="Subtitle"
+                                               Margin="0,6,0,0"
+                                               Text="{Binding Subtitle}"
+                                               Style="{StaticResource Text.Meta}"
+                                               TextTrimming="CharacterEllipsis" />
+
+                                    <StackPanel Grid.Row="2"
+                                                Margin="0,10,0,0"
+                                                Orientation="Horizontal">
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Text="{Binding ActivationText}"
+                                                   Style="{StaticResource Text.Time}"
+                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                        <Path Margin="6,0,0,0"
+                                              VerticalAlignment="Center"
                                               Style="{StaticResource Icon}"
                                               Data="{StaticResource Ico.Warning}"
                                               Fill="{DynamicResource Brush.Warning}"
                                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock Text="{Binding SourceLabel}"
-                                                   Style="{StaticResource Text.Time}"
-                                                   VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Grid>
                                 <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding IsEnabled}" Value="False">
-                                        <Setter TargetName="SkillName" Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsValid}" Value="False">
-                                        <Setter TargetName="SkillName" Property="Foreground" Value="{DynamicResource Brush.Text}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsValid}" Value="False">
-                                        <Setter TargetName="SkillSubtitle" Property="Foreground" Value="{DynamicResource Brush.Warning}" />
+                                        <Setter TargetName="Subtitle" Property="Foreground" Value="{DynamicResource Brush.Warning}" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <!-- 空态：品牌插画 + 一句话 + 导入；没有工作区时只提示先选工作区。 -->
+                    <!-- 空态：品牌插画 + 一句话 + 导入 / 清除搜索。 -->
                     <StackPanel Margin="{StaticResource Pad.Market.Empty}"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
@@ -414,7 +381,7 @@
                                 Content="{x:Static res:Strings.MarketEmptyImport}"
                                 AutomationProperties.Name="{x:Static res:Strings.MarketEmptyImport}"
                                 Visibility="{Binding ShowEmptyImport, Converter={StaticResource BoolToVisibility}}"
-                                KeyboardNavigation.TabIndex="5" />
+                                KeyboardNavigation.TabIndex="4" />
                         <Button Margin="0,16,0,0"
                                 MinWidth="96"
                                 HorizontalAlignment="Center"
@@ -424,35 +391,39 @@
                                 Content="清除搜索"
                                 AutomationProperties.Name="清除搜索"
                                 Visibility="{Binding ShowEmptyClear, Converter={StaticResource BoolToVisibility}}"
-                                KeyboardNavigation.TabIndex="6" />
+                                KeyboardNavigation.TabIndex="5" />
                     </StackPanel>
                 </Grid>
 
-                <TextBlock Grid.Row="2"
-                           Margin="0,8,0,0"
-                           Text="{Binding StatusText}"
-                           Style="{StaticResource Text.Meta}"
-                           TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding LoadError}" />
-            </Grid>
 
-            <!-- 右列：详情从右侧 180ms 滑出到 47%。 -->
-            <controls:CollapsiblePane x:Name="MarketDetailPane"
-                                      Grid.Column="1"
-                                      IsCollapsed="{Binding IsDetailCollapsed}">
-                <Border Width="{Binding ElementName=MarketDetailPane, Path=ExpandedWidth}"
-                        HorizontalAlignment="Right"
-                        BorderBrush="{DynamicResource Brush.Line2}"
-                        BorderThickness="1,0,0,0">
-                    <Grid Margin="{StaticResource Pad.Schedules.Detail}"
-                          Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
+            </Grid>
+        </Grid>
+
+        <!-- 技能详情弹窗：与设置同一套遮罩 + 居中 Sheet；Esc / 点遮罩 / 关闭按钮退出。 -->
+        <Grid x:Name="MarketDetailOverlay"
+              Panel.ZIndex="80"
+              Background="Transparent"
+              Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
+            <Border Background="{DynamicResource Brush.Scrim}" MouseLeftButtonDown="OnScrimClick" />
+            <Border x:Name="MarketDetailSheet"
+                    MaxWidth="960"
+                    MaxHeight="620"
+                    Margin="28"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    Background="{DynamicResource Brush.Glass.Sheet}"
+                    BorderBrush="{DynamicResource Brush.HairlineStrong}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Radius.Sheet}"
+                    SnapsToDevicePixels="True">
+                    <Grid Margin="24,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid Grid.Row="0" Height="48">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -461,47 +432,18 @@
                                        VerticalAlignment="Center"
                                        Margin="0,0,8,0"
                                        Text="{Binding Detail.Name}"
-                                       Style="{StaticResource Text.H2}"
+                                       Style="{StaticResource Text.Section}"
                                        TextTrimming="CharacterEllipsis" />
                             <StackPanel Grid.Column="1"
                                         Orientation="Horizontal"
                                         VerticalAlignment="Center">
-                                <Border Margin="0,0,8,0"
-                                        Padding="1"
-                                        Background="{DynamicResource Brush.Sel}"
-                                        CornerRadius="{StaticResource Radius.Segment}">
-                                    <ListBox Style="{StaticResource MarketTabList}"
-                                             ItemsSource="{Binding Detail.Tabs}"
-                                             SelectedItem="{Binding Detail.SelectedTab, Mode=TwoWay}"
-                                             AutomationProperties.Name="{x:Static res:Strings.MarketTabsAutomation}"
-                                             KeyboardNavigation.TabIndex="10">
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding Label}" />
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
-                                </Border>
-                                <Button x:Name="DetailMenuButton"
-                                        DataContext="{Binding Detail}"
-                                        Style="{StaticResource Button.Icon}"
-                                        Click="OnDetailMenuClick"
-                                        ContextMenu="{StaticResource MarketDetailMenu}"
-                                        ToolTip="{x:Static res:Strings.MarketActions}"
-                                        AutomationProperties.Name="{x:Static res:Strings.MarketActions}"
-                                        KeyboardNavigation.TabIndex="11">
-                                    <Path Style="{StaticResource Icon.Solid}"
-                                          Data="{StaticResource Ico.More}"
-                                          Fill="{DynamicResource Brush.Text3}" />
-                                </Button>
-                                <Button Margin="8,0,0,0"
-                                        Style="{StaticResource Button.Icon}"
+                                <Button Style="{StaticResource Button.Icon}"
                                         Command="{Binding CollapseCommand}"
-                                        ToolTip="{x:Static res:Strings.MarketCollapse}"
-                                        AutomationProperties.Name="{x:Static res:Strings.MarketCollapse}"
-                                        KeyboardNavigation.TabIndex="12">
+                                        ToolTip="{x:Static res:Strings.MarketDetailClose}"
+                                        AutomationProperties.Name="{x:Static res:Strings.MarketDetailClose}"
+                                        KeyboardNavigation.TabIndex="10">
                                     <Path Style="{StaticResource Icon}"
-                                          Data="{StaticResource Ico.ChevronRight}"
+                                          Data="{StaticResource Ico.Close}"
                                           Fill="{DynamicResource Brush.Text3}" />
                                 </Button>
                             </StackPanel>
@@ -510,160 +452,179 @@
                         <!-- 概览 -->
                         <ScrollViewer Grid.Row="1"
                                       Padding="0,0,12,0"
-                                      Style="{StaticResource ScrollViewer.Overlay}"
-                                      Visibility="{Binding Detail.IsOverview, Converter={StaticResource BoolToVisibility}}">
+                                      Style="{StaticResource ScrollViewer.Overlay}">
                             <StackPanel>
                                 <Border Style="{StaticResource MarketCard}">
-                                    <Border Style="{StaticResource MarketRowLast}">
-                                        <Grid>
-                                            <TextBlock Text="在本工作区启用" Style="{StaticResource MarketRowLabel}" />
-                                            <ToggleButton HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource MarketSwitch}"
-                                                          IsChecked="{Binding Detail.IsEnabled, Mode=OneWay}"
-                                                          IsEnabled="{Binding Detail.CanToggle}"
-                                                          Command="{Binding Detail.ToggleEnabledCommand}"
-                                                          AutomationProperties.Name="在本工作区启用" />
-                                        </Grid>
+                                    <StackPanel>
+                                        <Border Style="{StaticResource MarketRowLast}">
+                                            <Grid>
+                                                <TextBlock Text="用户级激活" Style="{StaticResource MarketRowLabel}" />
+                                                <ToggleButton HorizontalAlignment="Right"
+                                                              VerticalAlignment="Center"
+                                                              Style="{StaticResource MarketSwitch}"
+                                                              IsChecked="{Binding Detail.IsUserActivated, Mode=OneWay}"
+                                                              IsEnabled="{Binding Detail.CanToggleUser}"
+                                                              Command="{Binding Detail.ToggleUserCommand}"
+                                                              ToolTip="开启后对所有工作区生效；关闭后按工作区逐个开关。"
+                                                              AutomationProperties.Name="用户级激活" />
+                                            </Grid>
+                                        </Border>
+                                        <!-- 用户级关闭后，工作区开关列表整段接在下面。 -->
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 工作区级激活：关闭用户级后按工作区逐个给开关；名称过长省略，
+                                     路径进 tooltip。超过 5 个工作区时列表自身滚动，滚到两端后
+                                     滚轮交还给详情页（见 OnWorkspaceListPreviewMouseWheel）。 -->
+                                <StackPanel Visibility="{Binding Detail.ShowWorkspaceList, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Margin="2,16,0,8"
+                                               Text="工作区级激活"
+                                               Style="{StaticResource MarketSectionLabel}" />
+                                    <Border Style="{StaticResource MarketCard}">
+                                        <StackPanel>
+                                            <ScrollViewer x:Name="WorkspaceListScroll"
+                                                          MaxHeight="{StaticResource Metric.Market.WorkspaceList.MaxHeight}"
+                                                          Style="{StaticResource ScrollViewer.Overlay}"
+                                                          PreviewMouseWheel="OnInnerScrollPreviewMouseWheel"
+                                                          Visibility="{Binding Detail.HasWorkspaces, Converter={StaticResource BoolToVisibility}}">
+                                                <ItemsControl ItemsSource="{Binding Detail.WorkspaceOptions}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <!-- 行间靠底部发丝线分隔；最后一行不画，避免和卡片下边框叠成一根深线。 -->
+                                                            <Border>
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource MarketWorkspaceRow}">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                                                                <Setter Property="BorderThickness" Value="0" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <Grid>
+                                                                    <TextBlock Margin="0,0,44,0"
+                                                                               VerticalAlignment="Center"
+                                                                               Text="{Binding Name}"
+                                                                               Style="{StaticResource MarketRowLabel}"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               ToolTip="{Binding RootPath}" />
+                                                                    <ToggleButton HorizontalAlignment="Right"
+                                                                                  VerticalAlignment="Center"
+                                                                                  Style="{StaticResource MarketSwitch}"
+                                                                                  IsChecked="{Binding IsActivated, Mode=OneWay}"
+                                                                                  Command="{Binding ToggleCommand}"
+                                                                                  ToolTip="{Binding RootPath}"
+                                                                                  AutomationProperties.Name="{Binding AutomationName}" />
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                            <Border Height="{StaticResource Metric.Market.WorkspaceRow.Height}"
+                                                    Padding="{StaticResource Pad.Market.CardRow}"
+                                                    Visibility="{Binding Detail.HasWorkspaces, Converter={StaticResource InverseBoolToVisibility}}">
+                                                <TextBlock VerticalAlignment="Center"
+                                                           Text="没有工作区"
+                                                           Style="{StaticResource Text.Meta}"
+                                                           Foreground="{DynamicResource Brush.Text3}" />
+                                            </Border>
+                                        </StackPanel>
                                     </Border>
-                                </Border>
-                                <TextBlock Margin="2,6,0,0"
-                                           Text="{Binding Detail.EnabledHint}"
-                                           Style="{StaticResource Text.Meta}"
-                                           TextWrapping="Wrap" />
+                                </StackPanel>
 
-                                <TextBlock Margin="2,14,0,0"
-                                           Text="{Binding Detail.Description}"
-                                           Style="{StaticResource Text.Body}"
-                                           Foreground="{DynamicResource Brush.Text2}"
-                                           TextWrapping="Wrap" />
-
-                                <TextBlock Text="使用" Style="{StaticResource MarketSectionLabel}" />
-                                <Border Style="{StaticResource MarketCard}">
-                                    <StackPanel>
-                                        <Border Style="{StaticResource MarketRow}">
-                                            <Grid>
-                                                <TextBlock Text="自动加载" Style="{StaticResource MarketRowLabel}" />
-                                                <TextBlock Text="模型按描述判断" Style="{StaticResource MarketRowValue}" />
-                                            </Grid>
-                                        </Border>
-                                        <Border Style="{StaticResource MarketRowLast}">
-                                            <Grid>
-                                                <TextBlock Text="正文读取" Style="{StaticResource MarketRowLabel}" />
-                                                <TextBlock Text="需要时读取 SKILL.md" Style="{StaticResource MarketRowValue}" />
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
+                                <!-- 概述：不可编辑，内容高时在框内滚动。 -->
+                                <TextBlock Text="概述" Style="{StaticResource MarketSectionLabel}" />
+                                <Border Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <ScrollViewer MaxHeight="{StaticResource Metric.Market.Description.MaxHeight}"
+                                                  Padding="14,10,24,10"
+                                                  Style="{StaticResource ScrollViewer.Overlay}"
+                                                  PreviewMouseWheel="OnInnerScrollPreviewMouseWheel">
+                                        <TextBox Style="{StaticResource MarketDescriptionText}"
+                                                 Text="{Binding Detail.Description, Mode=OneWay}"
+                                                 AutomationProperties.Name="技能概述" />
+                                    </ScrollViewer>
                                 </Border>
 
-                                <TextBlock Text="来源" Style="{StaticResource MarketSectionLabel}" />
-                                <Border Style="{StaticResource MarketCard}">
-                                    <StackPanel>
-                                        <Border Style="{StaticResource MarketRow}">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="位置" Style="{StaticResource MarketRowLabel}" />
-                                                <TextBlock Grid.Column="1"
-                                                           Margin="12,0,8,0"
-                                                           VerticalAlignment="Center"
-                                                           Text="{Binding Detail.LocationText}"
-                                                           FontFamily="{StaticResource Font.Family.Code}"
-                                                           FontSize="{StaticResource Font.InlineCode.Size}"
-                                                           Foreground="{DynamicResource Brush.Text2}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding Detail.Model.BodyPath}" />
-                                                <Button Grid.Column="2"
-                                                        Style="{StaticResource Button.Icon}"
-                                                        Command="{Binding Detail.CopyPathCommand}"
-                                                        ToolTip="{x:Static res:Strings.MarketCopyPath}"
-                                                        AutomationProperties.Name="{x:Static res:Strings.MarketCopyPath}">
-                                                    <Path Grid.Column="2"
-                                                          Style="{StaticResource Icon.Stroke.Exact}"
-                                                          Data="{StaticResource Ico.Copy}"
-                                                          Stroke="{DynamicResource Brush.Text3}"
-                                                          VerticalAlignment="Center" />
-                                                </Button>
-                                            </Grid>
-                                        </Border>
-                                        <Border Style="{StaticResource MarketRow}">
-                                            <Grid>
-                                                <TextBlock Text="类型" Style="{StaticResource MarketRowLabel}" />
-                                                <TextBlock Text="{Binding Detail.SourceLabel}" Style="{StaticResource MarketRowValue}" />
-                                            </Grid>
-                                        </Border>
-                                        <Border Style="{StaticResource MarketRow}">
-                                            <Grid>
-                                                <TextBlock Text="更新" Style="{StaticResource MarketRowLabel}" />
-                                                <TextBlock Text="{Binding Detail.UpdatedText}" Style="{StaticResource MarketRowValue}" />
-                                            </Grid>
-                                        </Border>
-                                        <Border Style="{StaticResource MarketRowLast}">
-                                            <Grid>
-                                                <TextBlock Text="大小" Style="{StaticResource MarketRowLabel}" />
-                                                <TextBlock Text="{Binding Detail.SizeText}" Style="{StaticResource MarketRowValue}" />
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-
+                                <!-- 包含文件：全部列出来，超过 6 行由列表自己滚动。右侧显示系统默认
+                                     打开该文件的应用图标（取不到就用通用文件图标），点行即用默认应用打开。 -->
                                 <StackPanel Visibility="{Binding Detail.HasFiles, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock Text="包含文件" Style="{StaticResource MarketSectionLabel}" />
                                     <Border Style="{StaticResource MarketCard}">
-                                        <StackPanel>
+                                        <ScrollViewer MaxHeight="{StaticResource Metric.Market.FileList.MaxHeight}"
+                                                      Style="{StaticResource ScrollViewer.Overlay}"
+                                                      PreviewMouseWheel="OnInnerScrollPreviewMouseWheel">
                                             <ItemsControl ItemsSource="{Binding Detail.Files}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Height="{StaticResource Metric.Market.FileRow.Height}"
-                                                            Padding="14,0"
-                                                            HorizontalContentAlignment="Stretch"
-                                                            Style="{StaticResource Button.Ghost}"
-                                                            Command="{Binding DataContext.Detail.OpenFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}"
-                                                            AutomationProperties.Name="{Binding RelativePath}">
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="Auto" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <Path Style="{StaticResource Icon}"
-                                                                  Data="{StaticResource Ico.File}"
-                                                                  Fill="{DynamicResource Brush.Text3}" />
-                                                            <TextBlock Grid.Column="1"
-                                                                       Margin="8,0,8,0"
-                                                                       VerticalAlignment="Center"
-                                                                       Text="{Binding RelativePath}"
-                                                                       Style="{StaticResource Text.ListRow}"
-                                                                       Foreground="{DynamicResource Brush.Text2}"
-                                                                       TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Grid.Column="2"
-                                                                       VerticalAlignment="Center"
-                                                                       Text="{Binding SizeText}"
-                                                                       Style="{StaticResource Text.Meta}" />
-                                                            <Path Grid.Column="3"
-                                                                  Margin="8,0,0,0"
-                                                                  Style="{StaticResource Icon}"
-                                                                  Data="{StaticResource Ico.ChevronRight}"
-                                                                  Fill="{DynamicResource Brush.Text3}" />
-                                                        </Grid>
-                                                    </Button>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Height="{StaticResource Metric.Market.FileRow.Height}"
+                                                                Padding="14,0"
+                                                                HorizontalContentAlignment="Stretch"
+                                                                Style="{StaticResource Button.Ghost}"
+                                                                Command="{Binding DataContext.Detail.OpenFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip="用默认应用打开"
+                                                                AutomationProperties.Name="{Binding RelativePath}">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Path Style="{StaticResource Icon}"
+                                                                      Data="{StaticResource Ico.File}"
+                                                                      Fill="{DynamicResource Brush.Text3}" />
+                                                                <TextBlock Grid.Column="1"
+                                                                           Margin="8,0,8,0"
+                                                                           VerticalAlignment="Center"
+                                                                           Text="{Binding RelativePath}"
+                                                                           Style="{StaticResource Text.ListRow}"
+                                                                           Foreground="{DynamicResource Brush.Text2}"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Grid.Column="2"
+                                                                           VerticalAlignment="Center"
+                                                                           Text="{Binding SizeText}"
+                                                                           Style="{StaticResource Text.Meta}" />
+                                                                <Border Grid.Column="3"
+                                                                        Width="{StaticResource Metric.Market.FileApp.Size}"
+                                                                        Height="{StaticResource Metric.Market.FileApp.Size}"
+                                                                        Margin="8,0,0,0"
+                                                                        VerticalAlignment="Center"
+                                                                        Background="{DynamicResource Brush.PaperSunken}"
+                                                                        CornerRadius="{StaticResource Radius.Button}"
+                                                                        SnapsToDevicePixels="True">
+                                                                    <Grid>
+                                                                        <Image x:Name="AppIcon"
+                                                                               Width="{StaticResource Metric.Market.FileApp.Icon}"
+                                                                               Height="{StaticResource Metric.Market.FileApp.Icon}"
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center"
+                                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                                               Source="{Binding IconSource}" />
+                                                                        <Path x:Name="AppIconFallback"
+                                                                              Style="{StaticResource Icon}"
+                                                                              Data="{StaticResource Ico.File}"
+                                                                              Fill="{DynamicResource Brush.Text3}"
+                                                                              Visibility="Collapsed" />
+                                                                    </Grid>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Button>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IconSource}" Value="{x:Null}">
+                                                                <Setter TargetName="AppIcon" Property="Visibility" Value="Collapsed" />
+                                                                <Setter TargetName="AppIconFallback" Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
                                             </ItemsControl>
-                                            <TextBlock Margin="14,4,14,0"
-                                                       Text="{Binding Detail.ExtraFilesText}"
-                                                       Style="{StaticResource Text.Meta}"
-                                                       Visibility="{Binding Detail.HasExtraFiles, Converter={StaticResource BoolToVisibility}}" />
-                                        </StackPanel>
+                                        </ScrollViewer>
                                     </Border>
-                                    <TextBlock Margin="2,6,0,0"
-                                               Text="技能目录里的脚本不会被自动执行。"
-                                               Style="{StaticResource Text.Meta}" />
                                 </StackPanel>
 
                                 <StackPanel Margin="0,14,0,0"
@@ -699,80 +660,30 @@
                             </StackPanel>
                         </ScrollViewer>
 
-                        <!-- 正文：只读，原始 SKILL.md（含 frontmatter）。 -->
-                        <ScrollViewer Grid.Row="1"
-                                      Padding="0,0,12,0"
-                                      Style="{StaticResource ScrollViewer.Overlay}"
-                                      Visibility="{Binding Detail.IsBody, Converter={StaticResource BoolToVisibility}}">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="SKILL.md"
-                                                   Style="{StaticResource Text.ListRow}"
-                                                   FontWeight="{StaticResource Font.Weight.Medium}"
-                                                   Foreground="{DynamicResource Brush.Text}" />
-                                        <TextBlock Margin="8,0,0,0"
-                                                   VerticalAlignment="Center"
-                                                   Text="{Binding Detail.SizeText}"
-                                                   Style="{StaticResource Text.Meta}" />
-                                    </StackPanel>
-                                    <Button HorizontalAlignment="Right"
-                                            Height="{StaticResource Metric.Button.Primary.Height}"
-                                            Style="{StaticResource Button.Ghost}"
-                                            Content="{x:Static res:Strings.MarketOpenInEditor}"
-                                            Command="{Binding Detail.OpenInEditorCommand}"
-                                            AutomationProperties.Name="{x:Static res:Strings.MarketOpenInEditor}" />
-                                </Grid>
-                                <TextBlock Margin="0,0,0,8"
-                                           Text="技能正文是不可信内容；MiaoWu 不会执行技能目录里的脚本。"
-                                           Style="{StaticResource Text.Meta}"
-                                           TextWrapping="Wrap" />
-                                <Border Padding="12"
-                                        Background="{DynamicResource Brush.CodeBackground}"
-                                        BorderBrush="{DynamicResource Brush.Line2}"
-                                        BorderThickness="1"
-                                        CornerRadius="{StaticResource Radius.Code}">
-                                    <TextBox Text="{Binding Detail.BodyText, Mode=OneWay}"
-                                             IsReadOnly="True"
-                                             AcceptsReturn="True"
-                                             TextWrapping="Wrap"
-                                             BorderThickness="0"
-                                             Background="Transparent"
-                                             FontFamily="{StaticResource Font.Family.Code}"
-                                             FontSize="{StaticResource Font.Code.Size}"
-                                             VerticalScrollBarVisibility="Auto"
-                                             AutomationProperties.Name="技能正文" />
-                                </Border>
-                                <TextBlock Margin="0,8,0,0"
-                                           Text="{Binding Detail.BodyError}"
-                                           Style="{StaticResource Text.Body}"
-                                           Foreground="{DynamicResource Brush.Warning}"
-                                           TextWrapping="Wrap"
-                                           Visibility="{Binding Detail.HasBodyError, Converter={StaticResource BoolToVisibility}}" />
-                            </StackPanel>
-                        </ScrollViewer>
-
-                        <!-- 底栏：自有 / 继承 / 无效技能都只提供打开动作，右对齐。 -->
-                        <Border Grid.Row="2" Padding="{StaticResource Margin.Schedules.Footer}">
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource Button.Ghost}"
-                                        Command="{Binding Detail.OpenFolderCommand}"
-                                        Content="{x:Static res:Strings.MarketOpenFolder}"
-                                        AutomationProperties.Name="{x:Static res:Strings.MarketOpenFolder}"
-                                        KeyboardNavigation.TabIndex="20" />
-                                <Button Margin="8,0,0,0"
-                                        Style="{StaticResource Button.Primary}"
-                                        Height="{StaticResource Metric.Field.Height}"
-                                        MinWidth="96"
-                                        Command="{Binding Detail.OpenInEditorCommand}"
-                                        Content="{x:Static res:Strings.MarketOpenInEditor}"
-                                        AutomationProperties.Name="{x:Static res:Strings.MarketOpenInEditor}"
-                                        KeyboardNavigation.TabIndex="21" />
-                            </StackPanel>
+                        <!-- 底栏：只留「打开文件夹」。与左栏「新建会话」同款主操作：
+                             高 28、内衬 9、主题色表面 + OnAccent 字，宽度随文字；不画分割线。 -->
+                        <Border Grid.Row="2"
+                                Padding="0,12,0,16">
+                            <Button Height="28"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource Button.NavAccent}"
+                                    Command="{Binding Detail.OpenFolderCommand}"
+                                    AutomationProperties.Name="{x:Static res:Strings.MarketOpenFolder}"
+                                    KeyboardNavigation.TabIndex="20">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource Icon}"
+                                          Data="{StaticResource Ico.Folder}"
+                                          Fill="{DynamicResource Brush.OnAccent}" />
+                                    <TextBlock Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Text="{x:Static res:Strings.MarketOpenFolder}"
+                                               Style="{StaticResource Text.ListRow}"
+                                               Foreground="{DynamicResource Brush.OnAccent}" />
+                                </StackPanel>
+                            </Button>
                         </Border>
                     </Grid>
                 </Border>
-            </controls:CollapsiblePane>
         </Grid>
     </Grid>
 </UserControl>

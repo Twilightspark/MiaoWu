@@ -14,124 +14,86 @@ namespace MiaoWu.Tests.Input
         }
 
         [Fact]
-        public void SlashAtLineStart_Triggers()
+        public void SlashTriggersAtLineStartOrAfterWhitespace()
         {
-            TriggerHit hit = Detect("/pl");
+            TriggerHit leading = Detect("/pl");
+            Assert.NotNull(leading);
+            Assert.Equal(TriggerChar.Slash, leading.Trigger);
+            Assert.Equal("pl", leading.Query);
+            Assert.Equal(0, leading.Start);
+            Assert.Equal(3, leading.End);
+            Assert.True(leading.IsLeading);
 
-            Assert.NotNull(hit);
-            Assert.Equal(TriggerChar.Slash, hit.Trigger);
-            Assert.Equal("pl", hit.Query);
-            Assert.Equal(0, hit.Start);
-            Assert.Equal(3, hit.End);
-            Assert.True(hit.IsLeading);
-        }
+            TriggerHit inline = Detect("先看一下 /comp");
+            Assert.NotNull(inline);
+            Assert.Equal("comp", inline.Query);
+            Assert.False(inline.IsLeading);
 
-        [Theory]
-        [InlineData("https://a/b")]
-        [InlineData("a/b")]
-        [InlineData("see http:/x")]
-        public void SlashInsideUrlOrPath_DoesNotTrigger(string draft)
-        {
-            Assert.Null(Detect(draft));
-        }
-
-        [Fact]
-        public void SlashInProse_DoesNotTrigger()
-        {
-            Assert.Null(Detect("晚上好/明天见"));
+            // 只有空白前缀才算 leading。
+            Assert.True(Detect("   /p").IsLeading);
+            Assert.False(Detect("x /p").IsLeading);
         }
 
         [Fact]
-        public void SlashAfterWhitespace_TriggersInline()
+        public void SlashInProseUrlPathOrWithArgumentsDoesNotTrigger()
         {
-            TriggerHit hit = Detect("先看一下 /comp");
-
-            Assert.NotNull(hit);
-            Assert.Equal("comp", hit.Query);
-            Assert.False(hit.IsLeading);
+            foreach (string draft in new[]
+            {
+                "https://a/b",
+                "a/b",
+                "see http:/x",
+                "晚上好/明天见",
+                "/plan args"
+            })
+            {
+                Assert.Null(Detect(draft));
+            }
         }
 
         [Fact]
-        public void SlashUntilWhitespace_StopsAtSpace()
-        {
-            Assert.Null(Detect("/plan args"));
-        }
-
-        [Fact]
-        public void ClaimedGuard_SuppressesSlash()
+        public void GuardTierSuppressesClaimsAndFreezesEverything()
         {
             Assert.Null(Detect("/pl", 3, TriggerGuardTier.Claimed));
-        }
-
-        [Fact]
-        public void FrozenGuard_SuppressesEverything()
-        {
             Assert.Null(Detect("@src/", 5, TriggerGuardTier.Frozen));
         }
 
         [Fact]
-        public void AtAfterWhitespace_TriggersWithQuery()
+        public void AtTriggersWithQueryAndQuoting()
         {
-            TriggerHit hit = Detect("@src/main.cs");
+            TriggerHit plain = Detect("@src/main.cs");
+            Assert.NotNull(plain);
+            Assert.Equal(TriggerChar.At, plain.Trigger);
+            Assert.Equal("src/main.cs", plain.Query);
+            Assert.False(plain.Quoted);
+            Assert.True(plain.IsLeading);
 
-            Assert.NotNull(hit);
-            Assert.Equal(TriggerChar.At, hit.Trigger);
-            Assert.Equal("src/main.cs", hit.Query);
-            Assert.False(hit.Quoted);
-            Assert.True(hit.IsLeading);
+            TriggerHit quoted = Detect("@\"a b");
+            Assert.NotNull(quoted);
+            Assert.True(quoted.Quoted);
+            Assert.Equal("a b", quoted.Query);
+
+            TriggerHit quotedInline = Detect("看一下 @\"dir/my file");
+            Assert.NotNull(quotedInline);
+            Assert.True(quotedInline.Quoted);
+            Assert.Equal("dir/my file", quotedInline.Query);
+            Assert.False(quotedInline.IsLeading);
+
+            TriggerHit empty = Detect("hello @");
+            Assert.NotNull(empty);
+            Assert.Equal(string.Empty, empty.Query);
+            Assert.Equal(6, empty.Start);
         }
 
         [Fact]
-        public void AtInEmail_DoesNotTrigger()
+        public void AtInEmailBeforeSpaceOrAfterAClosedQuoteDoesNotTrigger()
         {
             Assert.Null(Detect("user@host"));
-        }
-
-        [Fact]
-        public void AtFollowedBySpace_DoesNotTrigger()
-        {
             Assert.Null(Detect("@ hello"));
-        }
-
-        [Fact]
-        public void QuotedAt_AllowsSpacesAndReportsQuoted()
-        {
-            TriggerHit hit = Detect("@\"a b");
-
-            Assert.NotNull(hit);
-            Assert.True(hit.Quoted);
-            Assert.Equal("a b", hit.Query);
-        }
-
-        [Fact]
-        public void ClosedQuote_IsNotActive()
-        {
             Assert.Null(Detect("@\"a b\" tail"));
         }
 
         [Fact]
-        public void QuotedAtAfterText_Triggers()
-        {
-            TriggerHit hit = Detect("看一下 @\"dir/my file");
-
-            Assert.NotNull(hit);
-            Assert.True(hit.Quoted);
-            Assert.Equal("dir/my file", hit.Query);
-            Assert.False(hit.IsLeading);
-        }
-
-        [Fact]
-        public void AtEmptyQuery_StillTriggers()
-        {
-            TriggerHit hit = Detect("hello @");
-
-            Assert.NotNull(hit);
-            Assert.Equal(string.Empty, hit.Query);
-            Assert.Equal(6, hit.Start);
-        }
-
-        [Fact]
-        public void CaretInMiddle_OnlySeesTextBeforeCaret()
+        public void CaretInMiddleOnlySeesTextBeforeCaret()
         {
             TriggerHit hit = Detect("@a b", 2);
 
@@ -149,13 +111,6 @@ namespace MiaoWu.Tests.Input
             Assert.NotNull(first);
             Assert.NotNull(second);
             Assert.NotEqual(first.Signature, second.Signature);
-        }
-
-        [Fact]
-        public void LeadingIsCharacterizedByWhitespaceOnlyPrefix()
-        {
-            Assert.True(Detect("   /p").IsLeading);
-            Assert.False(Detect("x /p").IsLeading);
         }
     }
 }

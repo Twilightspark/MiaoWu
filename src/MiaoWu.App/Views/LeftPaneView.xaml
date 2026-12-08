@@ -1050,10 +1050,9 @@
                 Background="{DynamicResource Brush.Side}">
             <StackPanel>
                 <Button Command="{Binding OpenMarketplaceCommand}"
-                        ToolTip="{x:Static res:Strings.CapabilityMarketHint}"
                         KeyboardNavigation.TabIndex="20"
                         AutomationProperties.AutomationId="CapabilityMarket"
-                        AutomationProperties.Name="{x:Static res:Strings.CapabilityMarketHint}">
+                        AutomationProperties.Name="{x:Static res:Strings.CapabilityMarket}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
                             <Style.Triggers>

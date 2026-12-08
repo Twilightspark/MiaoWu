@@ -38,25 +38,19 @@ namespace MiaoWu.App.Resources
 
         public static string CapabilityMarket => Get(nameof(CapabilityMarket));
 
-        public static string CapabilityMarketHint => Get(nameof(CapabilityMarketHint));
-
         public static string MarketCloseTooltip => Get(nameof(MarketCloseTooltip));
 
         public static string MarketSearchHint => Get(nameof(MarketSearchHint));
 
         public static string MarketImport => Get(nameof(MarketImport));
 
-        public static string MarketTabsAutomation => Get(nameof(MarketTabsAutomation));
-
         public static string MarketCollapse => Get(nameof(MarketCollapse));
+
+        public static string MarketDetailClose => Get(nameof(MarketDetailClose));
 
         public static string MarketActions => Get(nameof(MarketActions));
 
         public static string MarketOpenFolder => Get(nameof(MarketOpenFolder));
-
-        public static string MarketOpenInEditor => Get(nameof(MarketOpenInEditor));
-
-        public static string MarketCopyPath => Get(nameof(MarketCopyPath));
 
         public static string MarketRefresh => Get(nameof(MarketRefresh));
 
@@ -129,6 +123,8 @@ namespace MiaoWu.App.Resources
         public static string ScheduledTasksHint => Get(nameof(ScheduledTasksHint));
 
         public static string SchedulesCloseTooltip => Get(nameof(SchedulesCloseTooltip));
+
+        public static string SchedulesActions => Get(nameof(SchedulesActions));
 
         public static string SchedulesFilterAutomation => Get(nameof(SchedulesFilterAutomation));
 

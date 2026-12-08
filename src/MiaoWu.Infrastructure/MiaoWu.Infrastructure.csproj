@@ -22,7 +22,7 @@
 
   <ItemGroup>
     <!-- 程序预设技能：技能正文、示例与 WPS 桥 exe 都嵌进程序集，
-         启动时由 PresetSkillInstaller 释放到用户级技能目录，能力市场默认可见。 -->
+         启动时由 PresetSkillInstaller 释放到技能池，能力市场默认可见。 -->
     <EmbeddedResource Include="..\..\skills\office-wps\SKILL.md">
       <LogicalName>MiaoWu.Presets.office-wps.SKILL.md</LogicalName>
     </EmbeddedResource>
@@ -34,7 +34,7 @@
     </EmbeddedResource>
 
     <!-- miaowu 技能：MiaoWu 自身的使用手册（SKILL.md + references/*.md），
-         同样随应用发布、由 PresetSkillInstaller 释放到用户级技能目录。
+         同样随应用发布、由 PresetSkillInstaller 释放到技能池。
          资源名与 PresetSkills.All 里的条目一一对应：references 下的文件用
          references.<文件名>，因此 LogicalName 直接拼 %(Filename)%(Extension)。 -->
     <EmbeddedResource Include="..\..\skills\miaowu\SKILL.md">

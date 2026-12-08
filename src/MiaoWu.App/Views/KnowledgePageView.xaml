@@ -12,7 +12,7 @@
              d:DesignHeight="760"
              x:Name="Root"
              Focusable="False"
-             Background="{DynamicResource Brush.Canvas}"
+             Background="Transparent"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True"
              AllowDrop="True"
@@ -235,16 +235,12 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页头 64：标题 + 统计 + 搜索 / 导入 / 整理 / ⋯。 -->
-        <Grid Grid.Row="0" Height="{StaticResource Metric.Knowledge.Header.Height}">
+        <!-- 页头：左侧页面名称 + 统计，右侧功能图标按钮 + 更多菜单（与能力市场同一形式）。 -->
+        <Grid Grid.Row="0" Margin="0,0,0,14">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Style="{StaticResource Icon.Stroke.Exact}"
-                      Data="{StaticResource Ico.Browse}"
-                      Stroke="{DynamicResource Brush.Text2}" />
-                <TextBlock Margin="9,0,0,0"
-                           VerticalAlignment="Center"
+                <TextBlock VerticalAlignment="Center"
                            Text="{x:Static res:Strings.PersonalKnowledge}"
-                           Style="{StaticResource Text.PageTitle}" />
+                           Style="{StaticResource Text.Section}" />
                 <TextBlock Margin="10,0,0,0"
                            VerticalAlignment="Center"
                            Text="{Binding StatsText}"
@@ -254,30 +250,36 @@
             <StackPanel Orientation="Horizontal"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center">
-                <Button Height="{StaticResource Metric.ActionBar.Height}"
-                        Padding="{StaticResource Pad.Button.Primary}"
-                        Style="{StaticResource Button.Ghost}"
+                <Button x:Name="SearchButton"
+                        Style="{StaticResource Button.Icon}"
                         Click="OnSearchClick"
-                        Content="{x:Static res:Strings.KnowledgeSearch}"
+                        ToolTip="{x:Static res:Strings.KnowledgeSearch}"
                         AutomationProperties.Name="{x:Static res:Strings.KnowledgeSearch}"
-                        KeyboardNavigation.TabIndex="0" />
+                        KeyboardNavigation.TabIndex="0">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Search}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
                 <Button Margin="8,0,0,0"
-                        Height="{StaticResource Metric.ActionBar.Height}"
-                        Padding="{StaticResource Pad.Button.Primary}"
-                        Style="{StaticResource Button.Primary}"
+                        Style="{StaticResource Button.Icon}"
                         Command="{Binding ImportCommand}"
-                        Content="{x:Static res:Strings.KnowledgeImport}"
+                        ToolTip="{x:Static res:Strings.KnowledgeImport}"
                         AutomationProperties.Name="{x:Static res:Strings.KnowledgeImport}"
-                        KeyboardNavigation.TabIndex="1" />
+                        KeyboardNavigation.TabIndex="1">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.FolderPlus}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
                 <Button Margin="8,0,0,0"
-                        Height="{StaticResource Metric.ActionBar.Height}"
-                        Padding="{StaticResource Pad.Button.Primary}"
-                        Style="{StaticResource Button.Ghost}"
+                        Style="{StaticResource Button.Icon}"
                         Command="{Binding OrganizeCommand}"
-                        Content="{x:Static res:Strings.KnowledgeOrganize}"
                         ToolTip="{x:Static res:Strings.KnowledgeOrganize}"
                         AutomationProperties.Name="{x:Static res:Strings.KnowledgeOrganize}"
-                        KeyboardNavigation.TabIndex="2" />
+                        KeyboardNavigation.TabIndex="2">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Sparkle}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
                 <Button x:Name="PageMenuButton"
                         Margin="8,0,0,0"
                         Style="{StaticResource Button.Icon}"

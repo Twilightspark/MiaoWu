@@ -106,6 +106,36 @@ namespace MiaoWu.Tests.Skills
         }
 
         [Fact]
+        public void InstallExistingDoesNotBringBackDeactivatedPreset()
+        {
+            var installer = new PresetSkillInstaller(_userSkills);
+            installer.Install();
+            Directory.Delete(Path.Combine(_userSkills, PresetId), true);
+
+            PresetSkillEntry entry = installer.InstallExisting().Entries.Single(item => item.Id == PresetId);
+
+            Assert.Equal(PresetSkillAction.NotInstalled, entry.Action);
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, PresetId)));
+        }
+
+        [Fact]
+        public void InstallExistingStillUpdatesTheActiveCopy()
+        {
+            var installer = new PresetSkillInstaller(_userSkills);
+            installer.Install();
+            string target = Path.Combine(_userSkills, PresetId);
+            File.WriteAllText(
+                Path.Combine(target, SkillDescriptor.PresetMarkerFileName),
+                "{\"id\":\"office-wps\",\"version\":\"1.0.0\",\"hash\":\"旧内容\",\"managed\":true}\n",
+                new UTF8Encoding(false));
+
+            PresetSkillEntry entry = installer.InstallExisting().Entries.Single(item => item.Id == PresetId);
+
+            Assert.Equal(PresetSkillAction.Updated, entry.Action);
+            Assert.True(File.Exists(Path.Combine(target, "bin", "wps_bridge.exe")));
+        }
+
+        [Fact]
         public void ForeignSkillWithSameNameIsLeftAlone()
         {
             string target = Path.Combine(_userSkills, PresetId);

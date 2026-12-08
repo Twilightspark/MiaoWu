@@ -61,9 +61,18 @@ namespace MiaoWu.App.Views
             }
         }
 
+        private void OnPageMenuClick(object sender, RoutedEventArgs e)
+        {
+            OpenMenu(sender as Button);
+        }
+
         private void OnTaskMenuClick(object sender, RoutedEventArgs e)
         {
-            Button button = sender as Button;
+            OpenMenu(sender as Button);
+        }
+
+        private static void OpenMenu(Button button)
+        {
             if (button == null || button.ContextMenu == null)
             {
                 return;

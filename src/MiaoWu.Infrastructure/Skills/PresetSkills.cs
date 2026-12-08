@@ -76,7 +76,10 @@ namespace MiaoWu.Infrastructure.Skills
         Conflict = 4,
 
         /// <summary>释放失败（权限、磁盘、资源缺失），只影响这一个技能。</summary>
-        Failed = 5
+        Failed = 5,
+
+        /// <summary>目标目录里没有这份预设，且这次调用不允许补建（例如用户已改到工作区级激活）。</summary>
+        NotInstalled = 6
     }
 
     /// <summary>一条预设技能的释放结果。</summary>
@@ -126,6 +129,9 @@ namespace MiaoWu.Infrastructure.Skills
                     break;
                 case PresetSkillAction.Conflict:
                     action = "跳过（同名技能内容不同）";
+                    break;
+                case PresetSkillAction.NotInstalled:
+                    action = "未激活";
                     break;
                 default:
                     action = "失败";
@@ -213,8 +219,8 @@ namespace MiaoWu.Infrastructure.Skills
 
     /// <summary>
     /// 随应用发布的预设技能清单。内容嵌在 <c>MiaoWu.Infrastructure.dll</c> 里，
-    /// 启动时由 <see cref="PresetSkillInstaller"/> 释放到用户级技能目录，
-    /// 能力市场里默认就能看到，不需要用户导入技能包。
+    /// 启动时由 <see cref="PresetSkillInstaller"/> 释放到技能池（能力市场只展示这一层）；
+    /// 第一次建池时同时释放一份到用户级目录，保持开箱可用，之后由能力市场管理激活。
     /// </summary>
     public static class PresetSkills
     {
@@ -256,7 +262,7 @@ namespace MiaoWu.Infrastructure.Skills
     }
 
     /// <summary>
-    /// 把预设技能释放到用户级技能目录。规则：
+    /// 把预设技能释放到一个技能目录（技能池，或第一次建池时的用户级目录）。规则：
     /// 已由应用释放过且内容未变 → 不写盘；内容变了 → 覆盖预设文件；用户删掉了 → 下次启动补回；
     /// 已有同名用户技能且正文不同 → 不动它（用户自己那份优先）。
     /// 任何异常都收敛成 <see cref="PresetSkillAction.Failed"/>，不影响应用启动。
@@ -300,12 +306,27 @@ namespace MiaoWu.Infrastructure.Skills
         /// <summary>释放全部预设技能；调用方可以忽略返回值，失败详情在条目里。</summary>
         public PresetSkillInstallReport Install()
         {
+            return Install(true);
+        }
+
+        /// <summary>
+        /// 只刷新目标目录里已经存在的预设副本，不补建缺失项。
+        /// 用于“技能池已经是母本”之后：用户把某个预设改成工作区级激活（删掉用户级副本）后，
+        /// 下次启动不能因为“目录不存在”又把它补回去，否则用户级 / 工作区级会同时存在。
+        /// </summary>
+        public PresetSkillInstallReport InstallExisting()
+        {
+            return Install(false);
+        }
+
+        private PresetSkillInstallReport Install(bool createMissing)
+        {
             var entries = new List<PresetSkillEntry>();
             foreach (PresetSkillPackage package in PresetSkills.All)
             {
                 try
                 {
-                    entries.Add(InstallOne(package));
+                    entries.Add(InstallOne(package, createMissing));
                 }
                 catch (Exception exception)
                 {
@@ -321,8 +342,13 @@ namespace MiaoWu.Infrastructure.Skills
             return new PresetSkillInstallReport(entries);
         }
 
-        /// <summary>释放一份预设技能。</summary>
+        /// <summary>释放一份预设技能；目标目录不存在时按 <c>createMissing</c> 决定是否补建。</summary>
         public PresetSkillEntry InstallOne(PresetSkillPackage package)
+        {
+            return InstallOne(package, true);
+        }
+
+        private PresetSkillEntry InstallOne(PresetSkillPackage package, bool createMissing)
         {
             if (package == null)
             {
@@ -375,6 +401,13 @@ namespace MiaoWu.Infrastructure.Skills
 
             string hash = ComputeHash(payload);
             string markerPath = Path.Combine(target, SkillDescriptor.PresetMarkerFileName);
+
+            if (!createMissing && !Directory.Exists(target) && !File.Exists(target))
+            {
+                // 用户已经把这个预设改成工作区级激活（用户级副本被删除），不要补回来。
+                return new PresetSkillEntry(
+                    package.Id, package.Version, PresetSkillAction.NotInstalled, target, null);
+            }
 
             if (Directory.Exists(target))
             {

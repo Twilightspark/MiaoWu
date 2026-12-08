@@ -54,9 +54,6 @@
   <data name="CapabilityMarket" xml:space="preserve">
     <value>能力市场</value>
   </data>
-  <data name="CapabilityMarketHint" xml:space="preserve">
-    <value>能力市场：管理当前工作区的技能</value>
-  </data>
   <data name="MarketCloseTooltip" xml:space="preserve">
     <value>关闭能力市场</value>
   </data>
@@ -66,23 +63,17 @@
   <data name="MarketImport" xml:space="preserve">
     <value>导入技能</value>
   </data>
-  <data name="MarketTabsAutomation" xml:space="preserve">
-    <value>技能详情页签</value>
-  </data>
   <data name="MarketCollapse" xml:space="preserve">
     <value>收起详情</value>
+  </data>
+  <data name="MarketDetailClose" xml:space="preserve">
+    <value>关闭技能详情</value>
   </data>
   <data name="MarketActions" xml:space="preserve">
     <value>技能操作</value>
   </data>
   <data name="MarketOpenFolder" xml:space="preserve">
     <value>打开文件夹</value>
-  </data>
-  <data name="MarketOpenInEditor" xml:space="preserve">
-    <value>在编辑器中打开</value>
-  </data>
-  <data name="MarketCopyPath" xml:space="preserve">
-    <value>复制路径</value>
   </data>
   <data name="MarketRefresh" xml:space="preserve">
     <value>重新扫描</value>
@@ -191,6 +182,9 @@
   </data>
   <data name="SchedulesCloseTooltip" xml:space="preserve">
     <value>返回会话</value>
+  </data>
+  <data name="SchedulesActions" xml:space="preserve">
+    <value>定时任务操作</value>
   </data>
   <data name="SchedulesFilterAutomation" xml:space="preserve">
     <value>定时任务筛选</value>

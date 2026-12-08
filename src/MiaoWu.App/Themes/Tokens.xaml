@@ -212,6 +212,10 @@
     <SolidColorBrush x:Key="Brush.Start.Terminal" Color="{StaticResource Color.Start.Terminal}" />
     <SolidColorBrush x:Key="Brush.Start.Version" Color="{StaticResource Color.Start.Version}" />
 
+    <!-- 技能卡片悬停阴影：只在小卡片、只在悬停时使用（BlurRadius 14，见 check-ui-tokens.ps1） -->
+    <Color x:Key="Color.Market.CardShadow">#172338</Color>
+    <sys:Double x:Key="Opacity.Market.CardShadow">0.16</sys:Double>
+
     <!-- 菜单 / 浮层的雾光表面：顶部 1px 高光落到 95% 冷白，再保持到卡底。
          用渐变而不是多层 Border，模板里只换一处 Background。 -->
     <LinearGradientBrush x:Key="Brush.Glass.Menu" StartPoint="0,0" EndPoint="0,1">
@@ -403,15 +407,27 @@
     <sys:Double x:Key="Metric.Schedules.Selector.MinWidth">124</sys:Double>
     <sys:Double x:Key="Metric.Schedules.Number.Width">32</sys:Double>
     <sys:Double x:Key="Metric.Schedules.Pill.MinWidth">74</sys:Double>
-    <!-- 能力市场：开关 36×20 / 圆点 16，空态品牌插画 72，包含文件行 36 -->
+    <!-- 能力市场：开关 36×20 / 圆点 16，空态品牌插画 72，包含文件行 36，
+         技能卡片 300 宽、底边距 12（卡片在池内以卡片网格平铺） -->
     <sys:Double x:Key="Metric.Market.Switch.Width">36</sys:Double>
     <sys:Double x:Key="Metric.Market.Switch.Height">20</sys:Double>
     <sys:Double x:Key="Metric.Market.Switch.Knob">16</sys:Double>
     <sys:Double x:Key="Metric.Market.FileRow.Height">36</sys:Double>
     <sys:Double x:Key="Metric.Market.Empty.Icon">72</sys:Double>
+    <sys:Double x:Key="Metric.Market.Card.Width">300</sys:Double>
+    <sys:Double x:Key="Metric.Market.Card.MinHeight">104</sys:Double>
+    <!-- 工作区级激活列表：每行 40 高（含底部发丝线），最多露出 5 行（200），
+         再多的部分由列表自身滚动。两个值要一起改。 -->
+    <sys:Double x:Key="Metric.Market.WorkspaceRow.Height">40</sys:Double>
+    <sys:Double x:Key="Metric.Market.WorkspaceList.MaxHeight">200</sys:Double>
+    <!-- 详情「概述」只读框最多 180 高；「包含文件」列表每行 36，最多露出 6 行（216）；
+         文件行右侧的默认应用图标 24 见方、里面 16 的图。 -->
+    <sys:Double x:Key="Metric.Market.Description.MaxHeight">180</sys:Double>
+    <sys:Double x:Key="Metric.Market.FileList.MaxHeight">216</sys:Double>
+    <sys:Double x:Key="Metric.Market.FileApp.Size">24</sys:Double>
+    <sys:Double x:Key="Metric.Market.FileApp.Icon">16</sys:Double>
 
-    <!-- 个人知识页：页头 64 / 筛选 44 / 行 52 / 详情头 72 / 导入 480（docs/02 §19.2）。 -->
-    <sys:Double x:Key="Metric.Knowledge.Header.Height">64</sys:Double>
+    <!-- 个人知识页：筛选 44 / 行 52 / 详情头 72 / 导入 480（docs/02 §19.2）。 -->
     <sys:Double x:Key="Metric.Knowledge.Filter.Height">44</sys:Double>
     <sys:Double x:Key="Metric.Knowledge.Row.Height">52</sys:Double>
     <sys:Double x:Key="Metric.Knowledge.Detail.Header">72</sys:Double>
@@ -465,6 +481,9 @@
     <CornerRadius x:Key="Radius.Schedules.Day">14</CornerRadius>
     <CornerRadius x:Key="Radius.Schedules.Pill">14</CornerRadius>
     <CornerRadius x:Key="Radius.Market.Switch">10</CornerRadius>
+    <CornerRadius x:Key="Radius.Market.Card">12</CornerRadius>
+    <!-- 能力市场搜索框：36 高，左右两侧取 50%（18） -->
+    <CornerRadius x:Key="Radius.Market.Search">18</CornerRadius>
     <CornerRadius x:Key="Radius.Menu">12</CornerRadius>
     <CornerRadius x:Key="Radius.MenuHairline">12.5</CornerRadius>
     <CornerRadius x:Key="Radius.MenuItem">6</CornerRadius>
@@ -579,6 +598,9 @@
     <Thickness x:Key="Thickness.Schedules.RowDivider">0,0,0,1</Thickness>
     <!-- 能力市场：概览卡片行内衬、空态内衬与标题上距 -->
     <Thickness x:Key="Pad.Market.CardRow">14,0</Thickness>
+    <Thickness x:Key="Pad.Market.Card">16</Thickness>
+    <Thickness x:Key="Pad.Market.Search">14,0,12,0</Thickness>
+    <Thickness x:Key="Margin.Market.Card">0,0,12,12</Thickness>
     <Thickness x:Key="Pad.Market.Empty">24</Thickness>
     <Thickness x:Key="Margin.Market.Empty">0,18,0,0</Thickness>
     <Thickness x:Key="Pad.Knowledge.Row">10,8,10,8</Thickness>

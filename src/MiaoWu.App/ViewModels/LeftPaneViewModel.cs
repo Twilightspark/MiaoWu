@@ -423,6 +423,33 @@ namespace MiaoWu.App.ViewModels
             RaiseSessionSelectionChanged();
         }
 
+        /// <summary>
+        /// 取消工作区选中：收起全部工作区、清掉活动工作区与会话选中。
+        /// 能力市场是全局页面（不与当前工作区绑定），打开它时用这个把左栏恢复成“未选工作区”。
+        /// </summary>
+        public void ClearActiveWorkspace()
+        {
+            if (_activeWorkspace == null && !_workspaces.Any(item => item.Model.IsExpanded))
+            {
+                return;
+            }
+
+            WorkspacePolicy.ExpandOnly(_workspaces.Select(w => w.Model), null);
+            foreach (WorkspaceItemViewModel item in _workspaces)
+            {
+                item.RefreshExpansion();
+            }
+
+            _activeWorkspace = null;
+            InlineError = null;
+            OnPropertyChanged(nameof(ActiveWorkspace));
+            OnPropertyChanged(nameof(HasActiveWorkspace));
+            OnPropertyChanged(nameof(ActiveSessionId));
+            OnPropertyChanged(nameof(CanCreateSession));
+            RaiseStateChanged();
+            RaiseSessionSelectionChanged();
+        }
+
         /// <summary>单击工作区行：已展开的收起，其余展开（保持手风琴单选）。</summary>
         public void ToggleWorkspace(WorkspaceItemViewModel workspace)
         {

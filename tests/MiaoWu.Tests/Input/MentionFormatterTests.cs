@@ -48,29 +48,20 @@ namespace MiaoWu.Tests.Input
         }
 
         [Fact]
-        public void DisplayName_UsesFileName()
+        public void DisplayNameParentAndMentionTextAgree()
         {
             Assert.Equal("main.cs", MentionFormatter.GetDisplayName("src/main.cs", false));
             Assert.Equal("src/", MentionFormatter.GetDisplayName("src", true));
             Assert.Equal("file.txt", MentionFormatter.GetDisplayName("file.txt", false));
-        }
 
-        [Fact]
-        public void ParentPath_IsEmptyAtRoot()
-        {
             Assert.Equal(string.Empty, MentionFormatter.GetParentPath("file.txt"));
             Assert.Equal("src", MentionFormatter.GetParentPath("src/main.cs"));
-        }
 
-        [Fact]
-        public void Mention_TextMatchesKind()
-        {
             var mention = new ComposerMention
             {
                 RelativePath = "src",
                 Kind = ComposerMentionKind.Folder
             };
-
             Assert.Equal("@src/", mention.Text);
         }
     }
@@ -102,12 +93,14 @@ namespace MiaoWu.Tests.Input
         }
 
         [Fact]
-        public void NamePrefixBeatsSubstring()
+        public void NamePrefixAndSubsequenceBothMatchWithNameFirst()
         {
-            IReadOnlyList<WorkspaceFileEntry> rows = MentionSearch.Rank(Entries(), "readme", 10);
+            IReadOnlyList<WorkspaceFileEntry> prefix = MentionSearch.Rank(Entries(), "readme", 10);
+            Assert.Equal("README.md", prefix[0].RelativePath);
+            Assert.Contains(prefix, row => row.RelativePath == "docs/readme-plan.md");
 
-            Assert.Equal("README.md", rows[0].RelativePath);
-            Assert.Contains(rows, row => row.RelativePath == "docs/readme-plan.md");
+            IReadOnlyList<WorkspaceFileEntry> subsequence = MentionSearch.Rank(Entries(), "mncs", 10);
+            Assert.Contains(subsequence, row => row.RelativePath == "src/main.cs");
         }
 
         [Fact]
@@ -127,14 +120,6 @@ namespace MiaoWu.Tests.Input
 
             Assert.Single(rows);
             Assert.Equal("src/main.cs", rows[0].RelativePath);
-        }
-
-        [Fact]
-        public void Subsequence_Matches()
-        {
-            IReadOnlyList<WorkspaceFileEntry> rows = MentionSearch.Rank(Entries(), "mncs", 10);
-
-            Assert.Contains(rows, row => row.RelativePath == "src/main.cs");
         }
 
         [Fact]

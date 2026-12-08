@@ -10,53 +10,43 @@ namespace MiaoWu.Tests.Versions
         // ---- 删除条件 ----
 
         [Fact]
-        public void DeleteIsAllowedForPlainSnapshot()
+        public void PlainSnapshotIsDeletableButHeadIsNot()
         {
             Assert.Equal(VersionDeleteBlock.None, VersionActionPolicy.EvaluateDelete(false, false));
             Assert.True(VersionActionPolicy.CanDelete(false, false));
-        }
 
-        [Fact]
-        public void DeleteIsBlockedForCurrentHead()
-        {
             Assert.Equal(VersionDeleteBlock.Current, VersionActionPolicy.EvaluateDelete(false, true));
             Assert.False(VersionActionPolicy.CanDelete(false, true));
         }
 
         [Fact]
-        public void DeleteIsBlockedForPinnedSnapshot()
+        public void PinnedSnapshotIsBlockedAndHeadWinsWhenBothApply()
         {
             Assert.Equal(VersionDeleteBlock.Pinned, VersionActionPolicy.EvaluateDelete(true, false));
             Assert.False(VersionActionPolicy.CanDelete(true, false));
-        }
 
-        [Fact]
-        public void CurrentWinsOverPinnedWhenBothApply()
-        {
             Assert.Equal(VersionDeleteBlock.Current, VersionActionPolicy.EvaluateDelete(true, true));
         }
 
         // ---- 新分支名校验 ----
 
-        [Theory]
-        [InlineData(null)]
-        [InlineData("")]
-        [InlineData("   ")]
-        public void EmptyBranchNameIsRejected(string name)
+        [Fact]
+        public void EmptyAndTooLongBranchNamesAreRejected()
         {
             Assert.Equal(
                 VersionBranchNameProblem.Empty,
-                VersionActionPolicy.EvaluateBranchName(name, null));
-        }
+                VersionActionPolicy.EvaluateBranchName(null, null));
+            Assert.Equal(
+                VersionBranchNameProblem.Empty,
+                VersionActionPolicy.EvaluateBranchName(string.Empty, null));
+            Assert.Equal(
+                VersionBranchNameProblem.Empty,
+                VersionActionPolicy.EvaluateBranchName("   ", null));
 
-        [Fact]
-        public void TooLongBranchNameIsRejected()
-        {
-            string name = new string('a', VersionBranchNames.MaxLength + 1);
-
+            string tooLong = new string('a', VersionBranchNames.MaxLength + 1);
             Assert.Equal(
                 VersionBranchNameProblem.TooLong,
-                VersionActionPolicy.EvaluateBranchName(name, null));
+                VersionActionPolicy.EvaluateBranchName(tooLong, null));
         }
 
         [Theory]

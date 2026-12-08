@@ -9,22 +9,15 @@ namespace MiaoWu.Tests.Workspaces
     public sealed class WorkspacePolicyTests
     {
         [Fact]
-        public void NormalizePathTrimsTrailingSeparator()
+        public void NormalizePathTrimsTrailingSeparatorButKeepsRoot()
         {
             string path = Path.Combine(Path.GetTempPath(), "miaowu-normalize") + Path.DirectorySeparatorChar;
 
-            string normalized = WorkspacePolicy.NormalizePath(path);
-
             Assert.Equal(
                 Path.Combine(Path.GetTempPath(), "miaowu-normalize"),
-                normalized);
-        }
+                WorkspacePolicy.NormalizePath(path));
 
-        [Fact]
-        public void NormalizePathKeepsRootSeparator()
-        {
             string root = Path.GetPathRoot(Path.GetTempPath());
-
             Assert.Equal(root, WorkspacePolicy.NormalizePath(root));
         }
 
@@ -41,7 +34,7 @@ namespace MiaoWu.Tests.Workspaces
         }
 
         [Fact]
-        public void ExpandOnlyCollapsesOtherWorkspaces()
+        public void ExpandOnlyKeepsOneWorkspaceAndUnknownIdCollapsesEverything()
         {
             var workspaces = new List<Workspace>
             {
@@ -50,24 +43,13 @@ namespace MiaoWu.Tests.Workspaces
             };
             workspaces[0].IsExpanded = true;
 
-            bool changed = WorkspacePolicy.ExpandOnly(workspaces, "b");
-
-            Assert.True(changed);
+            Assert.True(WorkspacePolicy.ExpandOnly(workspaces, "b"));
             Assert.False(workspaces[0].IsExpanded);
             Assert.True(workspaces[1].IsExpanded);
-        }
-
-        [Fact]
-        public void ExpandOnlyUnknownIdCollapsesEverything()
-        {
-            var workspaces = new List<Workspace>
-            {
-                Workspace.Create("a", "a", @"C:\a", 0)
-            };
-            workspaces[0].IsExpanded = true;
 
             Assert.True(WorkspacePolicy.ExpandOnly(workspaces, "missing"));
             Assert.False(workspaces[0].IsExpanded);
+            Assert.False(workspaces[1].IsExpanded);
         }
 
         [Fact]

@@ -23,17 +23,23 @@ namespace MiaoWu.Tests.Storage
         }
 
         [Fact]
-        public void IsWritableIsTrueForAnExistingDirectory()
+        public void IsWritableIsFalseForAMissingDirectory()
+        {
+            Assert.False(FolderAccess.IsWritable(_root));
+        }
+
+        [Fact]
+        public void IsWritableProbeLeavesNoResidueAndGrantIsBestEffort()
         {
             Directory.CreateDirectory(_root);
 
             Assert.True(FolderAccess.IsWritable(_root));
-        }
+            Assert.Empty(Directory.GetFiles(_root));
 
-        [Fact]
-        public void IsWritableIsFalseForAMissingDirectory()
-        {
-            Assert.False(FolderAccess.IsWritable(_root));
+            // 低完整性 / 受限令牌下改不动 ACL，这里只要求“不抛异常”，
+            // 具体结果由 IsWritable 的探针判断。
+            FolderAccess.TryGrantCurrentUserFullControl(_root);
+            Assert.True(FolderAccess.IsWritable(_root));
         }
 
         [Fact]
@@ -52,26 +58,6 @@ namespace MiaoWu.Tests.Storage
         public void EnsureWritableRejectsEmptyPath()
         {
             Assert.Throws<ArgumentException>(() => FolderAccess.EnsureWritable(" "));
-        }
-
-        [Fact]
-        public void WriteProbeLeavesNoResidue()
-        {
-            Directory.CreateDirectory(_root);
-
-            Assert.True(FolderAccess.IsWritable(_root));
-            Assert.Empty(Directory.GetFiles(_root));
-        }
-
-        [Fact]
-        public void GrantingFullControlToCurrentUserSucceedsOnOwnedDirectory()
-        {
-            Directory.CreateDirectory(_root);
-
-            // 低完整性 / 受限令牌下改不动 ACL，这里只要求“不抛异常”，
-            // 具体结果由 IsWritable 的探针判断。
-            FolderAccess.TryGrantCurrentUserFullControl(_root);
-            Assert.True(FolderAccess.IsWritable(_root));
         }
     }
 }

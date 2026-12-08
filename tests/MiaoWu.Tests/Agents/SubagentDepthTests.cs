@@ -62,14 +62,17 @@ namespace MiaoWu.Tests.Agents
         }
 
         [Fact]
-        public void RequireChildDepthReturnsChildDepthWhenAllowed()
+        public void RequireChildDepthAllowsWithinLimitAndClampsCorruptLimit()
         {
             Assert.Equal(1, SubagentDepth.RequireChildDepth(0, 1));
             Assert.Equal(2, SubagentDepth.RequireChildDepth(1, 4));
+
+            // 损坏的超大上限按 4 处理：不会因为配置坏了就无限委派。
+            Assert.Equal(4, SubagentDepth.RequireChildDepth(3, 999));
         }
 
         [Fact]
-        public void RequireChildDepthRejectsBeyondLimit()
+        public void RequireChildDepthRejectsBeyondLimitAndWhenMaxDepthIsZero()
         {
             SubagentException exception = Assert.Throws<SubagentException>(
                 () => SubagentDepth.RequireChildDepth(1, 1));
@@ -78,27 +81,15 @@ namespace MiaoWu.Tests.Agents
             Assert.True(
                 exception.Message.Contains("深度") && exception.Message.Contains("上限"),
                 "超限诊断应说明当前深度与上限，实际：" + exception.Message);
-        }
 
-        [Fact]
-        public void RequireChildDepthRejectsEverythingWhenMaxDepthIsZero()
-        {
             // maxDepth = 0 表示禁止任何委派，根调用也必须被拒绝。
-            SubagentException exception = Assert.Throws<SubagentException>(
+            SubagentException zero = Assert.Throws<SubagentException>(
                 () => SubagentDepth.RequireChildDepth(0, 0));
+            Assert.Equal(SubagentErrorCodes.DepthExceeded, zero.Code);
 
-            Assert.Equal(SubagentErrorCodes.DepthExceeded, exception.Code);
-        }
-
-        [Fact]
-        public void RequireChildDepthClampsCorruptLimit()
-        {
-            // 损坏的超大上限按 4 处理：不会因为配置坏了就无限委派。
-            Assert.Equal(4, SubagentDepth.RequireChildDepth(3, 999));
-
-            SubagentException exception = Assert.Throws<SubagentException>(
+            SubagentException clamped = Assert.Throws<SubagentException>(
                 () => SubagentDepth.RequireChildDepth(4, 999));
-            Assert.Equal(SubagentErrorCodes.DepthExceeded, exception.Code);
+            Assert.Equal(SubagentErrorCodes.DepthExceeded, clamped.Code);
         }
 
         [Fact]

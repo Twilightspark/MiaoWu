@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -174,9 +175,231 @@ namespace MiaoWu.Tests.Skills
                 _catalog.Import(_workspace, plain).Status);
         }
 
+        [Fact]
+        public void PoolListsOnlyPoolSkillsAndMarksUserActivation()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            WriteSkill(Path.Combine(pool, "pdf-tools"), "pdf-tools", "读取 PDF。");
+            WriteSkill(Path.Combine(pool, "release-notes"), "release-notes", "生成发布说明。");
+            WriteSkill(Path.Combine(_userSkills, "release-notes"), "release-notes", "生成发布说明。");
+            WriteSkill(
+                Path.Combine(AgentWorkspaceLayout.GetSkillsDirectory(_workspace), "only-workspace"),
+                "only-workspace",
+                "工作区技能。");
+
+            var catalog = new SkillCatalogService(_userSkills, pool);
+            SkillCatalog scanned = catalog.LoadPool();
+
+            Assert.Equal(2, scanned.Skills.Count);
+            Assert.DoesNotContain(scanned.Skills, skill => skill.Name == "only-workspace");
+            Assert.True(scanned.Skills.Single(skill => skill.Name == "release-notes").IsUserActivated);
+            Assert.False(scanned.Skills.Single(skill => skill.Name == "pdf-tools").IsUserActivated);
+            Assert.All(scanned.Skills, skill => Assert.Equal(SkillSource.Pool, skill.Source));
+        }
+
+        [Fact]
+        public void ActivateCopiesIntoUserDirectoryAndDeactivateRemovesCopy()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            WriteSkill(Path.Combine(pool, "pdf-tools"), "pdf-tools", "读取 PDF。");
+            File.WriteAllText(Path.Combine(pool, "pdf-tools", "format.md"), "格式说明\n");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+            SkillDescriptor skill = catalog.LoadPool().Skills.Single();
+
+            Assert.False(catalog.IsActivated(skill, _userSkills));
+
+            SkillActivationResult activated = catalog.Activate(skill, _userSkills);
+            Assert.Equal(SkillActivationStatus.Activated, activated.Status);
+            string target = Path.Combine(_userSkills, "pdf-tools");
+            Assert.True(File.Exists(Path.Combine(target, "SKILL.md")));
+            Assert.True(File.Exists(Path.Combine(target, "format.md")));
+            Assert.True(catalog.IsActivated(skill, _userSkills));
+            Assert.Equal(SkillActivationStatus.AlreadyActive, catalog.Activate(skill, _userSkills).Status);
+
+            SkillActivationResult deactivated = catalog.Deactivate(skill, _userSkills);
+            Assert.Equal(SkillActivationStatus.Deactivated, deactivated.Status);
+            Assert.False(Directory.Exists(target));
+            Assert.True(File.Exists(Path.Combine(pool, "pdf-tools", "SKILL.md")));
+        }
+
+        [Fact]
+        public void ImportToPoolStoresSkillWithoutWorkspace()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            string source = Path.Combine(_root, "import-source", "pdf-tools");
+            WriteSkill(source, "pdf-tools", "读取 PDF。");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+
+            SkillImportResult result = catalog.ImportToPool(source);
+
+            Assert.Equal(SkillImportStatus.Imported, result.Status);
+            Assert.True(File.Exists(Path.Combine(pool, "pdf-tools", "SKILL.md")));
+            Assert.Single(catalog.LoadPool().Skills);
+        }
+
+        [Fact]
+        public void ImportArchiveToPoolUnwrapsSingleFolderZip()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            string zip = CreateZip(
+                Path.Combine(_root, "import.zip"),
+                "pdf-tools/SKILL.md", SkillText("pdf-tools", "读取 PDF。"),
+                "pdf-tools/references/formats.md", "格式说明\n");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+
+            SkillImportResult result = catalog.ImportArchiveToPool(zip);
+
+            Assert.Equal(SkillImportStatus.Imported, result.Status);
+            Assert.Equal("pdf-tools", result.Name);
+            Assert.True(File.Exists(Path.Combine(pool, "pdf-tools", "SKILL.md")));
+            Assert.True(File.Exists(Path.Combine(pool, "pdf-tools", "references", "formats.md")));
+            Assert.Single(catalog.LoadPool().Skills);
+        }
+
+        [Fact]
+        public void ImportArchiveToPoolAcceptsSkillAtArchiveRoot()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            string zip = CreateZip(
+                Path.Combine(_root, "root-skill.zip"),
+                "SKILL.md", SkillText("release-notes", "生成发布说明。"),
+                "notes.md", "补充说明\n");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+
+            SkillImportResult result = catalog.ImportArchiveToPool(zip);
+
+            Assert.Equal(SkillImportStatus.Imported, result.Status);
+            Assert.True(File.Exists(Path.Combine(pool, "release-notes", "notes.md")));
+        }
+
+        [Fact]
+        public void ImportArchiveToPoolReportsMissingSkillFileAndMultipleSkills()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+
+            SkillImportResult missing = catalog.ImportArchiveToPool(CreateZip(
+                Path.Combine(_root, "plain.zip"),
+                "readme.txt", "没有技能\n"));
+            Assert.Equal(SkillImportStatus.InvalidSource, missing.Status);
+            Assert.Contains("SKILL.md", missing.Message);
+
+            SkillImportResult multiple = catalog.ImportArchiveToPool(CreateZip(
+                Path.Combine(_root, "two-skills.zip"),
+                "one/SKILL.md", SkillText("one", "第一个。"),
+                "two/SKILL.md", SkillText("two", "第二个。")));
+            Assert.Equal(SkillImportStatus.InvalidSource, multiple.Status);
+            Assert.Contains("多个", multiple.Message);
+        }
+
+        [Fact]
+        public void ImportArchiveToPoolRejectsTraversalEntry()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            string zip = CreateZip(
+                Path.Combine(_root, "evil.zip"),
+                "SKILL.md", SkillText("evil-skill", "越界。"),
+                "../escaped.txt", "越界\n");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+
+            SkillImportResult result = catalog.ImportArchiveToPool(zip);
+
+            Assert.Equal(SkillImportStatus.Failed, result.Status);
+            Assert.False(File.Exists(Path.Combine(_root, "escaped.txt")));
+            Assert.False(Directory.Exists(Path.Combine(pool, "evil-skill")));
+        }
+
+        [Fact]
+        public void SeederCopiesUserSkillsIntoPoolOnce()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            WriteSkill(Path.Combine(_userSkills, "release-notes"), "release-notes", "生成发布说明。");
+            var seeder = new SkillPoolSeeder(_userSkills, pool);
+
+            Assert.Equal(1, seeder.Seed());
+            Assert.True(File.Exists(Path.Combine(pool, "release-notes", "SKILL.md")));
+            Assert.Equal(0, seeder.Seed());
+        }
+
+        [Fact]
+        public void ActivateExclusiveMovesTheCopyBetweenUserAndWorkspaceLevels()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            WriteSkill(Path.Combine(pool, "pdf-tools"), "pdf-tools", "读取 PDF。");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+            SkillDescriptor skill = catalog.LoadPool().Skills.Single();
+
+            string workspaceA = Path.Combine(_root, "workspace-a");
+            string workspaceB = Path.Combine(_root, "workspace-b");
+            Directory.CreateDirectory(workspaceA);
+            Directory.CreateDirectory(workspaceB);
+            string skillsA = AgentWorkspaceLayout.GetSkillsDirectory(workspaceA);
+            string skillsB = AgentWorkspaceLayout.GetSkillsDirectory(workspaceB);
+
+            Assert.Equal(SkillActivationStatus.Activated, catalog.Activate(skill, skillsA).Status);
+            Assert.Equal(SkillActivationStatus.Activated, catalog.Activate(skill, skillsB).Status);
+
+            SkillActivationResult toUser = catalog.ActivateExclusive(
+                skill,
+                _userSkills,
+                new[] { skillsA, skillsB });
+
+            Assert.Equal(SkillActivationStatus.Activated, toUser.Status);
+            Assert.Equal(2, toUser.ExclusiveCopiesRemoved);
+            Assert.True(catalog.IsActivated(skill, _userSkills));
+            Assert.False(catalog.IsActivated(skill, skillsA));
+            Assert.False(catalog.IsActivated(skill, skillsB));
+
+            SkillActivationResult toWorkspace = catalog.ActivateExclusive(
+                skill,
+                skillsA,
+                new[] { _userSkills });
+
+            Assert.Equal(SkillActivationStatus.Activated, toWorkspace.Status);
+            Assert.Equal(1, toWorkspace.ExclusiveCopiesRemoved);
+            Assert.True(catalog.IsActivated(skill, skillsA));
+            Assert.False(catalog.IsActivated(skill, _userSkills));
+            Assert.False(catalog.IsActivated(skill, skillsB));
+            Assert.True(File.Exists(Path.Combine(pool, "pdf-tools", "SKILL.md")));
+        }
+
+        [Fact]
+        public void ActivateExclusiveCleansOtherLevelEvenWhenTargetWasAlreadyActive()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            WriteSkill(Path.Combine(pool, "pdf-tools"), "pdf-tools", "读取 PDF。");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+            SkillDescriptor skill = catalog.LoadPool().Skills.Single();
+
+            string workspaceRoot = Path.Combine(_root, "workspace-a");
+            Directory.CreateDirectory(workspaceRoot);
+            string skills = AgentWorkspaceLayout.GetSkillsDirectory(workspaceRoot);
+
+            catalog.Activate(skill, _userSkills);
+            catalog.Activate(skill, skills);
+
+            SkillActivationResult result = catalog.ActivateExclusive(
+                skill,
+                _userSkills,
+                new[] { skills });
+
+            Assert.Equal(SkillActivationStatus.AlreadyActive, result.Status);
+            Assert.Equal(1, result.ExclusiveCopiesRemoved);
+            Assert.True(catalog.IsActivated(skill, _userSkills));
+            Assert.False(catalog.IsActivated(skill, skills));
+        }
+
         private static void WriteSkill(string directory, string name, string description)
         {
             Directory.CreateDirectory(directory);
+            File.WriteAllText(
+                Path.Combine(directory, "SKILL.md"),
+                SkillText(name, description),
+                new UTF8Encoding(false));
+        }
+
+        private static string SkillText(string name, string description)
+        {
             var builder = new StringBuilder();
             builder.AppendLine("---");
             builder.AppendLine("name: " + name);
@@ -188,10 +411,27 @@ namespace MiaoWu.Tests.Skills
             builder.AppendLine("## 步骤");
             builder.AppendLine();
             builder.AppendLine("1. 做点什么。");
-            File.WriteAllText(
-                Path.Combine(directory, "SKILL.md"),
-                builder.ToString(),
-                new UTF8Encoding(false));
+            return builder.ToString();
+        }
+
+        /// <summary>按「路径, 正文, 路径, 正文…」写一个 ZIP，测试解压导入用。</summary>
+        private static string CreateZip(string path, params string[] entries)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write))
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                for (int i = 0; i + 1 < entries.Length; i += 2)
+                {
+                    ZipArchiveEntry entry = archive.CreateEntry(entries[i]);
+                    using (var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false)))
+                    {
+                        writer.Write(entries[i + 1]);
+                    }
+                }
+            }
+
+            return path;
         }
     }
 }
