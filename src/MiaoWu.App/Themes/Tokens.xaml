@@ -437,6 +437,8 @@
     <!-- 待处理弹窗（审批 / 提问）覆盖输入卡：卡片宽度跟内容列，最大高度约等于输入卡的 3 倍，
          超过后整栈滚动，而不是把正文截断。 -->
     <sys:Double x:Key="Metric.Notification.StackMaxHeight">440</sys:Double>
+    <!-- 窗口右下角轻提示：360 宽，同时最多 3 条，每条 5 秒后自动消失。 -->
+    <sys:Double x:Key="Metric.Toast.Width">360</sys:Double>
 
     <!-- 菜单卡片：小面积浮层，用 0.5px 发丝环代替弥散投影 -->
     <sys:Double x:Key="Metric.Menu.MinWidth">180</sys:Double>
@@ -628,6 +630,8 @@
     <Thickness x:Key="Margin.PendingPrompt">0,0,0,0</Thickness>
     <Thickness x:Key="Margin.PendingPromptDocked">0,0,0,38</Thickness>
     <Thickness x:Key="Pad.NotificationCard">14,12</Thickness>
+    <!-- 右下角轻提示离窗口右 / 下各 20，与内容面板的 8px 外留白区分开。 -->
+    <Thickness x:Key="Margin.ToastHost">0,0,20,20</Thickness>
     <Thickness x:Key="Margin.Focus">-2</Thickness>
     <Thickness x:Key="Margin.Focus.Inset">2</Thickness>
     <Thickness x:Key="Thickness.Focus">1.5</Thickness>

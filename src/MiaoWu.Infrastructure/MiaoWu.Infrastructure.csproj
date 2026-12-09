@@ -43,6 +43,42 @@
     <EmbeddedResource Include="..\..\skills\miaowu\references\*.md">
       <LogicalName>MiaoWu.Presets.miaowu.references.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+
+    <!-- 通用写作 / 办公预设：内置但默认关闭（DefaultActive=false），只进技能池，
+         由用户在能力市场里按工作区启用。每个技能一份 SKILL.md；theme-factory 另带主题参考。 -->
+    <EmbeddedResource Include="..\..\skills\doc-coauthor\SKILL.md">
+      <LogicalName>MiaoWu.Presets.doc-coauthor.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\internal-comms\SKILL.md">
+      <LogicalName>MiaoWu.Presets.internal-comms.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\frontend-design\SKILL.md">
+      <LogicalName>MiaoWu.Presets.frontend-design.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\theme-factory\SKILL.md">
+      <LogicalName>MiaoWu.Presets.theme-factory.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\theme-factory\themes\*.md">
+      <LogicalName>MiaoWu.Presets.theme-factory.themes.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\changelog\SKILL.md">
+      <LogicalName>MiaoWu.Presets.changelog.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\agents-md\SKILL.md">
+      <LogicalName>MiaoWu.Presets.agents-md.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\meeting-notes\SKILL.md">
+      <LogicalName>MiaoWu.Presets.meeting-notes.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\content-research\SKILL.md">
+      <LogicalName>MiaoWu.Presets.content-research.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\file-organizer\SKILL.md">
+      <LogicalName>MiaoWu.Presets.file-organizer.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\skill-authoring\SKILL.md">
+      <LogicalName>MiaoWu.Presets.skill-authoring.SKILL.md</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

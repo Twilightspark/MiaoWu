@@ -223,6 +223,49 @@ namespace MiaoWu.Tests.Skills
         }
 
         [Fact]
+        public void DeleteFromPoolRemovesMasterAndActivatedCopies()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            string poolSkill = Path.Combine(pool, "pdf-tools");
+            string workspaceSkills = AgentWorkspaceLayout.GetSkillsDirectory(_workspace);
+            WriteSkill(poolSkill, "pdf-tools", "读取 PDF。");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+            SkillDescriptor skill = catalog.LoadPool().Skills.Single();
+
+            Assert.Equal(SkillActivationStatus.Activated, catalog.Activate(skill, _userSkills).Status);
+            Assert.Equal(SkillActivationStatus.Activated, catalog.Activate(skill, workspaceSkills).Status);
+
+            SkillDeleteResult result = catalog.DeleteFromPool(
+                skill,
+                new[] { _userSkills, workspaceSkills });
+
+            Assert.Equal(SkillDeleteStatus.Deleted, result.Status);
+            Assert.Equal(2, result.RemovedCopies);
+            Assert.False(Directory.Exists(poolSkill));
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "pdf-tools")));
+            Assert.False(Directory.Exists(Path.Combine(workspaceSkills, "pdf-tools")));
+            Assert.Empty(catalog.LoadPool().Skills);
+        }
+
+        [Fact]
+        public void DeleteFromPoolRejectsPresetSkill()
+        {
+            string pool = Path.Combine(_root, "skill-pool");
+            string presetSkill = Path.Combine(pool, "office-wps");
+            WriteSkill(presetSkill, "office-wps", "WPS 桥。");
+            File.WriteAllText(Path.Combine(presetSkill, "preset.json"), "{}");
+            var catalog = new SkillCatalogService(_userSkills, pool);
+            SkillDescriptor skill = catalog.LoadPool().Skills.Single();
+            Assert.True(skill.IsPreset);
+
+            SkillDeleteResult result = catalog.DeleteFromPool(skill, new[] { _userSkills });
+
+            Assert.Equal(SkillDeleteStatus.PresetSkill, result.Status);
+            Assert.Contains("预设", result.Message);
+            Assert.True(Directory.Exists(presetSkill));
+        }
+
+        [Fact]
         public void ImportToPoolStoresSkillWithoutWorkspace()
         {
             string pool = Path.Combine(_root, "skill-pool");

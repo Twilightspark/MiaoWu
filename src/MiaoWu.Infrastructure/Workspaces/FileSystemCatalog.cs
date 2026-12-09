@@ -148,6 +148,17 @@ namespace MiaoWu.Infrastructure.Workspaces
                 throw new ArgumentException("目录路径不能为空。", nameof(directoryPath));
             }
 
+            // "C:" / "D:" 是「该盘的当前目录」：Path.GetFullPath 会把它展开成进程在该盘上的
+            // 工作目录（例如 C:\Users\xxx），后面的根目录判断就再也拦不住，会把那个目录整棵
+            // 移进回收站。必须在展开之前按原样拦下。
+            string trimmed = directoryPath.Trim();
+            if (trimmed.Length == 2
+                && trimmed[1] == ':'
+                && ((trimmed[0] >= 'A' && trimmed[0] <= 'Z') || (trimmed[0] >= 'a' && trimmed[0] <= 'z')))
+            {
+                throw new InvalidOperationException("不能删除磁盘根目录。");
+            }
+
             string target = Path.GetFullPath(directoryPath);
             string normalized = target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             string root = Path.GetPathRoot(target);

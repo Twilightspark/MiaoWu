@@ -20,6 +20,8 @@ namespace MiaoWu.App.Views
 
         private MarketViewModel _viewModel;
         private bool _wasDetailOpen;
+        private SkillRowViewModel _mouseDeleteRow;
+        private DateTime _mouseDeleteAt;
 
         public MarketPageView()
         {
@@ -108,6 +110,61 @@ namespace MiaoWu.App.Views
         private void OnImportMenuClick(object sender, RoutedEventArgs e)
         {
             OpenMenu(sender as Button);
+        }
+
+        /// <summary>
+        /// 卡片上的删除图标：在按下阶段截住，避免 ListBoxItem 先选中卡片、把详情弹窗盖在
+        /// 确认框下面。删除本身仍由 ViewModel 走二次确认。
+        /// </summary>
+        private void OnDeleteSkillPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left)
+            {
+                return;
+            }
+
+            var row = (sender as Button)?.DataContext as SkillRowViewModel;
+            if (row == null)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            _mouseDeleteRow = row;
+            _mouseDeleteAt = DateTime.UtcNow;
+            ExecuteDelete(row);
+        }
+
+        /// <summary>键盘 Space / Enter 走 Click；鼠标已在下按阶段处理过时不再重复。</summary>
+        private void OnDeleteSkillClick(object sender, RoutedEventArgs e)
+        {
+            var row = (sender as Button)?.DataContext as SkillRowViewModel;
+            if (row == null)
+            {
+                return;
+            }
+
+            if (ReferenceEquals(_mouseDeleteRow, row)
+                && (DateTime.UtcNow - _mouseDeleteAt).TotalMilliseconds < 500)
+            {
+                _mouseDeleteRow = null;
+                return;
+            }
+
+            ExecuteDelete(row);
+        }
+
+        private void ExecuteDelete(SkillRowViewModel row)
+        {
+            if (_viewModel == null || row == null)
+            {
+                return;
+            }
+
+            if (_viewModel.DeleteSkillCommand.CanExecute(row))
+            {
+                _viewModel.DeleteSkillCommand.Execute(row);
+            }
         }
 
         /// <summary>

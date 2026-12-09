@@ -205,6 +205,13 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal(ScheduleRepeatMode.Custom, counted.Mode);
             Assert.Contains("COUNT=3", counted.CustomRule);
 
+            // 多时刻规则表单表达不全：必须原样留在自定义模式，保存时不能吞掉其余时刻。
+            string multi = "DTSTART:20261121T093000\n"
+                + "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYTIME=09:30,10:00,10:30,11:00,11:30,13:00,13:30,14:00,14:30";
+            ScheduleRuleDraft many = ScheduleRuleDraft.FromRule(multi, Now);
+            Assert.Equal(ScheduleRepeatMode.Custom, many.Mode);
+            Assert.Equal(multi, many.Build(Now));
+
             ScheduleRuleDraft invalid = ScheduleRuleDraft.FromRule("不是规则", Now);
             Assert.Equal(ScheduleRepeatMode.Custom, invalid.Mode);
         }

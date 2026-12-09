@@ -183,6 +183,27 @@ namespace MiaoWu.Core.Skills
         public SkillDescriptor Skill { get; set; }
     }
 
+    /// <summary>删除技能池技能的结果。</summary>
+    public enum SkillDeleteStatus
+    {
+        Deleted = 0,
+        PresetSkill = 1,
+        InvalidSource = 2,
+        Failed = 3
+    }
+
+    public sealed class SkillDeleteResult
+    {
+        public SkillDeleteStatus Status { get; set; }
+
+        public string Name { get; set; }
+
+        public string Message { get; set; }
+
+        /// <summary>连同母本一起删掉的已激活副本数量（用户级 / 各工作区）。</summary>
+        public int RemovedCopies { get; set; }
+    }
+
     /// <summary>激活 / 取消激活的结果。</summary>
     public enum SkillActivationStatus
     {
@@ -285,6 +306,13 @@ namespace MiaoWu.Core.Skills
 
         /// <summary>删除目标技能目录里的同名副本；池内母本不动。</summary>
         SkillActivationResult Deactivate(SkillDescriptor skill, string targetSkillsDirectory);
+
+        /// <summary>
+        /// 删除技能池里的母本，以及 <paramref name="copyDirectories"/> 里全部同名副本
+        /// （用户级目录 + 各工作区的 <c>.miaowu\skills</c>）。预设技能拒绝删除，
+        /// 避免应用下次启动又把它释放回来。
+        /// </summary>
+        SkillDeleteResult DeleteFromPool(SkillDescriptor skill, IEnumerable<string> copyDirectories);
 
         /// <summary>按严格 UTF-8 读取正文；不可读时抛出 <see cref="System.IO.InvalidDataException"/>。</summary>
         string ReadBody(SkillDescriptor skill);

@@ -155,6 +155,26 @@ namespace MiaoWu.Infrastructure.Skills
                 set.Add(normalized);
             }
 
+            // 状态没变就不要写：删除技能后的清理会遍历全部工作区，
+            // 不应给本来没有 skills.json 的工作区凭空创建一份空名单。
+            if (set.Count == disabled.Count)
+            {
+                bool unchanged = true;
+                foreach (string item in disabled)
+                {
+                    if (!set.Contains(item))
+                    {
+                        unchanged = false;
+                        break;
+                    }
+                }
+
+                if (unchanged)
+                {
+                    return true;
+                }
+            }
+
             return WriteDisabled(workspaceRoot, set);
         }
 
@@ -722,6 +742,143 @@ namespace MiaoWu.Infrastructure.Skills
                 Name = name,
                 Message = "已取消激活「" + name + "」。"
             };
+        }
+
+        public SkillDeleteResult DeleteFromPool(SkillDescriptor skill, IEnumerable<string> copyDirectories)
+        {
+            if (skill == null)
+            {
+                return new SkillDeleteResult
+                {
+                    Status = SkillDeleteStatus.InvalidSource,
+                    Message = "技能不存在。"
+                };
+            }
+
+            if (skill.Source != SkillSource.Pool)
+            {
+                return new SkillDeleteResult
+                {
+                    Status = SkillDeleteStatus.InvalidSource,
+                    Name = skill.Name,
+                    Message = "只能删除技能池里的技能。"
+                };
+            }
+
+            if (skill.IsPreset)
+            {
+                return new SkillDeleteResult
+                {
+                    Status = SkillDeleteStatus.PresetSkill,
+                    Name = skill.Name,
+                    Message = "预设技能随应用提供，不能删除；可以在技能详情里停用它。"
+                };
+            }
+
+            string name = NormalizeActivationName(skill);
+            string master;
+            if (name == null
+                || string.IsNullOrWhiteSpace(SkillPoolDirectory)
+                || !TryResolveActivationTarget(skill, SkillPoolDirectory, name, out master))
+            {
+                return new SkillDeleteResult
+                {
+                    Status = SkillDeleteStatus.Failed,
+                    Name = name,
+                    Message = "技能池目录不可用。"
+                };
+            }
+
+            // 用户级与各工作区的同名副本一起清掉，避免母本删了、模型还能从副本加载。
+            var targets = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { master };
+            if (copyDirectories != null)
+            {
+                foreach (string directory in copyDirectories)
+                {
+                    string target;
+                    if (TryResolveActivationTarget(skill, directory, name, out target) && seen.Add(target))
+                    {
+                        targets.Add(target);
+                    }
+                }
+            }
+
+            string failure = null;
+            try
+            {
+                RemoveSkillPath(master);
+            }
+            catch (Exception exception)
+            {
+                failure = exception.Message;
+            }
+
+            int removedCopies = 0;
+            int copyFailures = 0;
+            foreach (string target in targets)
+            {
+                try
+                {
+                    if (RemoveSkillPath(target))
+                    {
+                        removedCopies++;
+                    }
+                }
+                catch (Exception)
+                {
+                    copyFailures++;
+                }
+            }
+
+            if (Directory.Exists(master) || File.Exists(master))
+            {
+                return new SkillDeleteResult
+                {
+                    Status = SkillDeleteStatus.Failed,
+                    Name = name,
+                    RemovedCopies = removedCopies,
+                    Message = "删除失败：" + (string.IsNullOrWhiteSpace(failure) ? "技能池目录不可写。" : failure)
+                };
+            }
+
+            if (copyFailures > 0)
+            {
+                return new SkillDeleteResult
+                {
+                    Status = SkillDeleteStatus.Failed,
+                    Name = name,
+                    RemovedCopies = removedCopies,
+                    Message = "已从技能池删除，但另有 " + copyFailures + " 处已激活副本未能删除，请手动检查技能目录。"
+                };
+            }
+
+            return new SkillDeleteResult
+            {
+                Status = SkillDeleteStatus.Deleted,
+                Name = name,
+                RemovedCopies = removedCopies,
+                Message = removedCopies > 0
+                    ? "已删除「" + name + "」，并清理 " + removedCopies + " 处已激活副本。"
+                    : "已删除「" + name + "」。"
+            };
+        }
+
+        private static bool RemoveSkillPath(string path)
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+                return true;
+            }
+
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                return true;
+            }
+
+            return false;
         }
 
         private void CopySkillFolder(SkillDescriptor skill, string target)

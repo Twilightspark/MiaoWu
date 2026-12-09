@@ -77,6 +77,78 @@ namespace MiaoWu.Tests.Tools
         }
 
         [Fact]
+        public void IanaTimeZoneIdIsResolved()
+        {
+            // 模型习惯写 IANA 名；.NET Framework 只认 Windows 名，必须经映射后按 +08 解释。
+            ScheduleRecurrence rule = ScheduleRecurrence.Parse(
+                "DTSTART;TZID=Asia/Shanghai:20261121T090000\nRRULE:FREQ=DAILY");
+
+            Assert.Equal(new DateTime(2026, 11, 21, 1, 0, 0, DateTimeKind.Utc), rule.Start.UtcDateTime);
+            DateTimeOffset? next = rule.FirstOnOrAfter(_clock.Now);
+            Assert.NotNull(next);
+            Assert.Equal(new DateTimeOffset(2026, 11, 21, 9, 0, 0, TimeSpan.FromHours(8)), next.Value);
+        }
+
+        [Fact]
+        public void ByTimeListCoversTheWholeDayInOneRule()
+        {
+            // A 股盘中：工作日 09:30–14:30 每半小时，午休 12 点不跑，共 9 次。
+            // BYTIME 精确列出时刻，避免 BYHOUR/BYMINUTE 网格多出 09:00。
+            ScheduleRecurrence rule = ScheduleRecurrence.Parse(
+                "DTSTART;TZID=China Standard Time:20261207T093000\n"
+                + "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;"
+                + "BYTIME=09:30,10:00,10:30,11:00,11:30,13:00,13:30,14:00,14:30");
+
+            var expected = new[]
+            {
+                new DateTimeOffset(2026, 12, 7, 9, 30, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 10, 30, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 11, 0, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 11, 30, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 13, 0, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 13, 30, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 14, 0, 0, TimeSpan.FromHours(8)),
+                new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.FromHours(8))
+            };
+
+            DateTimeOffset cursor = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.FromHours(8));
+            for (int i = 0; i < expected.Length; i++)
+            {
+                DateTimeOffset? next = rule.NextAfter(cursor);
+                Assert.NotNull(next);
+                Assert.Equal(expected[i], next.Value);
+                cursor = next.Value;
+            }
+
+            // 当天最后一次之后跳到下一个工作日 09:30，而不是重新从 09:00 开始。
+            DateTimeOffset? tomorrow = rule.NextAfter(cursor);
+            Assert.NotNull(tomorrow);
+            Assert.Equal(new DateTimeOffset(2026, 12, 8, 9, 30, 0, TimeSpan.FromHours(8)), tomorrow.Value);
+            Assert.Contains("09:30", rule.Describe());
+            Assert.Contains("14:30", rule.Describe());
+        }
+
+        [Fact]
+        public void HourAndMinuteListsFormAGrid()
+        {
+            // BYHOUR × BYMINUTE 的网格语义：DTSTART 只决定起点，之后每天都含网格的全部时刻。
+            ScheduleRecurrence rule = ScheduleRecurrence.Parse(
+                "DTSTART;TZID=China Standard Time:20261207T093000\n"
+                + "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9,10;BYMINUTE=0,30");
+
+            DateTimeOffset? first = rule.NextAfter(
+                new DateTimeOffset(2026, 12, 7, 9, 0, 0, TimeSpan.FromHours(8)));
+            Assert.NotNull(first);
+            Assert.Equal(new DateTimeOffset(2026, 12, 7, 9, 30, 0, TimeSpan.FromHours(8)), first.Value);
+
+            DateTimeOffset? nextDay = rule.NextAfter(
+                new DateTimeOffset(2026, 12, 7, 10, 30, 0, TimeSpan.FromHours(8)));
+            Assert.NotNull(nextDay);
+            Assert.Equal(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.FromHours(8)), nextDay.Value);
+        }
+
+        [Fact]
         public void CountAndUntilStopTheSeries()
         {
             ScheduleRecurrence counted = ScheduleRecurrence.Parse(
@@ -152,6 +224,10 @@ namespace MiaoWu.Tests.Tools
         [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYDAY=MO", "invalid_rrule")]
         [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;INTERVAL=0", "invalid_rrule")]
         [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYSETPOS=1", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYHOUR=9,24", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYMINUTE=0,", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYTIME=09:60", "invalid_rrule")]
+        [InlineData("DTSTART;TZID=China Standard Time:20261121T090000\nRRULE:FREQ=DAILY;BYTIME=09:30;BYHOUR=9", "invalid_rrule")]
         public void InvalidRulesAreRejected(string rule, string code)
         {
             ScheduleException error = Assert.Throws<ScheduleException>(() => ScheduleRecurrence.Parse(rule));
@@ -346,6 +422,35 @@ namespace MiaoWu.Tests.Tools
                 Assert.Contains("已创建定时任务", result.Content);
                 Assert.Contains("日报", result.Content);
                 Assert.Single(service.List(true));
+            }
+        }
+
+        [Fact]
+        public async Task CreateToolAcceptsIanaZoneAndByTimeList()
+        {
+            // stock 工作区第一条问答的原始失败组合：IANA 时区 + 一天多个时刻。
+            using (ScheduleService service = CreateService())
+            {
+                ToolResult result = await new ScheduleCreateTool(service).ExecuteAsync(
+                    Call(ToolNames.ScheduleCreate,
+                        "{\"title\":\"A股ETF｜盘中巡检\",\"prompt\":\"巡检\","
+                        + "\"rrule\":\"DTSTART;TZID=Asia/Shanghai:20261123T093000\\n"
+                        + "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;"
+                        + "BYTIME=09:30,10:00,10:30,11:00,11:30,13:00,13:30,14:00,14:30\","
+                        + "\"target\":\"new_once\"}"),
+                    new ToolContext { SessionId = "s1", WorkspaceId = "w1" },
+                    CancellationToken.None);
+
+                Assert.Equal(ToolResultStatus.Succeeded, result.Status);
+                Assert.Contains("已创建定时任务", result.Content);
+                Assert.Contains("09:30", result.Content);
+                Assert.Contains("14:30", result.Content);
+
+                ScheduleDefinition created = Assert.Single(service.List(true));
+                Assert.NotNull(created.NextRunAt);
+                Assert.Equal(
+                    new DateTimeOffset(2026, 11, 23, 9, 30, 0, TimeSpan.FromHours(8)),
+                    created.NextRunAt.Value);
             }
         }
 

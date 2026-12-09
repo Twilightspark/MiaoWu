@@ -206,6 +206,8 @@ namespace MiaoWu.Core.Agents.Schedules
     /// <summary>
     /// RFC 5545 子集：DTSTART 一行 + RRULE 一行，支持 DAILY / WEEKLY / MONTHLY，
     /// INTERVAL、BYDAY（周几）、BYHOUR、BYMINUTE、COUNT、UNTIL。按本地时间触发。
+    /// BYHOUR / BYMINUTE 接受逗号列表并取笛卡尔积；BYTIME 是 MiaoWu 扩展，
+    /// 用逗号列出的精确时刻表达任意集合。一个周期内可发生多次。
     /// </summary>
     public sealed class ScheduleRecurrence
     {
@@ -220,8 +222,7 @@ namespace MiaoWu.Core.Agents.Schedules
             string frequency,
             int interval,
             IReadOnlyList<DayOfWeek> byDay,
-            int hour,
-            int minute,
+            IReadOnlyList<TimeSpan> times,
             int? count,
             DateTimeOffset? until)
         {
@@ -229,8 +230,9 @@ namespace MiaoWu.Core.Agents.Schedules
             Frequency = frequency;
             Interval = interval;
             ByDay = byDay;
-            Hour = hour;
-            Minute = minute;
+            Times = times;
+            Hour = times[0].Hours;
+            Minute = times[0].Minutes;
             Count = count;
             Until = until;
         }
@@ -244,8 +246,16 @@ namespace MiaoWu.Core.Agents.Schedules
 
         public IReadOnlyList<DayOfWeek> ByDay { get; }
 
+        /// <summary>
+        /// 一个周期内的所有时刻（升序、去重）：由 BYTIME 精确列表，或 BYHOUR × BYMINUTE 的网格得到；
+        /// 两者都不写时就是 DTSTART 的时刻。一个周期可发生多次。
+        /// </summary>
+        public IReadOnlyList<TimeSpan> Times { get; }
+
+        /// <summary>第一个时刻的小时，保留给只能表达单一时刻的表单与摘要。</summary>
         public int Hour { get; }
 
+        /// <summary>第一个时刻的分钟，保留给只能表达单一时刻的表单与摘要。</summary>
         public int Minute { get; }
 
         public int? Count { get; }
@@ -339,18 +349,39 @@ namespace MiaoWu.Core.Agents.Schedules
             foreach (string key in parts.Keys)
             {
                 if (key != "FREQ" && key != "INTERVAL" && key != "BYDAY" && key != "BYHOUR"
-                    && key != "BYMINUTE" && key != "COUNT" && key != "UNTIL")
+                    && key != "BYMINUTE" && key != "BYTIME" && key != "COUNT" && key != "UNTIL")
                 {
                     throw new ScheduleException(
                         "invalid_rrule",
-                        "不支持的 RRULE 字段：" + key + "（只支持 INTERVAL / BYDAY / BYHOUR / BYMINUTE / COUNT / UNTIL）。");
+                        "不支持的 RRULE 字段：" + key
+                            + "（只支持 INTERVAL / BYDAY / BYHOUR / BYMINUTE / BYTIME / COUNT / UNTIL）。");
                 }
             }
 
             int interval = ParseInt(parts, "INTERVAL", 1, 1, 365);
             int? count = parts.ContainsKey("COUNT") ? ParseInt(parts, "COUNT", 1, 1, MaxCount) : (int?)null;
-            int hour = parts.ContainsKey("BYHOUR") ? ParseInt(parts, "BYHOUR", 0, 0, 23) : start.Hour;
-            int minute = parts.ContainsKey("BYMINUTE") ? ParseInt(parts, "BYMINUTE", 0, 0, 59) : start.Minute;
+            IReadOnlyList<TimeSpan> times;
+            if (parts.ContainsKey("BYTIME"))
+            {
+                if (parts.ContainsKey("BYHOUR") || parts.ContainsKey("BYMINUTE"))
+                {
+                    throw new ScheduleException(
+                        "invalid_rrule",
+                        "BYTIME 不能与 BYHOUR / BYMINUTE 同时使用；要精确时刻列表就只用 BYTIME。");
+                }
+
+                times = ParseTimes(parts["BYTIME"]);
+            }
+            else
+            {
+                IReadOnlyList<int> hours = parts.ContainsKey("BYHOUR")
+                    ? ParseIntList(parts, "BYHOUR", 0, 23)
+                    : new[] { start.Hour };
+                IReadOnlyList<int> minutes = parts.ContainsKey("BYMINUTE")
+                    ? ParseIntList(parts, "BYMINUTE", 0, 59)
+                    : new[] { start.Minute };
+                times = BuildTimeGrid(hours, minutes);
+            }
 
             var byDay = new List<DayOfWeek>();
             if (parts.ContainsKey("BYDAY"))
@@ -398,7 +429,7 @@ namespace MiaoWu.Core.Agents.Schedules
                 until = parsed;
             }
 
-            return new ScheduleRecurrence(start, frequency, interval, byDay, hour, minute, count, until);
+            return new ScheduleRecurrence(start, frequency, interval, byDay, times, count, until);
         }
 
         /// <summary>严格晚于 <paramref name="after"/> 的下一次触发；没有后续时返回 null。</summary>
@@ -506,7 +537,7 @@ namespace MiaoWu.Core.Agents.Schedules
             if (Frequency == "DAILY")
             {
                 DateTime date = Start.Date.AddDays(periodIndex * Interval);
-                list.Add(At(date));
+                AppendTimes(list, date);
                 return list;
             }
 
@@ -519,7 +550,7 @@ namespace MiaoWu.Core.Agents.Schedules
                     DateTime date = weekStart.AddDays(offset);
                     if (ContainsDay(ByDay, date.DayOfWeek))
                     {
-                        list.Add(At(date));
+                        AppendTimes(list, date);
                     }
                 }
 
@@ -528,13 +559,22 @@ namespace MiaoWu.Core.Agents.Schedules
 
             DateTime firstOfMonth = new DateTime(Start.Year, Start.Month, 1).AddMonths(periodIndex * Interval);
             int day = Math.Min(Start.Day, DateTime.DaysInMonth(firstOfMonth.Year, firstOfMonth.Month));
-            list.Add(At(firstOfMonth.AddDays(day - 1)));
+            AppendTimes(list, firstOfMonth.AddDays(day - 1));
             return list;
         }
 
-        private DateTimeOffset At(DateTime date)
+        /// <summary>把该周期的全部时刻按时间顺序追加到同一周期里。</summary>
+        private void AppendTimes(List<DateTimeOffset> list, DateTime date)
         {
-            DateTime local = new DateTime(date.Year, date.Month, date.Day, Hour, Minute, 0, DateTimeKind.Unspecified);
+            for (int i = 0; i < Times.Count; i++)
+            {
+                list.Add(At(date, Times[i].Hours, Times[i].Minutes));
+            }
+        }
+
+        private DateTimeOffset At(DateTime date, int hour, int minute)
+        {
+            DateTime local = new DateTime(date.Year, date.Month, date.Day, hour, minute, 0, DateTimeKind.Unspecified);
             return new DateTimeOffset(local, Start.Offset);
         }
 
@@ -599,17 +639,12 @@ namespace MiaoWu.Core.Agents.Schedules
             // DTSTART 带 TZID 时按该时区解释墙上时间；以前直接 ToLocalTime() 会把
             // Asia/Tokyo 的 09:00 当成北京时间 09:00，静默差一小时。
             TimeZoneInfo zone;
-            try
-            {
-                zone = TimeZoneInfo.FindSystemTimeZoneById(tzid);
-            }
-            catch (Exception exception) when (
-                exception is TimeZoneNotFoundException
-                || exception is InvalidTimeZoneException)
+            if (!ScheduleTimeZones.TryResolve(tzid, out zone))
             {
                 throw new ScheduleException(
                     "invalid_rrule",
-                    "无法识别时区：" + tzid + "。可以省略 TZID（按本机时区），或改成 UTC（时间末尾加 Z）。");
+                    "无法识别时区：" + tzid + "。可用 " + ScheduleTimeZones.DescribeSupported()
+                        + "；也可以省略 TZID（按本机时区），或把时间改成 UTC（末尾加 Z）。");
             }
 
             DateTime wall = DateTime.SpecifyKind(parsed.DateTime, DateTimeKind.Unspecified);
@@ -668,6 +703,137 @@ namespace MiaoWu.Core.Agents.Schedules
             return false;
         }
 
+        /// <summary>
+        /// 解析 BYTIME 的精确时刻列表（MiaoWu 扩展）：<c>BYTIME=09:30,10:00,13:00</c>。
+        /// 用于「一天里只在任意几个时点运行」——BYHOUR × BYMINUTE 的网格表达不了这种集合。
+        /// </summary>
+        private static IReadOnlyList<TimeSpan> ParseTimes(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                throw new ScheduleException("invalid_rrule", "BYTIME 不能为空。");
+            }
+
+            var values = new List<TimeSpan>();
+            string[] segments = raw.Split(',');
+            for (int i = 0; i < segments.Length; i++)
+            {
+                string segment = segments[i].Trim();
+                int hour;
+                int minute;
+                if (!TryParseTimeOfDay(segment, out hour, out minute))
+                {
+                    throw new ScheduleException(
+                        "invalid_rrule",
+                        "BYTIME 必须是 HH:mm 形式的时刻列表（逗号分隔，00:00–23:59），收到：" + raw + "。");
+                }
+
+                var time = new TimeSpan(hour, minute, 0);
+                if (!values.Contains(time))
+                {
+                    values.Add(time);
+                }
+            }
+
+            values.Sort();
+            return values;
+        }
+
+        private static bool TryParseTimeOfDay(string text, out int hour, out int minute)
+        {
+            hour = 0;
+            minute = 0;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            string[] parts = text.Split(':');
+            if (parts.Length == 2)
+            {
+                return int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out hour)
+                    && int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out minute)
+                    && hour >= 0 && hour <= 23
+                    && minute >= 0 && minute <= 59;
+            }
+
+            // 也接受 0930 / 930 这种紧凑写法。
+            string digits = text.Trim();
+            if (digits.Length == 3 || digits.Length == 4)
+            {
+                string h = digits.Substring(0, digits.Length - 2);
+                string m = digits.Substring(digits.Length - 2);
+                return int.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out hour)
+                    && int.TryParse(m, NumberStyles.Integer, CultureInfo.InvariantCulture, out minute)
+                    && hour >= 0 && hour <= 23
+                    && minute >= 0 && minute <= 59;
+            }
+
+            return false;
+        }
+
+        /// <summary>BYHOUR × BYMINUTE 的笛卡尔积，按时间排序。</summary>
+        private static IReadOnlyList<TimeSpan> BuildTimeGrid(
+            IReadOnlyList<int> hours,
+            IReadOnlyList<int> minutes)
+        {
+            var values = new List<TimeSpan>();
+            for (int h = 0; h < hours.Count; h++)
+            {
+                for (int m = 0; m < minutes.Count; m++)
+                {
+                    var time = new TimeSpan(hours[h], minutes[m], 0);
+                    if (!values.Contains(time))
+                    {
+                        values.Add(time);
+                    }
+                }
+            }
+
+            values.Sort();
+            return values;
+        }
+
+        /// <summary>
+        /// 解析逗号分隔的整数列表（BYHOUR / BYMINUTE）。升序、去重；空项与越界都按 invalid_rrule 拒绝。
+        /// </summary>
+        private static IReadOnlyList<int> ParseIntList(
+            IDictionary<string, string> parts,
+            string key,
+            int min,
+            int max)
+        {
+            string raw;
+            if (!parts.TryGetValue(key, out raw) || string.IsNullOrWhiteSpace(raw))
+            {
+                throw new ScheduleException("invalid_rrule", key + " 不能为空。");
+            }
+
+            var values = new List<int>();
+            string[] segments = raw.Split(',');
+            for (int i = 0; i < segments.Length; i++)
+            {
+                string segment = segments[i].Trim();
+                int value;
+                if (!int.TryParse(segment, NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+                    || value < min
+                    || value > max)
+                {
+                    throw new ScheduleException(
+                        "invalid_rrule",
+                        key + " 必须是 " + min + "–" + max + " 的整数（可用逗号列多个），收到：" + raw + "。");
+                }
+
+                if (!values.Contains(value))
+                {
+                    values.Add(value);
+                }
+            }
+
+            values.Sort();
+            return values;
+        }
+
         private static int ParseInt(
             IDictionary<string, string> parts,
             string key,
@@ -718,8 +884,7 @@ namespace MiaoWu.Core.Agents.Schedules
                     ? (Interval == 1 ? "每周" : "每 " + Interval + " 周")
                     : (Interval == 1 ? "每月" : "每 " + Interval + " 个月");
 
-            string time = Hour.ToString("00", CultureInfo.InvariantCulture)
-                + ":" + Minute.ToString("00", CultureInfo.InvariantCulture);
+            string time = DescribeTimes();
             if (Frequency == "WEEKLY")
             {
                 var names = new List<string>();
@@ -746,6 +911,31 @@ namespace MiaoWu.Core.Agents.Schedules
             }
 
             return span;
+        }
+
+        /// <summary>摘要里的时刻：单个时刻写成 HH:mm，多时刻按“、”连接（超过 12 个折叠）。</summary>
+        private string DescribeTimes()
+        {
+            int total = Times.Count;
+            if (total == 1)
+            {
+                return FormatTimeOfDay(Times[0]);
+            }
+
+            var parts = new List<string>();
+            for (int i = 0; i < Times.Count && i < 12; i++)
+            {
+                parts.Add(FormatTimeOfDay(Times[i]));
+            }
+
+            string text = string.Join("、", parts.ToArray());
+            return Times.Count > 12 ? text + " 等 " + total + " 个时刻" : text;
+        }
+
+        private static string FormatTimeOfDay(TimeSpan time)
+        {
+            return time.Hours.ToString("00", CultureInfo.InvariantCulture)
+                + ":" + time.Minutes.ToString("00", CultureInfo.InvariantCulture);
         }
     }
 }

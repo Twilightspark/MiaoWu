@@ -294,7 +294,7 @@
 |---|---|---|---|
 | `title` | string | 是 | 任务名，≤ 200 字符 |
 | `prompt` | string | 是 | 到点作为用户消息投递的内容，≤ 8000 字符 |
-| `rrule` | string | 是 | `DTSTART` 一行 + `RRULE` 一行 |
+| `rrule` | string | 是 | `DTSTART` 一行 + `RRULE` 一行；多时刻用 `BYTIME=09:30,10:00`（精确列表）或 `BYHOUR` / `BYMINUTE` 网格，一条任务覆盖一天多个时点 |
 | `target` | string | 否 | `this_session`（默认）/ `new_once` / `new` |
 
 返回：任务 id、规则摘要、目标、执行模型 / 推理等级、状态、下次触发时间、内容摘要。

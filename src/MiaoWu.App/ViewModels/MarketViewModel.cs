@@ -12,6 +12,29 @@ using MiaoWu.Core.Skills;
 
 namespace MiaoWu.App.ViewModels
 {
+    /// <summary>能力市场筛选：全部 / 全局（用户级激活）/ 工作区激活 / 未激活。</summary>
+    public enum MarketFilter
+    {
+        All = 0,
+        Global = 1,
+        Workspace = 2,
+        Inactive = 3
+    }
+
+    /// <summary>筛选 chip 的绑定项。</summary>
+    public sealed class MarketFilterOption
+    {
+        public MarketFilterOption(MarketFilter filter, string label)
+        {
+            Filter = filter;
+            Label = label;
+        }
+
+        public MarketFilter Filter { get; }
+
+        public string Label { get; }
+    }
+
     /// <summary>能力市场卡片：技能池里的一条技能，激活状态只读，写动作回到页面。</summary>
     public sealed class SkillRowViewModel : ObservableObject
     {
@@ -40,7 +63,10 @@ namespace MiaoWu.App.ViewModels
             get { return Model.Description; }
         }
 
-        /// <summary>卡片右上角的来源标签：预设 / 用户级 / 工作区 / 只在技能池。</summary>
+        /// <summary>
+        /// 技能来源：预设 / 用户级 / 工作区 / 只在技能池。卡片右上角不再显示这枚标签，
+        /// 来源只在详情弹窗里看；这里保留给筛选、排序、读屏名与离屏快照探针。
+        /// </summary>
         public string SourceLabel
         {
             get
@@ -73,6 +99,12 @@ namespace MiaoWu.App.ViewModels
         public bool IsValid
         {
             get { return Model.IsValid; }
+        }
+
+        /// <summary>用户自己导入进技能池的技能可以删除；预设技能由应用释放，只能停用。</summary>
+        public bool CanDelete
+        {
+            get { return Model.Source == SkillSource.Pool && !Model.IsPreset; }
         }
 
         public bool HasWarning
@@ -414,6 +446,7 @@ namespace MiaoWu.App.ViewModels
         private readonly IDialogService _dialogs;
         private readonly Action<string> _openPath;
         private readonly Action<string> _openFolder;
+        private readonly Action<string, string> _showToast;
 
         private readonly List<SkillRowViewModel> _all = new List<SkillRowViewModel>();
         private IReadOnlyList<SkillDiagnostic> _catalogDiagnostics;
@@ -423,6 +456,17 @@ namespace MiaoWu.App.ViewModels
         private bool _isOpen;
         private bool _disposed;
 
+        /// <summary>筛选 tag 的顺序与文案：默认「全部」。</summary>
+        private static readonly MarketFilterOption[] FilterOptions =
+        {
+            new MarketFilterOption(MarketFilter.All, "全部"),
+            new MarketFilterOption(MarketFilter.Global, "全局"),
+            new MarketFilterOption(MarketFilter.Workspace, "工作区"),
+            new MarketFilterOption(MarketFilter.Inactive, "未激活")
+        };
+
+        private MarketFilterOption _selectedFilter = FilterOptions[0];
+
         public MarketViewModel(
             ISkillCatalogService catalog,
             Func<IReadOnlyList<SkillWorkspaceTarget>> workspaces,
@@ -430,7 +474,8 @@ namespace MiaoWu.App.ViewModels
             IFilePicker filePicker,
             IDialogService dialogs,
             Action<string> openPath,
-            Action<string> openFolder)
+            Action<string> openFolder,
+            Action<string, string> showToast = null)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _workspaces = workspaces ?? (() => new SkillWorkspaceTarget[0]);
@@ -439,11 +484,19 @@ namespace MiaoWu.App.ViewModels
             _dialogs = dialogs;
             _openPath = openPath;
             _openFolder = openFolder;
+            _showToast = showToast;
 
             Items = new ObservableCollection<SkillRowViewModel>();
 
             ImportCommand = new RelayCommand(Import);
             ImportZipCommand = new RelayCommand(ImportZip);
+            DeleteSkillCommand = new RelayCommand(
+                parameter => DeleteSkill(parameter as SkillRowViewModel),
+                parameter =>
+                {
+                    var row = parameter as SkillRowViewModel;
+                    return row != null && row.CanDelete;
+                });
             ClearSearchCommand = new RelayCommand(() => SearchText = string.Empty);
             RefreshCommand = new RelayCommand(() => Reload(Selected == null ? null : Selected.Key));
             CollapseCommand = new RelayCommand(() => Selected = null, () => Selected != null);
@@ -484,10 +537,30 @@ namespace MiaoWu.App.ViewModels
             {
                 if (SetProperty(ref _searchText, value ?? string.Empty))
                 {
-                    ApplySearch(null);
-                    OnPropertyChanged(nameof(ShowEmptyImport));
-                    OnPropertyChanged(nameof(ShowEmptyClear));
+                    ApplyFilter(null);
                 }
+            }
+        }
+
+        /// <summary>筛选 tag：全部 / 全局 / 工作区 / 未激活；与搜索词叠加过滤。</summary>
+        public IReadOnlyList<MarketFilterOption> Filters
+        {
+            get { return FilterOptions; }
+        }
+
+        public MarketFilterOption SelectedFilter
+        {
+            get { return _selectedFilter; }
+            set
+            {
+                if (value == null || ReferenceEquals(_selectedFilter, value))
+                {
+                    return;
+                }
+
+                _selectedFilter = value;
+                OnPropertyChanged(nameof(SelectedFilter));
+                ApplyFilter(null);
             }
         }
 
@@ -545,6 +618,11 @@ namespace MiaoWu.App.ViewModels
                     return "没有匹配的技能";
                 }
 
+                if (IsFilterActive)
+                {
+                    return "没有符合条件的技能";
+                }
+
                 return "技能池还是空的";
             }
         }
@@ -558,13 +636,23 @@ namespace MiaoWu.App.ViewModels
                     return "没有匹配「" + _searchText.Trim() + "」的技能。清除搜索后再试。";
                 }
 
-                return "导入一个带 SKILL.md 的文件夹或 ZIP 技能包；技能放进技能池后，按需激活到用户级或某个工作区。";
+                switch (_selectedFilter.Filter)
+                {
+                    case MarketFilter.Global:
+                        return "还没有全局激活的技能。打开技能详情，开启「用户级激活」后它会对所有工作区生效。";
+                    case MarketFilter.Workspace:
+                        return "还没有在工作区里激活的技能。打开技能详情，在「工作区级激活」里逐个打开。";
+                    case MarketFilter.Inactive:
+                        return "技能池里的技能都已经激活了。";
+                    default:
+                        return "导入一个带 SKILL.md 的文件夹或 ZIP 技能包；技能放进技能池后，按需激活到用户级或某个工作区。";
+                }
             }
         }
 
         public bool ShowEmptyImport
         {
-            get { return string.IsNullOrWhiteSpace(_searchText); }
+            get { return string.IsNullOrWhiteSpace(_searchText) && !IsFilterActive; }
         }
 
         public bool ShowEmptyClear
@@ -575,6 +663,12 @@ namespace MiaoWu.App.ViewModels
         public bool ShowEmptyBrand
         {
             get { return string.IsNullOrWhiteSpace(_searchText); }
+        }
+
+        /// <summary>当前是否按筛选 chip 过滤（「全部」以外）。</summary>
+        public bool IsFilterActive
+        {
+            get { return _selectedFilter.Filter != MarketFilter.All; }
         }
 
         public string LoadError
@@ -599,6 +693,9 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand ImportZipCommand { get; }
 
+        /// <summary>卡片 hover 删除：只对用户导入的技能有效，先走确认弹窗。</summary>
+        public RelayCommand DeleteSkillCommand { get; }
+
         public RelayCommand ClearSearchCommand { get; }
 
         public RelayCommand RefreshCommand { get; }
@@ -616,6 +713,7 @@ namespace MiaoWu.App.ViewModels
             Selected = null;
             _searchText = string.Empty;
             OnPropertyChanged(nameof(SearchText));
+            ResetFilter();
             Reload(null);
         }
 
@@ -651,7 +749,7 @@ namespace MiaoWu.App.ViewModels
                 }
             }
 
-            ApplySearch(keep);
+            ApplyFilter(keep);
             OnPropertyChanged(nameof(HasNoItems));
             OnPropertyChanged(nameof(ShowEmpty));
             OnPropertyChanged(nameof(EmptyTitle));
@@ -742,6 +840,9 @@ namespace MiaoWu.App.ViewModels
             row.RefreshActivation(
                 _catalog.IsActivated(row.Model, _catalog.UserSkillsDirectory),
                 CountWorkspaceActivations(row.Model, workspaceDirectories));
+
+            // 激活状态变了，当前筛选下这一行可能不再属于本组：重新过滤并保留仍可见的选中项。
+            ApplyFilter(row.Key);
             if (_detail != null && ReferenceEquals(_detail.Row, row))
             {
                 _detail.RefreshActivation();
@@ -761,7 +862,74 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        /// <summary>导入技能文件夹到技能池；成功后选中新技能，失败弹应用内提示。</summary>
+        /// <summary>
+        /// 删除用户导入的技能：确认后同时移除技能池母本与用户级 / 各工作区的同名副本。
+        /// 预设技能不显示删除入口，服务端也会拒绝。
+        /// </summary>
+        public void DeleteSkill(SkillRowViewModel row)
+        {
+            if (row == null || !row.CanDelete)
+            {
+                return;
+            }
+
+            if (_dialogs == null)
+            {
+                return;
+            }
+
+            bool confirmed = _dialogs.Confirm(
+                "删除技能",
+                "删除「" + row.Name + "」会同时移除技能池里的母本，"
+                + "以及它在用户级 / 各工作区的已激活副本。此操作不可撤销。",
+                "删除",
+                "取消",
+                true);
+            if (!confirmed)
+            {
+                return;
+            }
+
+            var copyDirectories = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_catalog.UserSkillsDirectory))
+            {
+                copyDirectories.Add(_catalog.UserSkillsDirectory);
+            }
+
+            IReadOnlyList<SkillWorkspaceTarget> targets = WorkspaceTargets;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string directory = GetWorkspaceSkillsDirectory(targets[i]);
+                if (!string.IsNullOrWhiteSpace(directory))
+                {
+                    copyDirectories.Add(directory);
+                }
+            }
+
+            SkillDeleteResult result = _catalog.DeleteFromPool(row.Model, copyDirectories);
+            if (result == null || result.Status != SkillDeleteStatus.Deleted)
+            {
+                Alert(
+                    "无法删除技能",
+                    result == null || string.IsNullOrWhiteSpace(result.Message)
+                        ? "删除失败。"
+                        : result.Message);
+                return;
+            }
+
+            // 清掉可能残留的停用名单项：同一个名字重新导入后应当是启用状态。
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(targets[i].RootPath))
+                {
+                    _catalog.SetEnabled(targets[i].RootPath, row.Name, true);
+                }
+            }
+
+            Reload(null);
+        }
+
+        /// <summary>导入技能文件夹到技能池；成功后选中新技能，失败落右下角轻提示。</summary>
         public void Import()
         {
             string folder = _folderPicker == null
@@ -775,7 +943,7 @@ namespace MiaoWu.App.ViewModels
             HandleImportResult(_catalog.ImportToPool(folder));
         }
 
-        /// <summary>导入 ZIP 技能包到技能池；压缩包里没有 SKILL.md 时弹应用内提示。</summary>
+        /// <summary>导入 ZIP 技能包到技能池；压缩包里没有 SKILL.md 时落右下角轻提示。</summary>
         public void ImportZip()
         {
             string archive = _filePicker == null
@@ -801,14 +969,22 @@ namespace MiaoWu.App.ViewModels
 
             if (result.Status != SkillImportStatus.Imported)
             {
-                Alert(
-                    "无法导入技能",
-                    string.IsNullOrWhiteSpace(result.Message) ? "导入失败。" : result.Message);
+                string message = string.IsNullOrWhiteSpace(result.Message) ? "导入失败。" : result.Message;
+                if (_showToast != null)
+                {
+                    _showToast("无法导入技能", message);
+                }
+                else
+                {
+                    Alert("无法导入技能", message);
+                }
+
                 return;
             }
 
-            // 搜索词可能把刚导入的技能过滤掉：先清空搜索，再按 key（不是显示名）
-            // 从刷新后的列表里选中，否则用户会看到“导入成功但没有选中任何东西”。
+            // 搜索词 / 筛选可能把刚导入的技能过滤掉：先回到「全部」并清空搜索，
+            // 再按 key（不是显示名）从刷新后的列表里选中，否则用户会看到“导入成功但没有选中任何东西”。
+            ResetFilter();
             if (!string.IsNullOrEmpty(_searchText))
             {
                 _searchText = string.Empty;
@@ -959,29 +1135,32 @@ namespace MiaoWu.App.ViewModels
             return count;
         }
 
-        private void ApplySearch(string keepKey)
+        /// <summary>按当前筛选 chip + 搜索词重建可见列表；<paramref name="keepKey"/> 指定仍要选中的技能。</summary>
+        private void ApplyFilter(string keepKey)
         {
             string query = (_searchText ?? string.Empty).Trim();
             var visible = new List<SkillRowViewModel>();
             for (int i = 0; i < _all.Count; i++)
             {
                 SkillRowViewModel row = _all[i];
-                if (Matches(row, query))
+                if (MatchesFilter(row) && MatchesSearch(row, query))
                 {
                     visible.Add(row);
                 }
             }
 
-            Items.Clear();
-            for (int i = 0; i < visible.Count; i++)
-            {
-                Items.Add(visible[i]);
-            }
+            // 原地增删 / 移动，不 Clear 整表：ListBox 在 Clear 时会先把 TwoWay 的
+            // SelectedItem 写回 null，详情弹窗会被无谓地关掉，激活开关也来不及刷新。
+            SyncItems(visible);
 
             OnPropertyChanged(nameof(HasNoItems));
             OnPropertyChanged(nameof(ShowEmpty));
             OnPropertyChanged(nameof(EmptyTitle));
             OnPropertyChanged(nameof(EmptyText));
+            OnPropertyChanged(nameof(ShowEmptyImport));
+            OnPropertyChanged(nameof(ShowEmptyClear));
+            OnPropertyChanged(nameof(ShowEmptyBrand));
+            OnPropertyChanged(nameof(IsFilterActive));
 
             SkillRowViewModel target = null;
             if (!string.IsNullOrEmpty(keepKey))
@@ -1002,6 +1181,48 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
+        /// <summary>
+        /// 把可见列表同步到 <see cref="Items"/>：先删掉不再可见的行，再按目标顺序插入 / 移动。
+        /// 不整表 Clear，避免 ListBox 把 SelectedItem 写回 null、把详情弹窗一起关掉。
+        /// </summary>
+        private void SyncItems(IReadOnlyList<SkillRowViewModel> visible)
+        {
+            var keep = new HashSet<SkillRowViewModel>(visible);
+            for (int i = Items.Count - 1; i >= 0; i--)
+            {
+                if (!keep.Contains(Items[i]))
+                {
+                    Items.RemoveAt(i);
+                }
+            }
+
+            for (int i = 0; i < visible.Count; i++)
+            {
+                SkillRowViewModel row = visible[i];
+                int index = Items.IndexOf(row);
+                if (index < 0)
+                {
+                    Items.Insert(i, row);
+                }
+                else if (index != i)
+                {
+                    Items.Move(index, i);
+                }
+            }
+        }
+
+        /// <summary>回到「全部」筛选；打开页面与导入成功后用，避免新技能被别的 chip 挡住。</summary>
+        private void ResetFilter()
+        {
+            if (ReferenceEquals(_selectedFilter, FilterOptions[0]))
+            {
+                return;
+            }
+
+            _selectedFilter = FilterOptions[0];
+            OnPropertyChanged(nameof(SelectedFilter));
+        }
+
         private void SelectByKey(string key)
         {
             if (string.IsNullOrWhiteSpace(key))
@@ -1019,7 +1240,27 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        private static bool Matches(SkillRowViewModel row, string query)
+        private bool MatchesFilter(SkillRowViewModel row)
+        {
+            if (row == null)
+            {
+                return false;
+            }
+
+            switch (_selectedFilter.Filter)
+            {
+                case MarketFilter.Global:
+                    return row.IsUserActivated;
+                case MarketFilter.Workspace:
+                    return row.WorkspaceActivationCount > 0;
+                case MarketFilter.Inactive:
+                    return !row.IsUserActivated && row.WorkspaceActivationCount == 0;
+                default:
+                    return true;
+            }
+        }
+
+        private static bool MatchesSearch(SkillRowViewModel row, string query)
         {
             if (string.IsNullOrWhiteSpace(query))
             {

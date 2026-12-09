@@ -33,12 +33,14 @@ namespace MiaoWu.Infrastructure.Skills
             string id,
             string version,
             IReadOnlyList<PresetSkillFile> files,
-            IReadOnlyList<string> obsoletePaths = null)
+            IReadOnlyList<string> obsoletePaths = null,
+            bool defaultActive = true)
         {
             Id = id ?? string.Empty;
             Version = version ?? string.Empty;
             Files = files ?? new PresetSkillFile[0];
             ObsoletePaths = obsoletePaths ?? new string[0];
+            DefaultActive = defaultActive;
         }
 
         /// <summary>技能名，同时是用户级技能目录下的文件夹名。</summary>
@@ -55,6 +57,12 @@ namespace MiaoWu.Infrastructure.Skills
         /// 只删这份清单里写死的路径，用户自己放进去的文件（例如 <c>bin\pdfium.dll</c>）不动。
         /// </summary>
         public IReadOnlyList<string> ObsoletePaths { get; }
+
+        /// <summary>
+        /// 首次建池时是否同时激活到用户级技能目录。为 false 的预设只进技能池，
+        /// 能力市场里显示为「只在技能池」，由用户按工作区自行激活（默认关闭）。
+        /// </summary>
+        public bool DefaultActive { get; }
     }
 
     /// <summary>一次预设技能释放的处理结果。</summary>
@@ -257,7 +265,106 @@ namespace MiaoWu.Infrastructure.Skills
                     new PresetSkillFile(
                         @"references\troubleshooting.md",
                         "MiaoWu.Presets.miaowu.references.troubleshooting.md")
-                })
+                }),
+
+            // 以下为「内置但默认关闭」的通用写作 / 办公技能：只进技能池，
+            // 不自动激活到用户级；能力市场里显示为「只在技能池」，用户按工作区自行启用。
+            new PresetSkillPackage(
+                "doc-coauthor",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.doc-coauthor.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "internal-comms",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.internal-comms.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "frontend-design",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.frontend-design.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "theme-factory",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.theme-factory.SKILL.md"),
+                    new PresetSkillFile(@"themes\ocean-depths.md", "MiaoWu.Presets.theme-factory.themes.ocean-depths.md"),
+                    new PresetSkillFile(@"themes\warm-sand.md", "MiaoWu.Presets.theme-factory.themes.warm-sand.md"),
+                    new PresetSkillFile(@"themes\pine-forest.md", "MiaoWu.Presets.theme-factory.themes.pine-forest.md"),
+                    new PresetSkillFile(@"themes\modern-minimal.md", "MiaoWu.Presets.theme-factory.themes.modern-minimal.md"),
+                    new PresetSkillFile(@"themes\dusk.md", "MiaoWu.Presets.theme-factory.themes.dusk.md"),
+                    new PresetSkillFile(@"themes\tech-innovation.md", "MiaoWu.Presets.theme-factory.themes.tech-innovation.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "changelog",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.changelog.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "agents-md",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.agents-md.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "meeting-notes",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.meeting-notes.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "content-research",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.content-research.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "file-organizer",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.file-organizer.SKILL.md")
+                },
+                null,
+                false),
+            new PresetSkillPackage(
+                "skill-authoring",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.skill-authoring.SKILL.md")
+                },
+                null,
+                false)
         };
     }
 
@@ -278,6 +385,7 @@ namespace MiaoWu.Infrastructure.Skills
         private const string HashKey = "hash";
         private const string InstalledAtKey = "installedAt";
         private const string ManagedKey = "managed";
+        private const string DefaultActiveKey = "defaultActive";
 
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
@@ -306,7 +414,7 @@ namespace MiaoWu.Infrastructure.Skills
         /// <summary>释放全部预设技能；调用方可以忽略返回值，失败详情在条目里。</summary>
         public PresetSkillInstallReport Install()
         {
-            return Install(true);
+            return Install(true, null);
         }
 
         /// <summary>
@@ -316,14 +424,28 @@ namespace MiaoWu.Infrastructure.Skills
         /// </summary>
         public PresetSkillInstallReport InstallExisting()
         {
-            return Install(false);
+            return Install(false, null);
         }
 
-        private PresetSkillInstallReport Install(bool createMissing)
+        /// <summary>
+        /// 只释放「默认激活」的预设（<see cref="PresetSkillPackage.DefaultActive"/>）。
+        /// 默认关闭的预设只留在技能池，是否启用交给能力市场按工作区决定。
+        /// </summary>
+        public PresetSkillInstallReport InstallDefaultActive(bool createMissing)
+        {
+            return Install(createMissing, package => package.DefaultActive);
+        }
+
+        private PresetSkillInstallReport Install(bool createMissing, Func<PresetSkillPackage, bool> filter)
         {
             var entries = new List<PresetSkillEntry>();
             foreach (PresetSkillPackage package in PresetSkills.All)
             {
+                if (filter != null && !filter(package))
+                {
+                    continue;
+                }
+
                 try
                 {
                     entries.Add(InstallOne(package, createMissing));
@@ -547,6 +669,7 @@ namespace MiaoWu.Infrastructure.Skills
             root[VersionKey] = JsonValue.From(package.Version);
             root[HashKey] = JsonValue.From(hash);
             root[ManagedKey] = JsonValue.From(true);
+            root[DefaultActiveKey] = JsonValue.From(package.DefaultActive);
             root[InstalledAtKey] = JsonValue.From(
                 DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture));
 

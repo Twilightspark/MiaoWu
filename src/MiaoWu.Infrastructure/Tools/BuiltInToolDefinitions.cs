@@ -165,12 +165,15 @@ namespace MiaoWu.Infrastructure.Tools
                     return Build(
                         tool,
                         "新建定时任务",
-                        "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"任务名\"},\"prompt\":{\"type\":\"string\",\"description\":\"到点投递的用户消息\"},\"rrule\":{\"type\":\"string\",\"description\":\"DTSTART 一行 + RRULE 一行\"},\"target\":{\"type\":\"string\",\"description\":\"this_session / new_once / new，默认 this_session\"}},\"required\":[\"title\",\"prompt\",\"rrule\"]}",
+                        "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"任务名\"},\"prompt\":{\"type\":\"string\",\"description\":\"到点投递的用户消息\"},\"rrule\":{\"type\":\"string\",\"description\":\"两行：DTSTART 一行 + RRULE 一行；同一周期多个时刻用 BYTIME=09:30,10:00（精确列表）或 BYHOUR / BYMINUTE 逗号列表（网格），一条任务即可覆盖一天里的多个时点\"},\"target\":{\"type\":\"string\",\"description\":\"this_session / new_once / new，默认 this_session\"}},\"required\":[\"title\",\"prompt\",\"rrule\"]}",
                         "新建定时任务；到点把 prompt 作为用户消息投递到会话。",
                         new[]
                         {
                             "schedule_create：规则是两行文本，例如 DTSTART:20261122T090000 + RRULE:FREQ=DAILY;INTERVAL=1；应用关闭期间不投递。",
-                            "schedule_create：FREQ 只支持 DAILY / WEEKLY / MONTHLY；一次性提醒用 DTSTART:<目标时间> + RRULE:FREQ=DAILY;COUNT=1（不要用 FREQ=ONCE / YEARLY）。"
+                            "schedule_create：FREQ 只支持 DAILY / WEEKLY / MONTHLY；一次性提醒用 DTSTART:<目标时间> + RRULE:FREQ=DAILY;COUNT=1（不要用 FREQ=ONCE / YEARLY）。",
+                            "schedule_create：同一周期内的多个时刻用一条任务表达，不要按时刻拆成多条。任意时刻集合用 BYTIME 精确列表，例如工作日盘中 9 个时点：DTSTART:20261207T093000 + RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYTIME=09:30,10:00,10:30,11:00,11:30,13:00,13:30,14:00,14:30。",
+                            "schedule_create：规则网格用 BYHOUR=9,10（0–23）与 BYMINUTE=0,30（0–59）的逗号列表，取笛卡尔积，每个周期都包含网格全部时刻；BYTIME 不能与 BYHOUR / BYMINUTE 同用。",
+                            "schedule_create：TZID 可写 IANA 名（Asia/Shanghai）或 Windows 名（China Standard Time），省略则按本机时区。"
                         });
 
                 case ToolNames.ScheduleEdit:

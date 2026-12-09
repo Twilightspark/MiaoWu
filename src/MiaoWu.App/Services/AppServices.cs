@@ -202,11 +202,11 @@ namespace MiaoWu.App.Services
             // 预设技能激活到用户级：只有第一次建池（全新安装 / 从旧版升级）才补建副本，
             // 之后只刷新已存在的那份。否则用户把预设改成工作区级激活、删掉用户级副本后，
             // 下次启动又会补回来，用户级与工作区级就会同时存在。
+            // 只有 DefaultActive 的预设才会进用户级；默认关闭的那批留在技能池等着用户启用。
             try
             {
-                PresetSkillInstall = firstPool
-                    ? new PresetSkillInstaller(paths.UserSkillsDirectory).Install()
-                    : new PresetSkillInstaller(paths.UserSkillsDirectory).InstallExisting();
+                PresetSkillInstall = new PresetSkillInstaller(paths.UserSkillsDirectory)
+                    .InstallDefaultActive(firstPool);
                 if (PresetSkillInstall.Changed || PresetSkillInstall.HasFailures)
                 {
                     Logger.Info("skill.preset", "预设技能：" + PresetSkillInstall.Describe());

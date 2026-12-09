@@ -4,7 +4,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:conv="clr-namespace:MiaoWu.App.Converters"
-             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
              xmlns:res="clr-namespace:MiaoWu.App.Resources"
              mc:Ignorable="d"
              d:DesignWidth="1040"
@@ -19,60 +18,6 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
         <conv:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibility" />
-
-        <Style x:Key="PageChipItem" TargetType="ListBoxItem">
-            <Setter Property="Height" Value="{StaticResource Metric.Schedules.Chip.Height}" />
-            <Setter Property="Margin" Value="0,0,4,0" />
-            <Setter Property="Padding" Value="11,0" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-            <Setter Property="FontSize" Value="{StaticResource Font.Body.Size}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource Radius.ComposerButton}"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              TextElement.Foreground="{TemplateBinding Foreground}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Selected}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
-                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
-                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PageChipList" TargetType="ListBox">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="ItemContainerStyle" Value="{StaticResource PageChipItem}" />
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ItemsPanel">
-                <Setter.Value>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
 
         <!-- 规则配置 / 运行记录：与左栏「会话 / 文件」同一套分段样式，
              外层灰底 + 1px 内衬，选中项是白色卡片。 -->
@@ -133,49 +78,6 @@
                       Tag="Danger"
                       Command="{Binding PlacementTarget.DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </ContextMenu>
-
-        <!-- 列表行：整行可点，图标 + 两行正文；选中用 Brush.Sel，悬停用 Brush.Hover。 -->
-        <Style x:Key="PageTaskItem" TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="0,0,0,2" />
-            <Setter Property="Padding" Value="{StaticResource Pad.Schedules.Row}" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource Radius.Row}"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Sel}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PageTaskList" TargetType="ListBox">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="ItemContainerStyle" Value="{StaticResource PageTaskItem}" />
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
-            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
-            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
-        </Style>
 
         <!-- 表单字段标题：任务名称 / 任务内容，13/22 medium，与 DSH 的表单标题同档。 -->
         <Style x:Key="FormFieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
@@ -437,25 +339,79 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- 任务卡片：与能力市场技能卡片同规格——300 宽、12 圆角、纸底细边，
+             悬停抬起一层阴影、选中换成浅底 + 主题色描边。 -->
+        <Style x:Key="ScheduleCardItem" TargetType="ListBoxItem">
+            <Setter Property="Width" Value="{StaticResource Metric.Market.Card.Width}" />
+            <Setter Property="MinHeight" Value="{StaticResource Metric.Market.Card.MinHeight}" />
+            <Setter Property="Margin" Value="{StaticResource Margin.Market.Card}" />
+            <Setter Property="Padding" Value="{StaticResource Pad.Market.Card}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Button}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="{DynamicResource Brush.Canvas}"
+                                BorderBrush="{DynamicResource Brush.Line2}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource Radius.Market.Card}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Line3}" />
+                                <Setter TargetName="Bd" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="{StaticResource Opacity.Market.CardShadow}" Color="{StaticResource Color.Market.CardShadow}" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Panel.ZIndex" Value="1" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Selected}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.AccentText}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ScheduleCardList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource ScheduleCardItem}" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
-    <Grid Margin="{StaticResource Pad.Schedules.Page}">
+    <Grid>
+        <Grid Margin="{StaticResource Pad.Schedules.Page}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页头：左侧页面名称 + 说明，右侧新建图标按钮 + 更多菜单（与能力市场同一形式）。 -->
+        <!-- 页头：左侧页面名称，右侧新建图标按钮 + 更多菜单（与能力市场同一形式）。 -->
         <Grid Grid.Row="0" Margin="0,0,0,14">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock VerticalAlignment="Center"
-                           Text="{x:Static res:Strings.ScheduledTasks}"
-                           Style="{StaticResource Text.Section}" />
-                <TextBlock Margin="10,0,0,0"
-                           VerticalAlignment="Center"
-                           Text="到点把内容投递到会话；应用关闭时不投递。"
-                           Style="{StaticResource Text.Meta}" />
-            </StackPanel>
+            <TextBlock VerticalAlignment="Center"
+                       Text="{x:Static res:Strings.ScheduledTasks}"
+                       Style="{StaticResource Text.Section}" />
             <StackPanel Orientation="Horizontal"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center">
@@ -486,16 +442,10 @@
 
         <Grid Grid.Row="1"
               x:Name="SchedulesContent"
-              SizeChanged="OnSchedulesContentSizeChanged"
               MaxWidth="{StaticResource Metric.Schedules.Content.MaxWidth}"
               HorizontalAlignment="Stretch">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <!-- 左列：筛选 + 搜索 + 任务列表（新建在页头）。 -->
-            <Grid Grid.Column="0" Margin="0,0,18,0">
+            <!-- 搜索、筛选与任务卡片铺满整页（新建在页头）。 -->
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -503,12 +453,51 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <ListBox Grid.Row="0"
+                <!-- 搜索：与能力市场同一形式——36 高胶囊、纸井底色、左侧放大镜。 -->
+                <Border Grid.Row="0"
+                        Height="{StaticResource Metric.Field.Height}"
+                        Margin="0,0,0,10"
+                        Padding="{StaticResource Pad.Market.Search}"
+                        Background="{DynamicResource Brush.PaperSunken}"
+                        CornerRadius="{StaticResource Radius.Market.Search}"
+                        SnapsToDevicePixels="True">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Path Grid.Column="0"
+                              VerticalAlignment="Center"
+                              Style="{StaticResource Icon}"
+                              Data="{StaticResource Ico.Search}"
+                              Fill="{DynamicResource Brush.Text3}" />
+                        <Grid Grid.Column="1" Margin="8,0,0,0">
+                            <TextBox x:Name="SearchBox"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Padding="0"
+                                     VerticalContentAlignment="Center"
+                                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="{x:Static res:Strings.SchedulesSearchHint}"
+                                     KeyboardNavigation.TabIndex="2" />
+                            <TextBlock VerticalAlignment="Center"
+                                       IsHitTestVisible="False"
+                                       Text="{x:Static res:Strings.SchedulesSearchHint}"
+                                       Style="{StaticResource Text.Body}"
+                                       Foreground="{DynamicResource Brush.Text3}"
+                                       Visibility="{Binding SearchText, Converter={StaticResource EmptyStringToVisibility}}" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- 筛选标签：已开启 / 已暂停 / 已结束 / 全部，放在搜索框下方。 -->
+                <ListBox Grid.Row="1"
+                         Margin="0,0,0,10"
                          Style="{StaticResource PageChipList}"
                          ItemsSource="{Binding Filters}"
                          SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
                          AutomationProperties.Name="{x:Static res:Strings.SchedulesFilterAutomation}"
-                         KeyboardNavigation.TabIndex="2">
+                         KeyboardNavigation.TabIndex="3">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding Label}" />
@@ -516,26 +505,9 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <Grid Grid.Row="1" Margin="0,10,0,10">
-                    <TextBox x:Name="SearchBox"
-                             Height="{StaticResource Metric.Field.Height}"
-                             Padding="{StaticResource Pad.Schedules.Field}"
-                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             VerticalContentAlignment="Center"
-                             AutomationProperties.Name="{x:Static res:Strings.SchedulesSearchHint}"
-                             KeyboardNavigation.TabIndex="3" />
-                    <TextBlock Margin="10,0,0,0"
-                               VerticalAlignment="Center"
-                               IsHitTestVisible="False"
-                               Text="{x:Static res:Strings.SchedulesSearchHint}"
-                               Style="{StaticResource Text.Body}"
-                               Foreground="{DynamicResource Brush.Text3}"
-                               Visibility="{Binding SearchText, Converter={StaticResource EmptyStringToVisibility}}" />
-                </Grid>
-
                 <Grid Grid.Row="2">
                     <ListBox x:Name="TaskList"
-                             Style="{StaticResource PageTaskList}"
+                             Style="{StaticResource ScheduleCardList}"
                              ItemsSource="{Binding Items}"
                              SelectedItem="{Binding Selected, Mode=TwoWay}"
                              AutomationProperties.Name="{x:Static res:Strings.ScheduledTasks}"
@@ -543,25 +515,49 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Path Style="{StaticResource Icon.Stroke.Exact}"
-                                          Data="{StaticResource Ico.Clock}"
-                                          Stroke="{DynamicResource Brush.Text3}"
-                                          VerticalAlignment="Top"
-                                          Margin="0,3,0,0" />
-                                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                                        <TextBlock Text="{Binding Title}"
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Column="0"
+                                              VerticalAlignment="Center"
+                                              Style="{StaticResource Icon.Stroke.Exact}"
+                                              Data="{StaticResource Ico.Clock}"
+                                              Stroke="{DynamicResource Brush.Text3}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Margin="8,0,8,0"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding Title}"
                                                    Style="{StaticResource Text.H3}"
                                                    FontWeight="{StaticResource Font.Weight.Medium}"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Margin="0,2,0,0"
-                                                   Text="{Binding Subtitle}"
-                                                   Style="{StaticResource Text.Meta}"
-                                                   TextWrapping="Wrap" />
-                                    </StackPanel>
+                                        <TextBlock Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding StatusLabel}"
+                                                   Style="{StaticResource Text.Time}"
+                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                    </Grid>
+
+                                    <TextBlock Grid.Row="1"
+                                               Margin="0,6,0,0"
+                                               Text="{Binding RuleSummary}"
+                                               Style="{StaticResource Text.Meta}"
+                                               TextTrimming="CharacterEllipsis" />
+
+                                    <TextBlock Grid.Row="2"
+                                               Margin="0,10,0,0"
+                                               Text="{Binding TargetLabel}"
+                                               Style="{StaticResource Text.Time}"
+                                               Foreground="{DynamicResource Brush.Text3}"
+                                               TextTrimming="CharacterEllipsis" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -581,17 +577,28 @@
                            Style="{StaticResource Text.Meta}"
                            TextWrapping="Wrap" />
             </Grid>
+        </Grid>
+    </Grid>
 
-            <!-- 右列：详情 / 编辑 / 运行记录。默认收起（列表占满整页），
-                 选中任务或新建草稿时由 CollapsiblePane 从右侧滑出。 -->
-            <controls:CollapsiblePane x:Name="SchedulesDetailPane"
-                                      Grid.Column="1"
-                                      IsCollapsed="{Binding IsDetailCollapsed}">
-                <Border Width="{Binding ElementName=SchedulesDetailPane, Path=ExpandedWidth}"
-                        HorizontalAlignment="Right"
-                        BorderBrush="{DynamicResource Brush.Line2}"
-                        BorderThickness="1,0,0,0">
-                    <Grid Margin="{StaticResource Pad.Schedules.Detail}">
+    <!-- 任务编辑弹窗：点卡片或「新建」时打开，与能力市场详情同一套遮罩 + 居中 Sheet；
+         Esc / 点遮罩 / 关闭按钮收起，再按一次 Esc 关闭整页。 -->
+    <Grid x:Name="ScheduleEditorOverlay"
+          Panel.ZIndex="80"
+          Background="Transparent"
+          Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
+        <Border Background="{DynamicResource Brush.Scrim}" MouseLeftButtonDown="OnScrimClick" />
+        <Border x:Name="ScheduleEditorSheet"
+                MaxWidth="960"
+                MaxHeight="620"
+                Margin="28"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Background="{DynamicResource Brush.Glass.Sheet}"
+                BorderBrush="{DynamicResource Brush.HairlineStrong}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Sheet}"
+                SnapsToDevicePixels="True">
+            <Grid Margin="24,0">
                 <Grid Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -599,8 +606,8 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- 详情头：标题 / 状态在左，规则配置 / 运行记录分段与任务菜单在右。 -->
-                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <!-- 弹窗头：标题在左，规则配置 / 运行记录分段、任务菜单与关闭在右。 -->
+                    <Grid Grid.Row="0" Height="48">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -609,7 +616,7 @@
                                    VerticalAlignment="Center"
                                    Margin="0,0,8,0"
                                    Text="{Binding Editor.HeaderTitle}"
-                                   Style="{StaticResource Text.H2}"
+                                   Style="{StaticResource Text.Section}"
                                    TextTrimming="CharacterEllipsis" />
                         <StackPanel Grid.Column="1"
                                     Orientation="Horizontal"
@@ -645,6 +652,18 @@
                                     KeyboardNavigation.TabIndex="10">
                                 <Path Style="{StaticResource Icon.Solid}"
                                       Data="{StaticResource Ico.More}"
+                                      Fill="{DynamicResource Brush.Text3}" />
+                            </Button>
+                            <Button x:Name="EditorCloseButton"
+                                    Margin="4,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource Button.Icon}"
+                                    Command="{Binding DismissCommand}"
+                                    ToolTip="关闭"
+                                    AutomationProperties.Name="关闭定时任务编辑"
+                                    KeyboardNavigation.TabIndex="11">
+                                <Path Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.Close}"
                                       Fill="{DynamicResource Brush.Text3}" />
                             </Button>
                         </StackPanel>
@@ -993,7 +1012,7 @@
 
                         <!-- 底栏：右侧放弃 / 创建（编辑时为保存）。运行记录页整行收起。 -->
                         <Border Grid.Row="1"
-                                Padding="0,12,0,0"
+                                Padding="0,12,0,16"
                                 Visibility="{Binding IsHistoryTab, Converter={StaticResource InverseBoolToVisibility}}">
                             <StackPanel Orientation="Horizontal"
                                         HorizontalAlignment="Right">
@@ -1017,7 +1036,6 @@
                 </Grid>
                     </Grid>
                 </Border>
-            </controls:CollapsiblePane>
-        </Grid>
+            </Grid>
     </Grid>
 </UserControl>

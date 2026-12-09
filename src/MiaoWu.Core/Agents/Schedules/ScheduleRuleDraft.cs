@@ -149,6 +149,14 @@ namespace MiaoWu.Core.Agents.Schedules
             draft.CustomRule = text;
             draft.Weekdays = new List<DayOfWeek>(recurrence.ByDay);
 
+            // 表单只能表达一个时刻；多时刻规则（BYTIME / BYHOUR / BYMINUTE 列表）按自定义原文编辑，
+            // 否则「打开任务 → 保存」会把其余时刻静默吞掉。
+            if (recurrence.Times.Count > 1)
+            {
+                draft.Mode = ScheduleRepeatMode.Custom;
+                return draft;
+            }
+
             bool repeating = !recurrence.Count.HasValue && !recurrence.Until.HasValue;
             if (repeating && recurrence.Frequency == "DAILY")
             {

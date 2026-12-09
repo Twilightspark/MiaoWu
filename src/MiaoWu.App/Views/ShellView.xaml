@@ -218,6 +218,13 @@
             </Border>
         </Grid>
 
+        <!-- 窗口右下角轻提示：导入失败等一次性操作结果，5 秒后自动消失；
+             整层不参与命中测试，压不住下面的输入卡与右栏。 -->
+        <views:ToastHost Grid.RowSpan="2"
+                         Panel.ZIndex="210"
+                         DataContext="{Binding}"
+                         AutomationProperties.AutomationId="ToastHost" />
+
         <!-- 浮层：设置 / 通用二次确认 / 关闭确认（审批与提问覆盖在内容面板里的输入卡上） -->
         <views:SettingsView Grid.RowSpan="2"
                             Panel.ZIndex="200"

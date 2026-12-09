@@ -106,6 +106,29 @@ namespace MiaoWu.App.ViewModels
             get { return DescribeRule(_model == null ? null : _model.Rule); }
         }
 
+        /// <summary>卡片第二行：规则摘要 + 下次运行时间（不带状态，状态单独占位）。</summary>
+        public string RuleSummary
+        {
+            get
+            {
+                if (_model == null)
+                {
+                    return string.Empty;
+                }
+
+                string next = _model.Active && _model.NextRunAt.HasValue
+                    ? " · 下次 " + FormatShortTime(_model.NextRunAt)
+                    : string.Empty;
+                return RuleText + next;
+            }
+        }
+
+        /// <summary>卡片读屏名：标题 + 状态 + 规则。</summary>
+        public string AutomationName
+        {
+            get { return Title + "，" + StatusLabel + "，" + RuleText; }
+        }
+
         public string Subtitle
         {
             get
@@ -192,8 +215,8 @@ namespace MiaoWu.App.ViewModels
             string[] properties =
             {
                 nameof(Model), nameof(Id), nameof(Title), nameof(StatusLabel), nameof(IsEnded),
-                nameof(RuleText), nameof(Subtitle), nameof(NextRunLabel), nameof(LastRunLabel),
-                nameof(TargetLabel), nameof(WorkspaceLabel)
+                nameof(RuleText), nameof(RuleSummary), nameof(AutomationName), nameof(Subtitle),
+                nameof(NextRunLabel), nameof(LastRunLabel), nameof(TargetLabel), nameof(WorkspaceLabel)
             };
 
             for (int i = 0; i < properties.Length; i++)
@@ -306,6 +329,7 @@ namespace MiaoWu.App.ViewModels
             RunNowCommand = new RelayCommand(RunNow, CanRunNow);
             RefreshCommand = new RelayCommand(() => Reload(_editor == null ? null : _editor.Id));
             CloseCommand = new RelayCommand(Close);
+            DismissCommand = new RelayCommand(Dismiss, () => HasSelection);
             ReloadEditorCommand = new RelayCommand(ReloadEditor, () => _editor != null && _editor.IsConflict);
 
             _schedules.Changed += OnSchedulesChanged;
@@ -496,6 +520,9 @@ namespace MiaoWu.App.ViewModels
 
         public RelayCommand CloseCommand { get; }
 
+        /// <summary>收起任务编辑弹窗（不改任务，草稿留在内存里，再点卡片会恢复）。</summary>
+        public RelayCommand DismissCommand { get; }
+
         public RelayCommand ReloadEditorCommand { get; }
 
         /// <summary>打开页面并重读目录；可指定选中任务。</summary>
@@ -511,6 +538,36 @@ namespace MiaoWu.App.ViewModels
             StoreDraft();
             IsOpen = false;
             StatusMessage = string.Empty;
+            Dismiss();
+        }
+
+        /// <summary>收起编辑弹窗：草稿先留档，再清掉选中项；列表因此不会被弹窗挡住。</summary>
+        public void Dismiss()
+        {
+            StoreDraft();
+            _isNewDraft = false;
+            Selected = null;
+            if (_editor != null)
+            {
+                ActivateEditor(null);
+            }
+        }
+
+        /// <summary>Esc：弹窗打开时先收起弹窗，再按一次关闭整页。</summary>
+        public void Escape()
+        {
+            if (!IsOpen)
+            {
+                return;
+            }
+
+            if (HasSelection)
+            {
+                Dismiss();
+                return;
+            }
+
+            Close();
         }
 
         /// <summary>重读全部任务；<paramref name="selectId"/> 指定选中项。</summary>
@@ -1153,6 +1210,7 @@ namespace MiaoWu.App.ViewModels
         {
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(IsDetailCollapsed));
+            DismissCommand.RaiseCanExecuteChanged();
         }
 
         private void ClearEditor()

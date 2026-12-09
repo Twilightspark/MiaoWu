@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using MiaoWu.Core.Skills;
+using MiaoWu.Infrastructure.Json;
 using MiaoWu.Infrastructure.Skills;
 using Xunit;
 
@@ -231,6 +232,34 @@ namespace MiaoWu.Tests.Skills
             Assert.True(preset.IsValid);
             Assert.Equal(SkillSource.User, preset.Source);
             Assert.False(catalog.Skills.Single(skill => skill.Name == "release-notes").IsPreset);
+        }
+
+        [Fact]
+        public void DefaultClosedPresetIsMarkedAsNotDefaultActive()
+        {
+            PresetSkillPackage package = PresetSkills.All.Single(item => item.Id == "doc-coauthor");
+            Assert.False(package.DefaultActive);
+
+            PresetSkillEntry entry = new PresetSkillInstaller(_userSkills).InstallOne(package);
+            Assert.Equal(PresetSkillAction.Installed, entry.Action);
+
+            string marker = File.ReadAllText(
+                Path.Combine(_userSkills, "doc-coauthor", SkillDescriptor.PresetMarkerFileName),
+                new UTF8Encoding(false));
+            JsonValue root = JsonParser.Parse(marker);
+            Assert.False(root.Get("defaultActive").AsBoolean(true));
+        }
+
+        [Fact]
+        public void DefaultActiveInstallLeavesClosedPresetsInPoolOnly()
+        {
+            PresetSkillInstallReport report = new PresetSkillInstaller(_userSkills).InstallDefaultActive(true);
+
+            Assert.True(Directory.Exists(Path.Combine(_userSkills, "office-wps")));
+            Assert.True(Directory.Exists(Path.Combine(_userSkills, "miaowu")));
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "doc-coauthor")));
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "theme-factory")));
+            Assert.DoesNotContain(report.Entries, item => item.Id == "doc-coauthor");
         }
 
         private static byte[] ReadResource(string name)

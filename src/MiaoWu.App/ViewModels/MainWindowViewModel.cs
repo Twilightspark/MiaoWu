@@ -67,6 +67,9 @@ namespace MiaoWu.App.ViewModels
         private string _lastWorkspaceId;
 
         private readonly DispatcherTimer _refreshTimer;
+
+        /// <summary>右下角轻提示的 5 秒计时器；每条提示一个，退出一并停掉。</summary>
+        private readonly List<DispatcherTimer> _toastTimers = new List<DispatcherTimer>();
         private PaneLayout _layout;
         private double _windowWidth = 1440;
         private double _windowHeight = 900;
@@ -221,6 +224,7 @@ namespace MiaoWu.App.ViewModels
             ClosePrompt = new ClosePromptViewModel();
             Notifications = new ObservableCollection<NotificationViewModel>();
             VisibleNotifications = new ObservableCollection<NotificationViewModel>();
+            Toasts = new ObservableCollection<ToastViewModel>();
 
             // 会话行状态提醒：行只读左栏，状态由主壳根据运行时事件与挂起请求汇总。
             Left.SessionActivityProvider = GetSessionActivity;
@@ -310,7 +314,8 @@ namespace MiaoWu.App.ViewModels
                     filePicker,
                     dialogs,
                     path => Process.Start(path),
-                    folder => Process.Start("explorer.exe", "\"" + folder + "\""));
+                    folder => Process.Start("explorer.exe", "\"" + folder + "\""),
+                    ShowToast);
 
                 Knowledge = new KnowledgeViewModel(
                     services.Knowledge,
@@ -451,6 +456,9 @@ namespace MiaoWu.App.ViewModels
         /// 但后台会话的即使挂起也不该盖在当前会话的输入卡上——由左栏状态点提示去处理。
         /// </summary>
         public ObservableCollection<NotificationViewModel> VisibleNotifications { get; }
+
+        /// <summary>窗口右下角的轻提示（导入失败等一次性操作结果），每条 5 秒后自动移除。</summary>
+        public ObservableCollection<ToastViewModel> Toasts { get; }
 
         public RelayCommand ToggleRightPaneCommand { get; }
 
@@ -1082,6 +1090,14 @@ namespace MiaoWu.App.ViewModels
                 Conversation.TurnChangesOpenRequested -= OnConversationTurnChangesOpen;
                 Conversation.Dispose();
             }
+
+            for (int i = 0; i < _toastTimers.Count; i++)
+            {
+                _toastTimers[i].Stop();
+            }
+
+            _toastTimers.Clear();
+            Toasts.Clear();
 
             foreach (NotificationViewModel notification in Notifications)
             {
@@ -2244,6 +2260,47 @@ namespace MiaoWu.App.ViewModels
             }
 
             Left.SelectSessionAcrossWorkspaces(sessionId);
+        }
+
+        /// <summary>
+        /// 在窗口右下角弹一条轻提示，5 秒后自动消失。导入失败这类一次性操作结果走这里，
+        /// 不再弹需要点「知道了」的对话框；审批 / 提问仍走 <see cref="Notifications"/>。
+        /// </summary>
+        public void ShowToast(string title, string message)
+        {
+            if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(message))
+            {
+                return;
+            }
+
+            Application app = Application.Current;
+            if (app != null && !app.Dispatcher.CheckAccess())
+            {
+                app.Dispatcher.BeginInvoke(new Action(() => ShowToast(title, message)));
+                return;
+            }
+
+            // 右下角最多同时保留 3 条；新的挤掉最旧的，旧计时器到点后只是空删一次。
+            while (Toasts.Count >= 3)
+            {
+                Toasts.RemoveAt(0);
+            }
+
+            var toast = new ToastViewModel(title, message);
+            Toasts.Add(toast);
+
+            var timer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromSeconds(5)
+            };
+            timer.Tick += (sender, args) =>
+            {
+                timer.Stop();
+                Toasts.Remove(toast);
+                _toastTimers.Remove(timer);
+            };
+            _toastTimers.Add(timer);
+            timer.Start();
         }
 
         private void AddNotification(NotificationViewModel notification)

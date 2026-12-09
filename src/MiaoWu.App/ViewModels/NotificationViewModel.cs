@@ -10,7 +10,7 @@ namespace MiaoWu.App.ViewModels
     /// <summary>
     /// 待处理弹窗（覆盖输入卡）：只有审批与提问，不会自动消失、也没有关闭按钮——
     /// 必须显式允许 / 拒绝，或选择 / 手动输入 / 跳过。最多 3 条由 MainWindowViewModel 维护。
-    /// 普通提示（回答完成等）不再进应用内通知，改走系统通知。
+    /// 普通提示（回答完成等）不再进应用内通知，改走系统通知；一次性操作结果走 ToastHost。
     /// </summary>
     public sealed class NotificationViewModel : ObservableObject
     {

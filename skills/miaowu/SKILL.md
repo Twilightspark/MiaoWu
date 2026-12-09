@@ -195,7 +195,8 @@ RRULE:FREQ=WEEKLY;BYDAY=MO
 ```
 
 - 只支持 `DAILY` / `WEEKLY` / `MONTHLY`，加 `INTERVAL`、`BYDAY`（仅 WEEKLY）、
-  `BYHOUR`、`BYMINUTE`、`COUNT`、`UNTIL`。
+  `BYHOUR`、`BYMINUTE`、`BYTIME`、`COUNT`、`UNTIL`。一天里的多个时点用**一条任务**表达：
+  任意时刻集合用 `BYTIME=09:30,10:00,...`，规则网格用 `BYHOUR` × `BYMINUTE`。
 - **一次性提醒**用 `FREQ=DAILY;COUNT=1`，把 `DTSTART` 设成目标时间；不要写 `FREQ=YEARLY`。
 - `target`：`this_session`（当前会话，默认）/ `new_once`（固定复用同一个新会话）/
   `new`（每次新开）。无人值守的维护任务优先 `new_once`。

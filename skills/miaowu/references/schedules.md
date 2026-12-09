@@ -20,7 +20,8 @@ RRULE:FREQ=WEEKLY;BYDAY=MO
 - `DTSTART` 支持 `DTSTART:<时间>` 与 `DTSTART;TZID=<时区>:<时间>` 两种写法；
   时间格式：`yyyyMMdd'T'HHmmss`、`yyyyMMdd'T'HHmm`、`yyyy-MM-dd'T'HH:mm:ss`、
   `yyyy-MM-dd'T'HH:mm`，末尾加 `Z` 表示 UTC。
-- **时间按本机本地时区解释**；`TZID` 参数只是兼容写法，不参与换算。
+- `TZID` 按该时区解释墙上时间：常用 IANA 名（`Asia/Shanghai`、`Asia/Tokyo`、
+  `Europe/London` 等）和 Windows 时区名（`China Standard Time`）都可以；省略时按本机时区。
   要固定 UTC 就在时间末尾写 `Z`。
 - 第二行必须是 `RRULE:` 开头；不认识的行直接 `invalid_rrule`。
 
@@ -31,10 +32,19 @@ RRULE:FREQ=WEEKLY;BYDAY=MO
 | `FREQ` | `DAILY` / `WEEKLY` / `MONTHLY` | 必填；**不支持** `YEARLY`、`HOURLY`、`MINUTELY`、`SECONDLY` |
 | `INTERVAL` | 1–365 | 每 N 天 / 周 / 月，默认 1 |
 | `BYDAY` | `MO,TU,WE,TH,FR,SA,SU` | **只能用于 WEEKLY**；不写取 DTSTART 的星期 |
-| `BYHOUR` | 0–23 | 覆盖 DTSTART 的小时 |
-| `BYMINUTE` | 0–59 | 覆盖 DTSTART 的分钟 |
+| `BYHOUR` | 0–23，逗号列多个 | 覆盖 DTSTART 的小时；与 `BYMINUTE` 取笛卡尔积 |
+| `BYMINUTE` | 0–59，逗号列多个 | 覆盖 DTSTART 的分钟；与 `BYHOUR` 取笛卡尔积 |
+| `BYTIME` | `HH:mm`，逗号列多个 | MiaoWu 扩展：精确时刻列表；**不能**与 `BYHOUR` / `BYMINUTE` 同用 |
 | `COUNT` | 1–1000 | 总发生次数；从 DTSTART 起数 |
 | `UNTIL` | ICS 时间 | 结束时刻；不能早于 DTSTART |
+
+`BYHOUR` / `BYMINUTE` 写多个值时，同一个周期里会按笛卡尔积产生多个发生时刻
+（例如 `BYHOUR=9,10;BYMINUTE=0,30` 一天 4 次）。注意 `DTSTART` 只决定从哪一刻起算：
+第一个周期里早于 DTSTART 的时刻会被跳过，**之后的周期包含网格的全部时刻**
+（所以 09:30 起算的 `BYHOUR=9;BYMINUTE=0,30` 在第二天仍会有 09:00）。
+
+要精确控制时刻集合（比如只跑 09:30、10:00……14:30，不要 09:00），用 `BYTIME`。
+一天里的多个时点都用**一条任务**表达，不要按时刻拆成多条。
 
 其余字段（`BYMONTH`、`BYMONTHDAY`、`BYSETPOS`、`WKST`、`BYSECOND`）一律报
 `不支持的 RRULE 字段`。
@@ -63,6 +73,18 @@ RRULE:FREQ=DAILY;COUNT=1
 | 每天 18:00 到年底 | `DTSTART:20261203T180000` + `RRULE:FREQ=DAILY;UNTIL=20261231T180000` |
 
 月规则遇短月按当月最后一天夹取（1 月 31 日 → 2 月 28/29 日），不跳过。
+
+### 1.4 一天多个时刻（一条任务）
+
+工作日 09:30–14:30 每半小时（9 次，午休 12 点不跑；精确避开 09:00）：
+
+```text
+DTSTART;TZID=Asia/Shanghai:20261207T093000
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYTIME=09:30,10:00,10:30,11:00,11:30,13:00,13:30,14:00,14:30
+```
+
+`BYTIME` 就是这 9 个时刻，没有多余发生；如果写成
+`BYHOUR=9,10,11,13,14;BYMINUTE=0,30`，第二天会多出 09:00。**不要为每个时刻各建一条任务。**
 
 ---
 

@@ -259,7 +259,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 工作区上方的功能入口：新建工作区（默认次级，空工作区时才是主操作）、定时任务 / 个人知识 -->
+        <!-- 工作区上方的功能入口：新建工作区（默认次级，空工作区时才是主操作）、
+             定时任务 / 个人知识 / 能力市场（三个整页入口互斥） -->
         <StackPanel Grid.Row="0" Margin="{StaticResource Pad.Left.Actions}">
             <Button x:Name="AddWorkspaceButton"
                     Style="{StaticResource Button.NewWorkspace}"
@@ -360,6 +361,40 @@
                              VerticalAlignment="Center"
                              Fill="{DynamicResource Brush.Warning}"
                              Visibility="{Binding HasKnowledgeAttention, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+            </Button>
+
+            <!-- 能力市场：个人知识下方 4px；与任务页 / 知识页互斥，页面打开时共用同一套选中底。 -->
+            <Button Margin="0,4,0,0"
+                    Command="{Binding OpenMarketplaceCommand}"
+                    ToolTip="{x:Static res:Strings.CapabilityMarket}"
+                    AutomationProperties.AutomationId="CapabilityMarket"
+                    AutomationProperties.Name="{x:Static res:Strings.CapabilityMarket}"
+                    KeyboardNavigation.TabIndex="2">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsMarketOpen}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Sel}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Path Style="{StaticResource NavMarketIcon}"
+                          Data="{StaticResource Ico.Market}" />
+                    <TextBlock Grid.Column="1"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{x:Static res:Strings.CapabilityMarket}"
+                               Style="{StaticResource Text.LeftRowLabel}"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Grid>
             </Button>
         </StackPanel>
@@ -1044,42 +1079,11 @@
             <!-- 没有工作区时不显示空态文案：顶部「新建工作区」就是入口，内容区留空。 -->
         </Grid>
 
-        <!-- 底部固定入口 -->
+        <!-- 底部固定入口：功能设置与后台更新 -->
         <Border Grid.Row="4"
                 Padding="{StaticResource Pad.Left.Nav}"
                 Background="{DynamicResource Brush.Side}">
             <StackPanel>
-                <Button Command="{Binding OpenMarketplaceCommand}"
-                        KeyboardNavigation.TabIndex="20"
-                        AutomationProperties.AutomationId="CapabilityMarket"
-                        AutomationProperties.Name="{x:Static res:Strings.CapabilityMarket}">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsMarketOpen}" Value="True">
-                                    <Setter Property="Background" Value="{DynamicResource Brush.Sel}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
-                                    <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Path Style="{StaticResource NavMarketIcon}"
-                              Data="{StaticResource Ico.Market}" />
-                        <TextBlock Grid.Column="1"
-                                   Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{x:Static res:Strings.CapabilityMarket}"
-                                   Style="{StaticResource Text.LeftRowLabel}"
-                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                    </Grid>
-                </Button>
-
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

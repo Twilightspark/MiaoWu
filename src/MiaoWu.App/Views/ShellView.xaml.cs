@@ -117,7 +117,7 @@ namespace MiaoWu.App.Views
             }
             else
             {
-                viewModel.Schedules.Close();
+                viewModel.Schedules.Escape();
             }
 
             e.Handled = true;
