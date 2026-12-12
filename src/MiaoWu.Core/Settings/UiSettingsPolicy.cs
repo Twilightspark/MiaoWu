@@ -96,6 +96,9 @@ namespace MiaoWu.Core.Settings
 
         /// <summary>桌面宠物：开关、大小、位置与自动睡觉。默认关闭。</summary>
         public PetSettings Pet { get; set; } = new PetSettings();
+
+        /// <summary>右栏编辑器：自动保存（默认关）。</summary>
+        public EditorSettings Editor { get; set; } = new EditorSettings();
     }
 
     /// <summary>
@@ -369,6 +372,9 @@ namespace MiaoWu.Core.Settings
 
             // 系统语言：非法值回落中文；子智能体完成通知语言跟随系统语言，不再单独配置。
             ui.Language = UiLanguage.Normalize(ui.Language);
+
+            // 编辑器设置：整段缺失按默认（自动保存关）。
+            ui.Editor = ui.Editor ?? new EditorSettings();
             if (target.Agent != null && target.Agent.Subagents != null)
             {
                 target.Agent.Subagents.NoticeLocale = ui.Language;

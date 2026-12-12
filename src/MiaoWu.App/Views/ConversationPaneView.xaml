@@ -641,6 +641,47 @@
             <Setter Property="Stroke" Value="{DynamicResource Brush.Text3}" />
         </Style>
 
+        <!-- 历史问答定位轨的短横（对齐 DSH 的 TurnNavigator）：命中区贴右缘留白，
+             2px 短横静止 12 宽、悬停 16、当前轮 18 并换主文字色；位置只看提问序号，与消息实际高度无关。 -->
+        <Style x:Key="Chat.TurnMark" TargetType="Button">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Tick"
+                                    Width="12"
+                                    Height="2"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="1"
+                                    Background="{DynamicResource Brush.Line3}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tick" Property="Width" Value="16" />
+                                <Setter TargetName="Tick" Property="Background" Value="{DynamicResource Brush.Text3}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Tick" Property="Width" Value="18" />
+                                <Setter TargetName="Tick" Property="Background" Value="{DynamicResource Brush.Text}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="Tick" Property="Width" Value="18" />
+                                <Setter TargetName="Tick" Property="Background" Value="{DynamicResource Brush.Text}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 过程行（工具 / 思考 / 压缩）：整行可点，但没有卡片底色与悬停灰底；
              悬停 / 键盘焦点只让左侧图标变成展开 / 收起按钮，整行保持同一条 24 高基线。
              `Button.Base` 的悬停底色会把过程行画成一块灰条，所以这里换成不带状态底色的模板。 -->
@@ -1481,6 +1522,17 @@
                         CornerRadius="{StaticResource Radius.Code}"
                         Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
+                        <!-- 工具结果里的图片（read_image / 电脑观察截图）：只在展开体里给一张缩略图，
+                             原图与缓存路径仍以工具正文为准。 -->
+                        <Image Source="{Binding ImagePreview}"
+                               MaxHeight="200"
+                               Margin="0,0,0,6"
+                               HorizontalAlignment="Left"
+                               Stretch="Uniform"
+                               StretchDirection="DownOnly"
+                               AutomationProperties.Name="工具图片预览"
+                               Visibility="{Binding HasImagePreview, Converter={StaticResource BoolToVisibility}}" />
+
                         <TextBox MaxHeight="200"
                                  Padding="0"
                                  BorderThickness="0"
@@ -1885,12 +1937,14 @@
                           Fill="{DynamicResource Brush.Text3}" />
                 </Button>
 
-                <!-- 折叠按钮从窗口顶栏移到会话头「更多」右侧；仍由 Ctrl+J 与右栏状态驱动。 -->
+                <!-- 折叠按钮从窗口顶栏移到会话头「更多」右侧，只在右栏收起时出现：
+                     展开后的关闭入口在右栏头部（原来加号的位置），Ctrl+J 仍然两头都管用。 -->
                 <Button x:Name="PaneToggle"
                         Width="{StaticResource Metric.Pane.ToggleSize}"
                         Height="{StaticResource Metric.Pane.ToggleSize}"
                         Margin="4,0,0,0"
                         Style="{StaticResource Button.Icon}"
+                        Visibility="{Binding DataContext.IsRightPaneToggleVisible, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}, Converter={StaticResource BoolToVisibility}}"
                         Command="{Binding DataContext.ToggleRightPaneCommand, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
                         ToolTip="{Binding DataContext.ToggleRightPaneToolTip, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
                         AutomationProperties.AutomationId="PaneToggle"
@@ -2032,7 +2086,7 @@
              本轮计时在问题气泡下方，列表底部不再放运行状态条。
              模板用覆盖式滚动条（`ScrollViewer.Overlay`），滚动条出现时不挤窄内容列。
              与输入卡之间留出 `Margin.Chat.BottomGap`：滚到底时最后一行不贴住输入卡上边缘。 -->
-        <Grid Grid.Row="1" Margin="{StaticResource Margin.Chat.BottomGap}">
+        <Grid x:Name="MessageArea" Grid.Row="1" Margin="{StaticResource Margin.Chat.BottomGap}">
             <ListBox x:Name="MessageList"
                      ItemsSource="{Binding Items}"
                      Style="{StaticResource Chat.MessageList}"
@@ -2049,6 +2103,76 @@
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
             </ListBox>
+
+            <!-- 历史问答定位轨（对齐 DSH 的 TurnNavigator）：每条用户提问一枚短横，垂直居中贴在
+                 消息流右缘的留白里（不压正文、也不与覆盖式滚动条抢位置）。提问多到装不下时轨内滚动；
+                 悬停出问题 / 答案预览，点击把那一轮滚到视口顶部。 -->
+            <Grid x:Name="TurnRail"
+                  Width="20"
+                  Margin="0,0,10,0"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center"
+                  Visibility="{Binding HasTurnRail, Converter={StaticResource BoolToVisibility}}"
+                  AutomationProperties.AutomationId="TurnRail"
+                  AutomationProperties.Name="历史问答定位"
+                  MouseMove="OnTurnRailMouseMove"
+                  MouseLeave="OnTurnRailMouseLeave">
+                <ScrollViewer x:Name="TurnRailScroller"
+                              MaxHeight="420"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Hidden"
+                              Focusable="False">
+                    <ItemsControl x:Name="TurnRailMarks"
+                                  ItemsSource="{Binding TurnRailItems}"
+                                  Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TurnRailItemViewModel}">
+                                <Button Style="{StaticResource Chat.TurnMark}"
+                                        Tag="{Binding}"
+                                        AutomationProperties.Name="{Binding AutomationName}"
+                                        Click="OnTurnMarkClick" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- 定位轨悬停预览：问题一行 + 答案三行，浮在短横左侧，不接收点击。 -->
+            <Border x:Name="TurnRailPreview"
+                    MaxWidth="300"
+                    MinWidth="200"
+                    Margin="0,0,40,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True"
+                    AutomationProperties.AutomationId="TurnRailPreview">
+                <Border Background="Transparent"
+                        BorderBrush="{DynamicResource Brush.MenuHairline}"
+                        BorderThickness="{StaticResource Thickness.MenuHairline}"
+                        CornerRadius="{StaticResource Radius.MenuHairline}"
+                        SnapsToDevicePixels="False"
+                        UseLayoutRounding="False">
+                    <Border Style="{StaticResource Menu.Surface}" Padding="10,8">
+                        <StackPanel>
+                            <TextBlock x:Name="TurnRailPreviewPrompt"
+                                       FontWeight="{StaticResource Font.Weight.Medium}"
+                                       Foreground="{DynamicResource Brush.Text}"
+                                       Style="{StaticResource Text.Meta}"
+                                       TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="TurnRailPreviewResponse"
+                                       Margin="0,4,0,0"
+                                       Foreground="{DynamicResource Brush.Text2}"
+                                       Style="{StaticResource Text.Meta}"
+                                       TextWrapping="Wrap"
+                                       MaxHeight="48"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </Border>
+            </Border>
         </Grid>
 
         <!-- 欢迎态：应用图标 + 标题，下面接输入卡；有 / 无工作区保持同一版式。
@@ -2064,17 +2188,12 @@
             <StackPanel Margin="0,0,0,24"
                         HorizontalAlignment="Center"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}">
-                <Border Width="40"
-                        Height="40"
-                        HorizontalAlignment="Center"
-                        Background="{DynamicResource Brush.PaperRaised}"
-                        BorderBrush="{DynamicResource Brush.HairlineStrong}"
-                        BorderThickness="1"
-                        CornerRadius="{StaticResource Radius.Card}">
-                    <Image Margin="3"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           Source="pack://application:,,,/MiaoWu;component/Assets/Branding/MiaoWu.ico" />
-                </Border>
+                <!-- 图标自带圆角底色，不再套一层卡片边框与底色，直接显示图标本身。 -->
+                <Image Width="40"
+                       Height="40"
+                       HorizontalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       Source="pack://application:,,,/MiaoWu;component/Assets/Branding/MiaoWu.png" />
                 <TextBlock x:Name="WelcomeTitle"
                            Margin="0,18,0,0"
                            HorizontalAlignment="Center"
@@ -2311,13 +2430,16 @@
             </Border>
 
             <!-- 输入卡：全屏唯一的「雾光板」。键盘焦点不画外环（全应用统一无焦点边框），
-                 材质由 GlassSurface 按 ui.material 档位计算，纸感档自动退回不透明纸面。 -->
+                 材质由 GlassSurface 按 ui.material 档位计算，纸感档自动退回不透明纸面。
+                 2026-12-10：输入卡改成「平地」——内部只有一层纸面（没有渐变 / 底部灰带），
+                 外圈只用一层 1px 发丝线；圆角收到 12，和 28px 的圆形工具键同一条曲线。 -->
             <Grid>
                 <controls:GlassSurface x:Name="RightInputShell"
                         Height="{StaticResource Metric.Input.Height}"
                         Padding="{StaticResource Pad.Input}"
                         Level="Glass"
-                        Elevation="2"
+                        Flat="True"
+                        Elevation="0"
                         CornerRadius="{StaticResource Radius.Input}">
                     <controls:GlassSurface.Style>
                         <Style TargetType="controls:GlassSurface"

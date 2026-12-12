@@ -19,7 +19,16 @@ namespace MiaoWu.Core.Documents
         Terminal,
 
         /// <summary>右栏“版本历史”：工作区快照列表，不参与配置持久化。</summary>
-        Versions
+        Versions,
+
+        /// <summary>右栏“知识图谱”：知识库页面与内链的可视化，不参与配置持久化。</summary>
+        KnowledgeGraph,
+
+        /// <summary>
+        /// 右栏“开始页”：从空白页抽出来的入口目录。它是一个标签，但不带关闭按钮、
+        /// 不参与配置持久化；任一真实页面被选中或打开时自动收起，+/展开右栏时再打开。
+        /// </summary>
+        Start
     }
 
     /// <summary>
@@ -83,12 +92,17 @@ namespace MiaoWu.Core.Documents
     }
 
     /// <summary>
-    /// 标签行规则：固定 168 宽、6 间距、行尾 ＋；关闭后焦点落到相邻标签。
+    /// 标签行规则：每个标签固定 168 宽（图标 16 + 固定长度标题 100 + 关闭 24 + 内衬与缝），
+    /// 6 间距、行尾 ＋；关闭后焦点落到相邻标签。文档标签与右栏功能页共用同一宽度，
+    /// 标题超长只在自己的定宽里省略，标签不随标题伸缩。
     /// 数值来自 docs/02-ui-design.md 第 4、6、8.5 节。
     /// </summary>
     public static class TabStripPolicy
     {
         public const double TabWidth = 168;
+
+        /// <summary>标题文本的固定宽度；短标题不会被撑宽，长标题以省略号收尾。</summary>
+        public const double TabTitleWidth = 100;
 
         public const double TabHeight = 28;
 

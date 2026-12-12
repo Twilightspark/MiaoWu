@@ -22,7 +22,8 @@ namespace MiaoWu.Infrastructure.Tools
             IKnowledgeService knowledge = null,
             SettingsService settings = null,
             MiaoWu.Core.Versions.ITurnChangeCapture turnChangeCapture = null,
-            bool subagentsEnabled = false)
+            bool subagentsEnabled = false,
+            MiaoWu.Core.ComputerUse.IComputerUseService computerUse = null)
         {
             if (appPaths == null)
             {
@@ -34,6 +35,7 @@ namespace MiaoWu.Infrastructure.Tools
 
             var registry = new ToolRegistry();
             registry.Register(new ReadTool());
+            registry.Register(new ReadImageTool(appPaths));
             registry.Register(new GlobTool());
             registry.Register(new GrepTool());
 
@@ -102,6 +104,16 @@ namespace MiaoWu.Infrastructure.Tools
                 registry.Register(new SendMessageTool());
                 registry.Register(new InterruptAgentTool());
                 registry.Register(new ListAgentsTool());
+            }
+
+            // 电脑操作：工具常驻注册，执行时读设置里的开关；关闭时返回 cu_disabled，
+            // 这样 settings_set 打开后不用重启就能用。
+            if (computerUse != null)
+            {
+                registry.Register(new ComputerStateTool(computerUse));
+                registry.Register(new ComputerActTool(computerUse));
+                registry.Register(new ComputerAppTool(computerUse));
+                registry.Register(new ComputerEndTool(computerUse));
             }
 
             return registry;

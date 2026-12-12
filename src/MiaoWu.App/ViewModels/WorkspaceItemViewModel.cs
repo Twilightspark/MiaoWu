@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Windows.Input;
 using MiaoWu.App.Mvvm;
@@ -22,6 +23,10 @@ namespace MiaoWu.App.ViewModels
         private readonly LeftPaneViewModel _left;
         private readonly ISessionCatalog _sessionCatalog;
         private readonly IFileCatalog _fileCatalog;
+
+        /// <summary>文件树根：普通工作区就是工作区根，知识库只浏览 wiki 目录内部。</summary>
+        private readonly string _fileRootPath;
+
         private readonly List<FileNode> _roots = new List<FileNode>();
 
         private bool _sessionsLoaded;
@@ -52,12 +57,14 @@ namespace MiaoWu.App.ViewModels
             LeftPaneViewModel left,
             Workspace model,
             ISessionCatalog sessionCatalog,
-            IFileCatalog fileCatalog)
+            IFileCatalog fileCatalog,
+            string fileRootPath = null)
         {
             _left = left ?? throw new ArgumentNullException(nameof(left));
             Model = model ?? throw new ArgumentNullException(nameof(model));
             _sessionCatalog = sessionCatalog ?? throw new ArgumentNullException(nameof(sessionCatalog));
             _fileCatalog = fileCatalog ?? throw new ArgumentNullException(nameof(fileCatalog));
+            _fileRootPath = string.IsNullOrWhiteSpace(fileRootPath) ? model.Path : fileRootPath;
 
             SessionRows = new ObservableCollection<SessionRowViewModel>();
             TreeRows = new ObservableCollection<FileTreeRowViewModel>();
@@ -124,6 +131,12 @@ namespace MiaoWu.App.ViewModels
         public string Path
         {
             get { return Model.Path; }
+        }
+
+        /// <summary>文件视图的根目录（知识库是 &lt;知识根&gt;\wiki，其余等于 <see cref="Path"/>）。</summary>
+        public string FileRootPath
+        {
+            get { return _fileRootPath; }
         }
 
         public bool IsExpanded
@@ -868,7 +881,13 @@ namespace MiaoWu.App.ViewModels
             }
 
             _roots.Clear();
-            _roots.AddRange(_fileCatalog.GetChildren(Model.Path, 0));
+            // 知识库的文件根（wiki\）可能还没建出来：这时按空树处理，不显示
+            // 「文件夹不存在」的红色错误行；普通工作区根缺失仍按错误行提示。
+            if (string.Equals(FileRootPath, Model.Path, StringComparison.OrdinalIgnoreCase)
+                || Directory.Exists(FileRootPath))
+            {
+                _roots.AddRange(_fileCatalog.GetChildren(FileRootPath, 0));
+            }
             _treeLoaded = true;
             RebuildTreeRows();
             _left.ApplyOpenedState(this);

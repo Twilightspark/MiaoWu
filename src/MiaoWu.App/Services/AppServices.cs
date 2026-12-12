@@ -19,6 +19,7 @@ using MiaoWu.Core.Workspaces;
 using MiaoWu.Infrastructure;
 using MiaoWu.Infrastructure.Auditing;
 using MiaoWu.Infrastructure.Conversations;
+using MiaoWu.Infrastructure.Documents;
 using MiaoWu.Infrastructure.Exports;
 using MiaoWu.Infrastructure.Files;
 using MiaoWu.Infrastructure.Knowledge;
@@ -27,6 +28,7 @@ using MiaoWu.Infrastructure.Pets;
 using MiaoWu.Infrastructure.Providers;
 using MiaoWu.Infrastructure.Sandbox;
 using MiaoWu.Infrastructure.Sessions;
+using MiaoWu.Infrastructure.ComputerUse;
 using MiaoWu.Infrastructure.Settings;
 using MiaoWu.Infrastructure.Skills;
 using MiaoWu.Infrastructure.Storage;
@@ -61,6 +63,7 @@ namespace MiaoWu.App.Services
         private readonly ModelCatalogClient _modelCatalog;
         private bool _disposed;
         private bool _knowledgeEnabled;
+        private string _computerUseHotkey;
 
         public AppServices(IAppPaths paths)
             : this(paths, null)
@@ -106,8 +109,17 @@ namespace MiaoWu.App.Services
             SessionCatalog = new WorkspaceConversationCatalog();
             FileCatalog = new FileSystemCatalog();
             PreviewService = new FilePreviewService();
+            TextFiles = new TextFileService();
+            OfficePreviews = new OoxmlPreviewReader();
 
             Logger = new RollingFileLogger(paths.LogsDirectory);
+
+            // 电脑操作：helper 常驻按需启动，设置实时读取；关闭时工具返回 cu_disabled。
+            ComputerUse = new ComputerUseService(
+                paths,
+                () => Settings.Agent.ComputerUse,
+                message => Logger.Warn("computer-use", message));
+
             ProviderConfigStore = new ProviderConfigStore(paths.ProvidersFilePath);
             Credentials = new DpapiCredentialStore(paths.SecretsFilePath);
             _skillCatalog = new SkillCatalogService(paths.UserSkillsDirectory);
@@ -177,8 +189,17 @@ namespace MiaoWu.App.Services
                 message => Logger.Warn("schedule.deliver", message));
             // 技能池是所有技能的母本：预设技能先释放进池；旧版本直接放在用户级目录里的
             // 技能再补一份进池，保证升级后能力市场不空。只补缺失项，不改用户级目录。
-            bool firstPool = PresetSkills.All.All(package =>
-                !Directory.Exists(System.IO.Path.Combine(paths.SkillPoolDirectory, package.Id)));
+            // 先记下“本次启动前池里已经有哪些预设”：升级新增的默认预设要补建到用户级，
+            // 而用户主动删掉的旧预设（池里本来就有）不能每次启动又补回来。
+            var poolPresetsBefore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (PresetSkillPackage package in PresetSkills.All)
+            {
+                if (Directory.Exists(Path.Combine(paths.SkillPoolDirectory, package.Id)))
+                {
+                    poolPresetsBefore.Add(package.Id);
+                }
+            }
+
             try
             {
                 PresetSkillInstallReport poolPresets =
@@ -199,14 +220,25 @@ namespace MiaoWu.App.Services
                 Logger.Warn("skill.pool", "技能池初始化失败：" + exception.Message);
             }
 
-            // 预设技能激活到用户级：只有第一次建池（全新安装 / 从旧版升级）才补建副本，
-            // 之后只刷新已存在的那份。否则用户把预设改成工作区级激活、删掉用户级副本后，
-            // 下次启动又会补回来，用户级与工作区级就会同时存在。
-            // 只有 DefaultActive 的预设才会进用户级；默认关闭的那批留在技能池等着用户启用。
+            // 预设技能激活到用户级：新加入的默认预设（本次启动前池里没有）补建；
+            // 已有的默认预设只刷新用户级副本，用户删掉后不再补回。默认关闭的预设只留在池里。
             try
             {
-                PresetSkillInstall = new PresetSkillInstaller(paths.UserSkillsDirectory)
-                    .InstallDefaultActive(firstPool);
+                var installer = new PresetSkillInstaller(paths.UserSkillsDirectory);
+                var entries = new List<PresetSkillEntry>();
+                foreach (PresetSkillPackage package in PresetSkills.All)
+                {
+                    if (!package.DefaultActive)
+                    {
+                        continue;
+                    }
+
+                    entries.Add(installer.InstallOne(
+                        package,
+                        !poolPresetsBefore.Contains(package.Id)));
+                }
+
+                PresetSkillInstall = new PresetSkillInstallReport(entries);
                 if (PresetSkillInstall.Changed || PresetSkillInstall.HasFailures)
                 {
                     Logger.Info("skill.preset", "预设技能：" + PresetSkillInstall.Describe());
@@ -216,6 +248,9 @@ namespace MiaoWu.App.Services
             {
                 Logger.Warn("skill.preset", "预设技能初始化失败：" + exception.Message);
             }
+
+            // 电脑操作：不在默认激活列表里，只按设置开关释放 / 撤销用户级技能。
+            SyncComputerUseSkill(Settings.Agent.ComputerUse.Enabled);
 
             // 设置工具与设置页共用同一份 AppSettings：进程内改完立即保存，不存在外部写文件
             // 被下一次保存覆盖的双写问题。知识库位置迁移要复制目录，只允许走设置页。
@@ -251,13 +286,17 @@ namespace MiaoWu.App.Services
                 Knowledge,
                 SettingsService,
                 TurnChangeCapture,
-                Settings.Agent.Subagents.Enabled);
+                Settings.Agent.Subagents.Enabled,
+                ComputerUse);
             Approvals = new ToolApprovalService();
             AuditWriter = new ToolAuditLogWriter(paths.LogsDirectory);
             AuditLogs = new ToolAuditLogService(paths.LogsDirectory, paths.ExportsDirectory);
             Dispatcher = new AgentToolDispatcher(Tools, Approvals, AuditWriter, SystemClock.Instance);
             Executor = new AgentToolDispatcherAdapter(Dispatcher);
-            ToolDefinitions = new BuiltInToolDefinitionProvider(Tools);
+            ToolDefinitions = new BuiltInToolDefinitionProvider(Tools, tool =>
+                tool == null
+                || !IsComputerUseTool(tool.Name)
+                || Settings.Agent.ComputerUse.Enabled);
 
             SessionServices = new AgentSessionServices
             {
@@ -332,6 +371,9 @@ namespace MiaoWu.App.Services
         /// <summary>个人知识：页面、工具与编译器共享同一个服务实例。</summary>
         public IKnowledgeService Knowledge { get; }
 
+        /// <summary>电脑操作：4 个 computer_* 工具共享这个服务；helper 按需启动。</summary>
+        public ComputerUseService ComputerUse { get; }
+
         /// <summary>受控设置读写：settings_get / settings_set 与设置页共用这份服务。</summary>
         public SettingsService SettingsService { get; }
 
@@ -346,6 +388,12 @@ namespace MiaoWu.App.Services
         public FileSystemCatalog FileCatalog { get; }
 
         public FilePreviewService PreviewService { get; }
+
+        /// <summary>右栏文本编辑器的完整读写（不截断、可变编码）。</summary>
+        public TextFileService TextFiles { get; }
+
+        /// <summary>Word / Excel / PowerPoint 只读预览（OOXML）。</summary>
+        public IOfficePreviewService OfficePreviews { get; }
 
         public RollingFileLogger Logger { get; }
 
@@ -427,7 +475,7 @@ namespace MiaoWu.App.Services
         /// </summary>
         public event EventHandler PetSettingsChanged;
 
-        /// <summary>个人知识开关变化：关闭后左栏入口隐藏，已打开的知识页收起。</summary>
+        /// <summary>个人知识开关变化：关闭后左栏入口隐藏，已展开的知识库上下文收起。</summary>
         public event EventHandler KnowledgeSettingsChanged;
 
         /// <summary>
@@ -504,6 +552,102 @@ namespace MiaoWu.App.Services
         }
 
         /// <summary>
+        /// 电脑操作的唯一激活入口（设置 → 代理 → 电脑操作）。打开时把 <c>computer-use</c> 预设释放成
+        /// 用户级技能、工具进入模型清单；关闭时删掉由应用释放的副本并隐藏工具。
+        /// 能力市场不展示这个技能，也不能从市场激活。
+        /// </summary>
+        public void SetComputerUseEnabled(bool enabled)
+        {
+            Settings.Agent.ComputerUse.Enabled = enabled;
+            SaveSettings();
+            SyncComputerUseSkill(enabled);
+            if (!enabled && ComputerUse != null)
+            {
+                // 关闭开关立即释放桌面：不等设置页刷新，异步结束 helper 并隐藏光标。
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        await ComputerUse.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                });
+            }
+
+            lock (_gate)
+            {
+                // 技能目录缓存 60 秒；开关变化要让下一次请求立刻看到 / 看不到技能。
+                _skillCatalogCache.Clear();
+            }
+
+            NotifyComputerUseSettingsChanged();
+            Logger.Info(
+                "computer-use.toggle",
+                enabled ? "电脑操作已启用（用户级技能 + 工具注入）。" : "电脑操作已关闭（技能与工具已移除）。");
+        }
+
+        /// <summary>电脑操作设置变化：设置页刷新状态、主壳重算胶囊可见性。</summary>
+        public event EventHandler ComputerUseSettingsChanged;
+
+        public void NotifyComputerUseSettingsChanged()
+        {
+            EventHandler handler = ComputerUseSettingsChanged;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(this, EventArgs.Empty);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("computer-use.settings", "电脑操作设置应用失败：" + exception.Message);
+            }
+        }
+
+        /// <summary>把 computer-use 预设安装 / 撤销到用户级技能目录；失败只写日志。</summary>
+        private void SyncComputerUseSkill(bool enabled)
+        {
+            PresetSkillPackage package = PresetSkills.Find(PresetSkills.ComputerUseId);
+            if (package == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var installer = new PresetSkillInstaller(Paths.UserSkillsDirectory);
+                if (!enabled)
+                {
+                    installer.RemoveManaged(package);
+                    return;
+                }
+
+                PresetSkillEntry entry = installer.InstallOne(package, true);
+                if (entry.Action == PresetSkillAction.Failed || entry.Action == PresetSkillAction.Conflict)
+                {
+                    Logger.Warn("computer-use.skill", "电脑操作技能释放失败：" + entry.Describe());
+                }
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn("computer-use.skill", "电脑操作技能同步失败：" + exception.Message);
+            }
+        }
+
+        private static bool IsComputerUseTool(string name)
+        {
+            return string.Equals(name, ToolNames.ComputerState, StringComparison.Ordinal)
+                || string.Equals(name, ToolNames.ComputerAct, StringComparison.Ordinal)
+                || string.Equals(name, ToolNames.ComputerApp, StringComparison.Ordinal)
+                || string.Equals(name, ToolNames.ComputerEnd, StringComparison.Ordinal);
+        }
+
+        /// <summary>
         /// 读取供应商 /models 列表。每次都用当前 <see cref="Http"/>，代理切换后不会拿到旧连接。
         /// 网络与 HTTP 错误以异常抛出，由设置页转成表单提示。
         /// </summary>
@@ -528,6 +672,13 @@ namespace MiaoWu.App.Services
             {
                 _knowledgeEnabled = enabled;
                 NotifyKnowledgeSettingsChanged();
+            }
+
+            string hotkey = Settings.Agent.ComputerUse.StopHotkey;
+            if (!string.Equals(_computerUseHotkey, hotkey, StringComparison.Ordinal))
+            {
+                _computerUseHotkey = hotkey;
+                NotifyComputerUseSettingsChanged();
             }
         }
 
@@ -1168,6 +1319,14 @@ namespace MiaoWu.App.Services
                         continue;
                     }
 
+                    // 电脑操作关闭时连用户自己放的同名技能也不进目录：
+                    // 激活入口只有设置页，工具不在清单里时技能正文没有意义。
+                    if (PresetSkills.IsHiddenFromMarket(skill.Name)
+                        && !Settings.Agent.ComputerUse.Enabled)
+                    {
+                        continue;
+                    }
+
                     string description = (skill.Description ?? string.Empty)
                         .Replace("\r", " ")
                         .Replace("\n", " ")
@@ -1500,6 +1659,14 @@ namespace MiaoWu.App.Services
             try
             {
                 DefaultModelSelection.Changed -= OnDefaultModelSelectionChanged;
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                ComputerUse.Dispose();
             }
             catch (Exception)
             {

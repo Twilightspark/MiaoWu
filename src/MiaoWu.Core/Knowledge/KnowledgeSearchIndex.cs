@@ -103,24 +103,6 @@ namespace MiaoWu.Core.Knowledge
             return tokens;
         }
 
-        public static bool HasCjk(string text)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return false;
-            }
-
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (IsCjk(text[i]))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         private static bool IsCjk(char c)
         {
             return (c >= 0x2E80 && c <= 0x9FFF)
@@ -436,12 +418,6 @@ namespace MiaoWu.Core.Knowledge
             }
 
             return snippet;
-        }
-
-        /// <summary>别名精确命中在服务层补一条结果；这里提供标题集合避免重复。</summary>
-        public bool HasTitle(string title)
-        {
-            return !string.IsNullOrWhiteSpace(title) && _titles.Contains(title.Trim());
         }
 
         private sealed class Posting

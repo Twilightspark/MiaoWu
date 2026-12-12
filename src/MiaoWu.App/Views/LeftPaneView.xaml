@@ -98,12 +98,9 @@
         </Style>
 
         <!-- 左栏图标 + 文字的标签行：行盒收到自然行高，图标与文字才能在同一行里居中对齐。
-             `Text.ListRow` / `Text.LeftSection` 的 20 行盒在 BlockLineHeight 下会把 12.5px
-             汉字压到行盒下半，16 高的图标按盒居中就会明显偏高。 -->
+             20 的行盒在 BlockLineHeight 下会把 12.5px 汉字压到行盒下半，16 高的图标按盒居中
+             就会明显偏高；导航行、工作区标题与工作区行都用 17 的 `Text.LeftRowLabel`。 -->
         <Style x:Key="Text.LeftRowLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.ListRow}">
-            <Setter Property="LineHeight" Value="{StaticResource Font.Row.Label.Line}" />
-        </Style>
-        <Style x:Key="Text.LeftSectionLabel" TargetType="TextBlock" BasedOn="{StaticResource Text.LeftSection}">
             <Setter Property="LineHeight" Value="{StaticResource Font.Row.Label.Line}" />
         </Style>
 
@@ -247,6 +244,215 @@
             </Style.Triggers>
         </Style>
 
+        <!-- 知识库展开体：会话记录或 wiki 文件树。数据源与工作区行同构，
+             中右栏仍走同一套问答与文档面板，所以这里只排左栏的列表。 -->
+        <DataTemplate x:Key="KnowledgeBody">
+            <StackPanel Margin="{StaticResource Margin.Left.Content}">
+                <Button Height="28"
+                        Margin="0,0,0,7"
+                        Padding="9,0"
+                        HorizontalAlignment="Stretch"
+                        Style="{StaticResource Button.NavAccent}"
+                        Command="{Binding NewSessionCommand}"
+                        Visibility="{Binding ShowSessionList, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="KnowledgeNewSession"
+                        AutomationProperties.Name="{x:Static res:Strings.NewSession}">
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <Path Style="{StaticResource Icon}"
+                              Data="{StaticResource Ico.MessagePlus}"
+                              Fill="{DynamicResource Brush.OnAccent}" />
+                        <TextBlock Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Text="{x:Static res:Strings.NewSession}"
+                                   Style="{StaticResource Text.ListRow}"
+                                   Foreground="{DynamicResource Brush.OnAccent}" />
+                    </StackPanel>
+                </Button>
+
+                <ListBox ItemsSource="{Binding SessionRows}"
+                         SelectedItem="{Binding SelectedSession, Mode=TwoWay}"
+                         Visibility="{Binding ShowSessionList, Converter={StaticResource BoolToVisibility}}"
+                         MaxHeight="300"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="0"
+                         ItemContainerStyle="{StaticResource ListBoxItem.Session}"
+                         ScrollViewer.CanContentScroll="False"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingStackPanel.IsVirtualizing="False"
+                         AutomationProperties.Name="{x:Static res:Strings.SessionsListAutomation}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Height="{StaticResource Metric.Row.Session}"
+                                  Margin="{StaticResource Pad.SessionRow}"
+                                  AutomationProperties.Name="{Binding ToolTip}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Ellipse Grid.Column="0"
+                                         Width="6"
+                                         Height="6"
+                                         HorizontalAlignment="Left"
+                                         VerticalAlignment="Center"
+                                         Fill="{DynamicResource Brush.AccentText}"
+                                         Visibility="{Binding ShowActivity, Converter={StaticResource BoolToVisibility}}" />
+
+                                <TextBlock x:Name="KnowledgeSessionTitle"
+                                           Grid.Column="1"
+                                           Margin="6,0,6,0"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding Title}"
+                                           ToolTip="{Binding ToolTip}"
+                                           Style="{StaticResource Text.ListRow}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource Brush.Text2}" />
+
+                                <TextBlock x:Name="KnowledgeGroupTitle"
+                                           Grid.Column="1"
+                                           Margin="0,0,6,0"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding HeaderText}"
+                                           Style="{StaticResource Text.Group}"
+                                           Visibility="Collapsed" />
+
+                                <TextBlock Grid.Column="2"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding TimeText}"
+                                           Style="{StaticResource Text.Time}" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                    <Setter TargetName="KnowledgeSessionTitle" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="KnowledgeGroupTitle" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter TargetName="KnowledgeSessionTitle" Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                    <Setter TargetName="KnowledgeSessionTitle" Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <Button Height="28"
+                        Margin="0,4,0,4"
+                        Padding="{StaticResource Pad.Left.SessionAction}"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource Button.Link}"
+                        Command="{Binding ToggleAllSessionsCommand}"
+                        Visibility="{Binding ShowSessionMore, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="KnowledgeSessionMore">
+                    <TextBlock Text="{Binding SessionMoreText}"
+                               Style="{StaticResource Text.Link}" />
+                </Button>
+
+                <Button Height="28"
+                        Margin="0,0,0,4"
+                        Padding="{StaticResource Pad.Left.SessionAction}"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource Button.Link}"
+                        Command="{Binding ToggleArchivedSessionsCommand}"
+                        Visibility="{Binding ShowArchivedToggle, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="KnowledgeArchivedToggle">
+                    <TextBlock Text="{Binding ArchivedToggleText}"
+                               Style="{StaticResource Text.Link}" />
+                </Button>
+
+                <ListBox ItemsSource="{Binding TreeRows}"
+                         SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
+                         Visibility="{Binding ShowFileTree, Converter={StaticResource BoolToVisibility}}"
+                         MaxHeight="300"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="0"
+                         ItemContainerStyle="{StaticResource ListBoxItem.Tree}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingStackPanel.IsVirtualizing="False"
+                         PreviewKeyDown="OnTreePreviewKeyDown"
+                         PreviewMouseLeftButtonUp="OnTreeRowClick"
+                         MouseDoubleClick="OnTreeRowDoubleClick"
+                         AutomationProperties.Name="{x:Static res:Strings.FileTreeAutomation}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="Transparent">
+                                <Grid MinWidth="{Binding MinRowWidth}" Margin="{StaticResource Pad.TreeRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Margin="{Binding Indent}">
+                                        <Button Style="{StaticResource Button.TreeChevron}"
+                                                Command="{Binding ToggleCommand}"
+                                                Visibility="{Binding CanExpand, Converter={StaticResource BoolToVisibility}}">
+                                            <Path x:Name="KnowledgeChevron"
+                                                  Width="16"
+                                                  Height="16"
+                                                  Style="{StaticResource Icon}"
+                                                  Data="{StaticResource Ico.ChevronRight}"
+                                                  Fill="{DynamicResource Brush.Text3}" />
+                                        </Button>
+                                    </Border>
+
+                                    <Path x:Name="KnowledgeNodeIcon"
+                                          Grid.Column="1"
+                                          Margin="2,0,0,0"
+                                          Style="{StaticResource Icon.FolderLabel}"
+                                          Data="{StaticResource Ico.File}"
+                                          Fill="{DynamicResource Brush.Text3}" />
+
+                                    <TextBlock x:Name="KnowledgeNodeName"
+                                               Grid.Column="2"
+                                               Margin="6,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding Name}"
+                                               ToolTip="{Binding ToolTip}"
+                                               Style="{StaticResource Text.ListRow}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource Brush.Text2}" />
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsDirectory}" Value="True">
+                                    <Setter TargetName="KnowledgeNodeIcon" Property="Data" Value="{StaticResource Ico.Folder}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                    <Setter TargetName="KnowledgeChevron" Property="Data" Value="{StaticResource Ico.ChevronDown}" />
+                                    <Setter TargetName="KnowledgeNodeIcon" Property="Data" Value="{StaticResource Ico.FolderOpen}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsError}" Value="True">
+                                    <Setter TargetName="KnowledgeNodeIcon" Property="Data" Value="{StaticResource Ico.Warning}" />
+                                    <Setter TargetName="KnowledgeNodeIcon" Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                    <!-- 告警图标不是文件夹，回到按盒居中。 -->
+                                    <Setter TargetName="KnowledgeNodeIcon" Property="RenderTransform">
+                                        <Setter.Value>
+                                            <TranslateTransform Y="0" />
+                                        </Setter.Value>
+                                    </Setter>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsOpened}" Value="True">
+                                    <Setter TargetName="KnowledgeNodeIcon" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
+                                    <Setter TargetName="KnowledgeNodeName" Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter TargetName="KnowledgeNodeName" Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                    <Setter TargetName="KnowledgeNodeName" Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- 工作区下方的内容随页面一起滚动，不再有独立高度与内部滚动条。 -->
     </UserControl.Resources>
 
@@ -317,60 +523,13 @@
                 </Grid>
             </Button>
 
-            <!-- 个人知识：定时任务下方 4px，与任务页 / 能力市场页互斥；
-                 有未处理体检结果时按钮最右侧、垂直居中显示 6px 琥珀点。 -->
-            <Button Margin="0,4,0,0"
-                    Command="{Binding OpenPersonalKnowledgeCommand}"
-                    Visibility="{Binding IsKnowledgeEnabled, Converter={StaticResource BoolToVisibility}}"
-                    ToolTip="{x:Static res:Strings.PersonalKnowledgeHint}"
-                    AutomationProperties.AutomationId="PersonalKnowledge"
-                    AutomationProperties.Name="{x:Static res:Strings.PersonalKnowledgeHint}"
-                    KeyboardNavigation.TabIndex="1">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsKnowledgeOpen}" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource Brush.Sel}" />
-                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
-                                <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Path Style="{StaticResource NavKnowledgeIcon}"
-                          Data="{StaticResource Ico.Browse}" />
-                    <TextBlock Grid.Column="1"
-                               Margin="8,0,0,0"
-                               VerticalAlignment="Center"
-                               Text="{x:Static res:Strings.PersonalKnowledge}"
-                               Style="{StaticResource Text.LeftRowLabel}"
-                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                    <!-- 提醒点贴按钮内容区右缘：与工作区行的行尾元素同一条竖线，
-                         垂直居中；点不占位时整列收成 0，文字不会被挤动。 -->
-                    <Ellipse x:Name="KnowledgeAttentionDot"
-                             Grid.Column="2"
-                             Width="{StaticResource Metric.Chat.StatusDot}"
-                             Height="{StaticResource Metric.Chat.StatusDot}"
-                             Margin="8,0,0,0"
-                             VerticalAlignment="Center"
-                             Fill="{DynamicResource Brush.Warning}"
-                             Visibility="{Binding HasKnowledgeAttention, Converter={StaticResource BoolToVisibility}}" />
-                </Grid>
-            </Button>
-
-            <!-- 能力市场：个人知识下方 4px；与任务页 / 知识页互斥，页面打开时共用同一套选中底。 -->
+            <!-- 能力市场：定时任务下方 4px；与任务页 / 知识库上下文互斥。 -->
             <Button Margin="0,4,0,0"
                     Command="{Binding OpenMarketplaceCommand}"
                     ToolTip="{x:Static res:Strings.CapabilityMarket}"
                     AutomationProperties.AutomationId="CapabilityMarket"
                     AutomationProperties.Name="{x:Static res:Strings.CapabilityMarket}"
-                    KeyboardNavigation.TabIndex="2">
+                    KeyboardNavigation.TabIndex="1">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
                         <Style.Triggers>
@@ -397,42 +556,135 @@
                                Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Grid>
             </Button>
+
+            <!-- 个人知识：能力市场下方 4px。点击展开知识库上下文（会话记录 / wiki 文件树），
+                 右侧两段切换会话与文件；中右栏复用当前问答与文档面板。
+                 有未处理体检结果时在标签右侧显示 6px 琥珀点。 -->
+            <StackPanel Margin="0,4,0,0"
+                        Visibility="{Binding IsKnowledgeEnabled, Converter={StaticResource BoolToVisibility}}">
+                <Button Command="{Binding OpenPersonalKnowledgeCommand}"
+                        ToolTip="{x:Static res:Strings.PersonalKnowledgeHint}"
+                        AutomationProperties.AutomationId="PersonalKnowledge"
+                        AutomationProperties.Name="{x:Static res:Strings.PersonalKnowledgeHint}"
+                        KeyboardNavigation.TabIndex="2">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource Button.NavPage}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsKnowledgeOpen}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource Brush.Sel}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                                    <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Path Style="{StaticResource NavKnowledgeIcon}"
+                              Data="{StaticResource Ico.Browse}" />
+                        <TextBlock Grid.Column="1"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Text="{x:Static res:Strings.PersonalKnowledge}"
+                                   Style="{StaticResource Text.LeftRowLabel}"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        <Ellipse x:Name="KnowledgeAttentionDot"
+                                 Grid.Column="2"
+                                 Width="{StaticResource Metric.Chat.StatusDot}"
+                                 Height="{StaticResource Metric.Chat.StatusDot}"
+                                 Margin="6,0,0,0"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource Brush.Warning}"
+                                 Visibility="{Binding HasKnowledgeAttention, Converter={StaticResource BoolToVisibility}}" />
+                        <Border Grid.Column="3"
+                                Margin="6,0,0,0"
+                                Padding="1"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource Brush.SegmentTrack}"
+                                CornerRadius="{StaticResource Radius.Segment}">
+                            <StackPanel Orientation="Horizontal">
+                                <ToggleButton Style="{StaticResource ToggleButton.Segment}"
+                                              Content="{x:Static res:Strings.Sessions}"
+                                              IsChecked="{Binding Knowledge.IsSessionsView, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="KnowledgeSessionsSegment"
+                                              AutomationProperties.Name="{x:Static res:Strings.Sessions}" />
+                                <ToggleButton Style="{StaticResource ToggleButton.Segment}"
+                                              Content="{x:Static res:Strings.Files}"
+                                              IsChecked="{Binding Knowledge.IsFilesView, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="KnowledgeFilesSegment"
+                                              AutomationProperties.Name="{x:Static res:Strings.Files}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Button>
+
+                <ContentControl Content="{Binding Knowledge}"
+                                ContentTemplate="{StaticResource KnowledgeBody}"
+                                Visibility="{Binding Knowledge.IsExpanded, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
         </StackPanel>
 
-        <!-- 工作区标题栏：左侧图标与标题，右侧会话/文件切换 -->
-        <Grid Grid.Row="1"
-              Height="{StaticResource Metric.Left.Section.Height}"
-              Margin="{StaticResource Pad.LeftHeader}">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Style="{StaticResource Icon}"
-                      Data="{StaticResource Ico.FolderTree}"
-                      Fill="{DynamicResource Brush.Text3}" />
-                <TextBlock Margin="8,0,0,0"
-                           Text="{x:Static res:Strings.Workspace}"
-                           Style="{StaticResource Text.LeftSectionLabel}"
-                           VerticalAlignment="Center" />
-            </StackPanel>
+        <!-- 工作区标题：与「个人知识」等整页入口同一套图标 + 文字（12.5 / 17 行盒、Text2、
+             常规字重、34 高、8 内衬），左边距 12 + 内衬 8 让图标落在 20、文字落在 44，
+             与下方工作区行和上方导航行同一条脊柱。
+             它只是分节标签，不可点击、也不进 Tab 顺序：点标题不会再展开并选中第一个工作区
+             （2026-12-11 取消该行为，避免误点标题就把中右栏跳到别的会话）。
+             右侧仍是当前工作区的会话 / 文件切换。 -->
+        <Border Grid.Row="1"
+                Height="{StaticResource Metric.Row.Workspace}"
+                Margin="12,0,12,0"
+                Padding="8,0"
+                Background="Transparent"
+                SnapsToDevicePixels="True"
+                AutomationProperties.AutomationId="WorkspaceHeader"
+                AutomationProperties.Name="{x:Static res:Strings.Workspace}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-            <Border Padding="1"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource Brush.Sel}"
-                    CornerRadius="{StaticResource Radius.Segment}"
-                    Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Orientation="Horizontal">
-                    <ToggleButton Style="{StaticResource ToggleButton.Segment}"
-                                  Content="{x:Static res:Strings.Sessions}"
-                                  IsChecked="{Binding ActiveWorkspace.IsSessionsView, Mode=TwoWay}"
-                                  KeyboardNavigation.TabIndex="2"
-                                  AutomationProperties.AutomationId="SessionsSegment" />
-                    <ToggleButton Style="{StaticResource ToggleButton.Segment}"
-                                  Content="{x:Static res:Strings.Files}"
-                                  IsChecked="{Binding ActiveWorkspace.IsFilesView, Mode=TwoWay}"
-                                  KeyboardNavigation.TabIndex="3"
-                                  AutomationProperties.AutomationId="FilesSegment" />
+                <StackPanel Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.FolderTree}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                    <TextBlock Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{x:Static res:Strings.Workspace}"
+                               Style="{StaticResource Text.LeftRowLabel}"
+                               Foreground="{DynamicResource Brush.Text2}" />
                 </StackPanel>
-            </Border>
-        </Grid>
+
+                <Border Grid.Column="2"
+                        Padding="1"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource Brush.SegmentTrack}"
+                        CornerRadius="{StaticResource Radius.Segment}"
+                        Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ToggleButton Style="{StaticResource ToggleButton.Segment}"
+                                      Content="{x:Static res:Strings.Sessions}"
+                                      IsChecked="{Binding ActiveWorkspace.IsSessionsView, Mode=TwoWay}"
+                                      KeyboardNavigation.TabIndex="2"
+                                      AutomationProperties.AutomationId="SessionsSegment" />
+                        <ToggleButton Style="{StaticResource ToggleButton.Segment}"
+                                      Content="{x:Static res:Strings.Files}"
+                                      IsChecked="{Binding ActiveWorkspace.IsFilesView, Mode=TwoWay}"
+                                      KeyboardNavigation.TabIndex="3"
+                                      AutomationProperties.AutomationId="FilesSegment" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
 
         <!-- 添加工作区内联错误 -->
         <Border Grid.Row="2"
@@ -490,7 +742,7 @@
                                               Width="{StaticResource Metric.Icon}"
                                               Height="{StaticResource Metric.Icon}">
                                             <Path x:Name="WorkspaceIcon"
-                                                  Style="{StaticResource Icon}"
+                                                  Style="{StaticResource Icon.FolderLabel}"
                                                   Data="{StaticResource Ico.Folder}"
                                                   Fill="{DynamicResource Brush.Text3}" />
                                             <Path x:Name="WorkspaceHoverChevron"
@@ -948,7 +1200,7 @@
                                                             <Path x:Name="NodeIcon"
                                                                   Grid.Column="1"
                                                                   Margin="2,0,0,0"
-                                                                  Style="{StaticResource Icon}"
+                                                                  Style="{StaticResource Icon.FolderLabel}"
                                                                   Data="{StaticResource Ico.File}"
                                                                   Fill="{DynamicResource Brush.Text3}" />
 
@@ -1004,6 +1256,12 @@
                                                             <Setter TargetName="NodeIcon" Property="Data" Value="{StaticResource Ico.Warning}" />
                                                             <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.Warning}" />
                                                             <Setter TargetName="NodeName" Property="Foreground" Value="{DynamicResource Brush.Warning}" />
+                                                            <!-- 告警图标不是文件夹，回到按盒居中。 -->
+                                                            <Setter TargetName="NodeIcon" Property="RenderTransform">
+                                                                <Setter.Value>
+                                                                    <TranslateTransform Y="0" />
+                                                                </Setter.Value>
+                                                            </Setter>
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsOpened}" Value="True">
                                                             <Setter TargetName="NodeIcon" Property="Fill" Value="{DynamicResource Brush.AccentText}" />

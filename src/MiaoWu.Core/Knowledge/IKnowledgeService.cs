@@ -5,27 +5,7 @@ using System.Threading.Tasks;
 
 namespace MiaoWu.Core.Knowledge
 {
-    /// <summary>页面关系（详情「关系」页签）：反向链接、出链、同来源页与相关页。</summary>
-    public sealed class KnowledgePageRelations
-    {
-        public KnowledgePageRelations()
-        {
-            Inbound = new List<KnowledgePageSummary>();
-            Outbound = new List<KnowledgePageSummary>();
-            SameSource = new List<KnowledgePageSummary>();
-            Related = new List<KnowledgePageSummary>();
-        }
-
-        public List<KnowledgePageSummary> Inbound { get; set; }
-
-        public List<KnowledgePageSummary> Outbound { get; set; }
-
-        public List<KnowledgePageSummary> SameSource { get; set; }
-
-        public List<KnowledgePageSummary> Related { get; set; }
-    }
-
-    /// <summary>知识库统计，供页面页头显示。</summary>
+    /// <summary>知识库统计，供左栏入口的提醒点与诊断读数使用。</summary>
     public sealed class KnowledgeStats
     {
         public int PageCount { get; set; }
@@ -41,7 +21,7 @@ namespace MiaoWu.Core.Knowledge
         /// <summary>最近一次体检报告里的发现总数（写入报告时已排除当时的忽略项）。</summary>
         public int LastLintFindings { get; set; }
 
-        /// <summary>最近一次体检里已被忽略的发现数（详情面板与入口提醒都不再计入）。</summary>
+        /// <summary>最近一次体检里已被忽略的发现数（统计与入口提醒都不再计入）。</summary>
         public int IgnoredLintFindings { get; set; }
 
         /// <summary>
@@ -58,7 +38,7 @@ namespace MiaoWu.Core.Knowledge
     }
 
     /// <summary>
-    /// 知识库的唯一访问面。工具、页面与编译器都通过它读写，
+    /// 知识库的唯一访问面。工具与编译器都通过它读写，
     /// 路径校验、索引、备份与落盘细节全部在实现里，调用方不直接接触文件。
     /// </summary>
     public interface IKnowledgeService
@@ -70,11 +50,15 @@ namespace MiaoWu.Core.Knowledge
 
         IReadOnlyList<KnowledgePageSummary> List(KnowledgeQuery query);
 
+        /// <summary>
+        /// 知识库连接图：页面为节点、正文内链与 related 为边，未解析的目标作为幽灵节点。
+        /// 模板页默认不入图；返回的节点按 id 排序，可直接交给布局算法。
+        /// </summary>
+        KnowledgeGraph GetGraph();
+
         KnowledgePage Read(string id);
 
         IReadOnlyList<KnowledgeSearchHit> Search(KnowledgeSearchRequest request);
-
-        KnowledgePageRelations GetRelations(string pageId);
 
         /// <summary>导入来源（文件 / 文件夹 / URL / 文本）。不调模型。</summary>
         Task<KnowledgeIngestResult> IngestAsync(
@@ -105,11 +89,11 @@ namespace MiaoWu.Core.Knowledge
 
         /// <summary>
         /// 按实际页面重建 <c>wiki/index.md</c>（只在内容不一致时写入），返回是否发生写入。
-        /// 首次释放模板、或索引页还是空壳时由页面调用，避免每条页面都被体检判成「不在索引里」。
+        /// 首次释放模板时由 <see cref="EnsureTemplates"/> 调用，避免每条页面都被体检判成「不在索引里」。
         /// </summary>
         bool EnsurePageIndex();
 
-        /// <summary>重建派生索引（pages / links / search）；损坏时页面与工具都会调用。</summary>
+        /// <summary>重建派生索引（pages / links / search）；损坏时工具会调用。</summary>
         void RebuildIndex();
 
         /// <summary>创建或补齐内置模板，返回实际写入的模板数。</summary>

@@ -30,6 +30,7 @@ namespace MiaoWu.Core.Agents.Tools
     public static class ToolNames
     {
         public const string Read = "read";
+        public const string ReadImage = "read_image";
         public const string Write = "write";
         public const string Edit = "edit";
         public const string Glob = "glob";
@@ -70,6 +71,12 @@ namespace MiaoWu.Core.Agents.Tools
         public const string KnowledgeLint = "knowledge_lint";
         public const string SettingsGet = "settings_get";
         public const string SettingsSet = "settings_set";
+
+        // 电脑操作（docs/01 §17）：观察 / 动作 / 应用 / 结束。四个工具共享一个审批分组。
+        public const string ComputerState = "computer_state";
+        public const string ComputerAct = "computer_act";
+        public const string ComputerApp = "computer_app";
+        public const string ComputerEnd = "computer_end";
     }
 
     /// <summary>
@@ -167,6 +174,31 @@ namespace MiaoWu.Core.Agents.Tools
     }
 
     /// <summary>
+    /// 工具结果里的一张图片（电脑操作截图、read_image 读到的图片等）。只存缓存路径、哈希与尺寸，
+    /// 请求装配时再读盘转 base64；会话 JSONL 不写图片字节。
+    /// </summary>
+    public sealed class ToolImage
+    {
+        public string MimeType { get; set; }
+
+        public string CachePath { get; set; }
+
+        public string Sha256 { get; set; }
+
+        public int Width { get; set; }
+
+        public int Height { get; set; }
+
+        public string Caption { get; set; }
+
+        /// <summary>
+        /// 图片的分组键：电脑操作按窗口（或整个屏幕），read_image 按图片的规范化路径。
+        /// 装配请求时同一分组只保留最近 2 张，避免长会话里图片把上下文窗口挤满。
+        /// </summary>
+        public string GroupKey { get; set; }
+    }
+
+    /// <summary>
     /// 交给模型与 UI 的工具结果。Content 是模型可见文本，可能来自工作区文件或命令输出，
     /// 因此 <see cref="IsUntrusted"/> 为 true 时必须由上层加上“不可信内容”标记。
     /// </summary>
@@ -180,6 +212,9 @@ namespace MiaoWu.Core.Agents.Tools
 
         /// <summary>模型可见正文；失败时也可以是可读的错误说明。</summary>
         public string Content { get; set; }
+
+        /// <summary>结果里的图片；没有图片时为 null。图片内容不进 Content / JSONL。</summary>
+        public System.Collections.Generic.List<ToolImage> Images { get; set; }
 
         /// <summary>机器可读的错误码，例如 <c>path_outside_workspace</c>。</summary>
         public string ErrorCode { get; set; }
@@ -344,6 +379,12 @@ namespace MiaoWu.Core.Agents.Tools
         /// </summary>
         public bool IsDelegatedChild { get; set; }
 
+        /// <summary>
+        /// 当前轮使用的模型是否声明支持图片输入（<c>null</c> 表示未知，按支持处理）。
+        /// <c>read_image</c> 用它提前拒绝：给不看图的模型塞图片只会白白消耗一步。
+        /// </summary>
+        public Func<bool> ModelSupportsImages { get; set; }
+
         /// <summary>本次工具调用的 ID，与 <see cref="ToolCall.Id"/> 相同。</summary>
         public string CallId { get; set; }
 
@@ -384,6 +425,27 @@ namespace MiaoWu.Core.Agents.Tools
     public interface IToolRiskEvaluator
     {
         ToolRiskAssessment AssessRisk(ToolCall call, ToolContext context);
+    }
+
+    /// <summary>
+    /// 多个工具共享一条“本次会话允许”的授权。审批服务用 <see cref="ApprovalGroup"/>
+    /// 取代工具名参与授权键，让同一分组的工具只问一次。
+    /// </summary>
+    public interface IToolApprovalGroup
+    {
+        /// <summary>授权分组名；为空时退回工具名。</summary>
+        string ApprovalGroup { get; }
+    }
+
+    /// <summary>
+    /// 无论会话是“默认权限”还是“完全权限”，这次调用都必须让用户显式批准。
+    /// 审批服务里已有的会话授权仍然会直接放行，不会重复弹卡。
+    /// 电脑操作不使用它：会话确认单独成卡，不再逐次审批。
+    /// </summary>
+    public interface IToolExplicitApproval
+    {
+        /// <summary>这次调用是否必须显式批准；返回 false 时按普通权限裁决。</summary>
+        bool RequiresExplicitApproval(ToolCall call, ToolContext context);
     }
 
     /// <summary>

@@ -772,7 +772,8 @@
                                     </StackPanel>
                                 </Border>
 
-                                <TextBlock Text="智能体" Style="{StaticResource SettingsGroupLabel}" />
+                                <!-- 侧边栏（右栏编辑器）：自动保存默认关，只影响文本 / Markdown / SVG 源码编辑器。 -->
+                                <TextBlock Text="侧边栏" Style="{StaticResource SettingsGroupLabel}" />
                                 <Border Margin="0,0,0,16"
                                         Padding="16,0"
                                         Background="{DynamicResource Brush.PaperSunken}"
@@ -780,145 +781,21 @@
                                         BorderThickness="1"
                                         CornerRadius="{StaticResource Radius.Card}">
                                     <StackPanel>
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="流程审批" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding ApprovalPolicyOptions}"
-                                                          SelectedItem="{Binding SelectedApprovalPolicy, Mode=TwoWay}"
-                                                          AutomationProperties.Name="流程审批" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="任务目标" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding GoalContinuationOptions}"
-                                                          SelectedItem="{Binding SelectedGoalContinuation, Mode=TwoWay}"
-                                                          AutomationProperties.Name="任务目标" />
-                                            </Grid>
-                                        </Border>
-
                                         <Border Padding="0,11">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="探索展开" Style="{StaticResource SettingsRowLabel}" />
+                                                <TextBlock Text="自动保存" Style="{StaticResource SettingsRowLabel}" />
                                                 <ComboBox Grid.Column="1"
                                                           HorizontalAlignment="Right"
                                                           VerticalAlignment="Center"
                                                           Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding ExploreExpandedOptions}"
-                                                          SelectedItem="{Binding SelectedExploreExpanded, Mode=TwoWay}"
-                                                          AutomationProperties.Name="探索展开" />
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="子智能体" Style="{StaticResource SettingsGroupLabel}" />
-                                <Border Margin="0,0,0,16"
-                                        Padding="16,0"
-                                        Background="{DynamicResource Brush.PaperSunken}"
-                                        BorderBrush="{DynamicResource Brush.Hairline}"
-                                        BorderThickness="1"
-                                        CornerRadius="{StaticResource Radius.Card}">
-                                    <StackPanel>
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="允许委派" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
-                                                          SelectedItem="{Binding SelectedSubagentEnabled, Mode=TwoWay}"
-                                                          AutomationProperties.Name="允许委派子智能体" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,11"
-                                                BorderBrush="{DynamicResource Brush.Hairline}"
-                                                BorderThickness="0,0,0,1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="委派深度" Style="{StaticResource SettingsRowLabel}" />
-                                                <ComboBox Grid.Column="1"
-                                                          HorizontalAlignment="Right"
-                                                          VerticalAlignment="Center"
-                                                          Style="{StaticResource SettingsRowComboBox}"
-                                                          ItemsSource="{Binding SubagentDepthOptions}"
-                                                          DisplayMemberPath="Title"
-                                                          SelectedItem="{Binding SelectedSubagentMaxDepth, Mode=TwoWay}"
-                                                          AutomationProperties.Name="委派深度上限" />
-                                            </Grid>
-                                        </Border>
-
-                                        <Border Padding="0,11">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="在线上限" Style="{StaticResource SettingsRowLabel}" />
-                                                <Grid Grid.Column="1"
-                                                      HorizontalAlignment="Right"
-                                                      VerticalAlignment="Center">
-                                                    <!-- 收起态：只读数字 + 单位，点一下进入编辑。 -->
-                                                    <Button x:Name="SubagentOnlineLimitValue"
-                                                            Style="{StaticResource SettingsInlineValue}"
-                                                            Content="{Binding SubagentOnlineLimitEditor.Display}"
-                                                            Command="{Binding SubagentOnlineLimitEditor.BeginEditCommand}"
-                                                            Visibility="{Binding SubagentOnlineLimitEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
-                                                            AutomationProperties.Name="子智能体在线上限" />
-                                                    <StackPanel Orientation="Horizontal"
-                                                                Visibility="{Binding SubagentOnlineLimitEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
-                                                        <TextBox x:Name="SubagentOnlineLimitBox"
-                                                                 Width="44"
-                                                                 Style="{StaticResource SettingsInlineNumber}"
-                                                                 Tag="{Binding SubagentOnlineLimitEditor}"
-                                                                 Text="{Binding SubagentOnlineLimitEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
-                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
-                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
-                                                                 AutomationProperties.Name="子智能体在线上限（个）" />
-                                                        <TextBlock Margin="4,0,0,0"
-                                                                   VerticalAlignment="Center"
-                                                                   Text="个"
-                                                                   Style="{StaticResource Text.Meta}"
-                                                                   Foreground="{DynamicResource Brush.Text3}" />
-                                                    </StackPanel>
-                                                </Grid>
+                                                          ItemsSource="{Binding EditorAutoSaveOptions}"
+                                                          SelectedItem="{Binding SelectedEditorAutoSave, Mode=TwoWay}"
+                                                          ToolTip="打开后正文停顿约 1 秒自动写回文件；关闭时只用保存按钮或 Ctrl+S。"
+                                                          AutomationProperties.Name="自动保存" />
                                             </Grid>
                                         </Border>
                                     </StackPanel>
@@ -1097,6 +974,259 @@
                                     </StackPanel>
                                 </Border>
                                 <!-- /版本历史设置（versions-ui） -->
+
+                                <TextBlock Margin="0,12,0,0"
+                                           Text="{Binding StatusText}"
+                                           Style="{StaticResource Text.Meta}"
+                                           Foreground="{DynamicResource Brush.Danger}"
+                                           Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+
+                            <!-- 代理：智能体 / 子智能体 + 电脑操作（唯一激活入口；打开后释放用户级技能并注入 4 个工具）。 -->
+                            <StackPanel Visibility="{Binding IsAgentPage, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="代理" Style="{StaticResource Text.Section}" Margin="0,14,0,10" />
+
+                                <TextBlock Text="智能体" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="流程审批" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ApprovalPolicyOptions}"
+                                                          SelectedItem="{Binding SelectedApprovalPolicy, Mode=TwoWay}"
+                                                          AutomationProperties.Name="流程审批" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="任务目标" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding GoalContinuationOptions}"
+                                                          SelectedItem="{Binding SelectedGoalContinuation, Mode=TwoWay}"
+                                                          AutomationProperties.Name="任务目标" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="探索展开" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ExploreExpandedOptions}"
+                                                          SelectedItem="{Binding SelectedExploreExpanded, Mode=TwoWay}"
+                                                          AutomationProperties.Name="探索展开" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="子智能体" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,16"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="允许委派" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding KnowledgeToggleOptions}"
+                                                          SelectedItem="{Binding SelectedSubagentEnabled, Mode=TwoWay}"
+                                                          AutomationProperties.Name="允许委派子智能体" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="委派深度" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding SubagentDepthOptions}"
+                                                          DisplayMemberPath="Title"
+                                                          SelectedItem="{Binding SelectedSubagentMaxDepth, Mode=TwoWay}"
+                                                          AutomationProperties.Name="委派深度上限" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="在线上限" Style="{StaticResource SettingsRowLabel}" />
+                                                <Grid Grid.Column="1"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center">
+                                                    <!-- 收起态：只读数字 + 单位，点一下进入编辑。 -->
+                                                    <Button x:Name="SubagentOnlineLimitValue"
+                                                            Style="{StaticResource SettingsInlineValue}"
+                                                            Content="{Binding SubagentOnlineLimitEditor.Display}"
+                                                            Command="{Binding SubagentOnlineLimitEditor.BeginEditCommand}"
+                                                            Visibility="{Binding SubagentOnlineLimitEditor.IsReading, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="子智能体在线上限" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                Visibility="{Binding SubagentOnlineLimitEditor.IsEditing, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBox x:Name="SubagentOnlineLimitBox"
+                                                                 Width="44"
+                                                                 Style="{StaticResource SettingsInlineNumber}"
+                                                                 Tag="{Binding SubagentOnlineLimitEditor}"
+                                                                 Text="{Binding SubagentOnlineLimitEditor.EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                 PreviewKeyDown="OnInlineNumberKeyDown"
+                                                                 LostKeyboardFocus="OnInlineNumberLostFocus"
+                                                                 IsVisibleChanged="OnInlineNumberBoxVisibleChanged"
+                                                                 AutomationProperties.Name="子智能体在线上限（个）" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   Text="个"
+                                                                   Style="{StaticResource Text.Meta}"
+                                                                   Foreground="{DynamicResource Brush.Text3}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 电脑操作：作为代理页的第二块，放在智能体 / 子智能体之后。 -->
+                                <TextBlock Text="电脑操作" Style="{StaticResource SettingsGroupLabel}" />
+                                <Border Margin="0,0,0,18"
+                                        Padding="16,0"
+                                        Background="{DynamicResource Brush.PaperSunken}"
+                                        BorderBrush="{DynamicResource Brush.Hairline}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource Radius.Card}">
+                                    <StackPanel>
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="自动操作" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ComputerUseToggleOptions}"
+                                                          DisplayMemberPath="Title"
+                                                          SelectedItem="{Binding SelectedComputerUseEnabled, Mode=TwoWay}"
+                                                          AutomationProperties.Name="自动操作" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="输入模式" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ComputerUseInputOptions}"
+                                                          DisplayMemberPath="Title"
+                                                          SelectedItem="{Binding SelectedComputerUseInputMode, Mode=TwoWay}"
+                                                          IsEnabled="{Binding IsComputerUseConfigured}"
+                                                          AutomationProperties.Name="电脑操作输入模式" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11"
+                                                BorderBrush="{DynamicResource Brush.Hairline}"
+                                                BorderThickness="0,0,0,1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="截图质量" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ComputerUseScreenshotOptions}"
+                                                          DisplayMemberPath="Title"
+                                                          SelectedItem="{Binding SelectedComputerUseScreenshot, Mode=TwoWay}"
+                                                          AutomationProperties.Name="电脑操作截图质量" />
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Padding="0,11">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="截图保留" Style="{StaticResource SettingsRowLabel}" />
+                                                <ComboBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          Style="{StaticResource SettingsRowComboBox}"
+                                                          ItemsSource="{Binding ComputerUseRetentionOptions}"
+                                                          DisplayMemberPath="Title"
+                                                          SelectedItem="{Binding SelectedComputerUseRetention, Mode=TwoWay}"
+                                                          AutomationProperties.Name="电脑操作截图保留" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
 
                                 <TextBlock Margin="0,12,0,0"
                                            Text="{Binding StatusText}"

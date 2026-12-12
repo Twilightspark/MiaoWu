@@ -1,0 +1,242 @@
+<UserControl x:Class="MiaoWu.App.Views.StartPageView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             mc:Ignorable="d"
+             d:DesignWidth="560"
+             d:DesignHeight="640"
+             x:Name="StartRoot"
+             Background="Transparent"
+             Focusable="False"
+             AutomationProperties.AutomationId="RightPaneEmpty"
+             AutomationProperties.Name="{x:Static res:Strings.StartPageAutomation}">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!-- 开始页入口行：72 高、整行可点。左侧 36 图标块吃按钮的 Background（每行一份同源浅底），
+             图标吃 Foreground（每行一份功能色），Tag 只带几何。悬停 / 键盘焦点时图标转品牌色、
+             图标块转白、右侧箭头提亮。不做卡片、不描边框。 -->
+        <Style x:Key="Start.Row" TargetType="Button" BasedOn="{StaticResource Button.Base}">
+            <Setter Property="Height" Value="{StaticResource Metric.Start.RowHeight}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Card}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{StaticResource Pad.Start.Row}"
+                                Background="Transparent"
+                                CornerRadius="{StaticResource Radius.Card}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="{StaticResource GridLength.Start.Icon}" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 功能图标：静止态保留各自的识别色（文件蓝 / 终端蓝 / 版本绿 / 图谱紫），
+                                     悬停或键盘焦点时统一转成品牌绿。Tag 携带几何，Foreground 携带颜色。 -->
+                                <Border x:Name="Tile"
+                                        Grid.Column="0"
+                                        Width="{StaticResource Metric.Start.IconTile}"
+                                        Height="{StaticResource Metric.Start.IconTile}"
+                                        VerticalAlignment="Center"
+                                        Background="{TemplateBinding Background}"
+                                        CornerRadius="{StaticResource Radius.Card}"
+                                        SnapsToDevicePixels="True">
+                                    <Path x:Name="RowIcon"
+                                          Style="{StaticResource Icon.Stroke.Exact}"
+                                          Stroke="{TemplateBinding Foreground}"
+                                          Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Border>
+
+                                <ContentPresenter Grid.Column="2"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="Stretch"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+
+                                <Path x:Name="Arrow"
+                                      Grid.Column="3"
+                                      Width="{StaticResource Metric.Icon}"
+                                      Height="{StaticResource Metric.Icon}"
+                                      Margin="12,0,2,0"
+                                      VerticalAlignment="Center"
+                                      Style="{StaticResource Icon}"
+                                      Data="{StaticResource Ico.ChevronRight}"
+                                      Fill="{DynamicResource Brush.Text3}"
+                                      Opacity="{StaticResource Opacity.Start.Arrow}"
+                                      IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Brush.PaperRaised}" />
+                                <Setter TargetName="RowIcon" Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
+                                <Setter TargetName="Arrow" Property="Opacity" Value="1" />
+                                <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Brush.PaperRaised}" />
+                                <Setter TargetName="RowIcon" Property="Stroke" Value="{DynamicResource Brush.AccentText}" />
+                                <Setter TargetName="Arrow" Property="Opacity" Value="1" />
+                                <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Tab}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 入口标题：14/20，半粗；与 36 图标块分开排，不再使用目录序号。 -->
+        <Style x:Key="Text.StartRowTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="{StaticResource Font.StartRow.Size}" />
+            <Setter Property="LineHeight" Value="{StaticResource Font.StartRow.Line}" />
+            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+            <Setter Property="FontWeight" Value="{StaticResource Font.Weight.SemiBold}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+        </Style>
+
+        <!-- 入口说明：12.5/20，次级色；与标题同一条左基线。 -->
+        <Style x:Key="Text.StartRowHint" TargetType="TextBlock" BasedOn="{StaticResource Text.Empty}">
+            <Setter Property="Margin" Value="0,2,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
+            <Setter Property="TextAlignment" Value="Left" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 开始页：内容列最宽 520、居中，纵向居中；页头一行标题 + 一句说明，下面是四个入口。
+         不再画水印、序号与整页大标题，标题与入口共用左侧 8 的内衬。
+         用 MaxWidth 而不是固定 520：右栏可以拖到 384，窄栏里整列跟着收窄而不是被裁掉。 -->
+    <Grid Background="Transparent">
+        <StackPanel MaxWidth="{StaticResource Metric.Start.Width}"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"
+                    Margin="{StaticResource Margin.Start.Column}">
+            <StackPanel Margin="8,0,8,0">
+                <TextBlock Text="{x:Static res:Strings.StartPageTitle}"
+                           Style="{StaticResource Text.H1}"
+                           Foreground="{DynamicResource Brush.Ink}" />
+                <TextBlock Margin="0,6,0,0"
+                           Text="{x:Static res:Strings.RightPaneStartIntro}"
+                           Style="{StaticResource Text.Empty}"
+                           Foreground="{DynamicResource Brush.Text2}"
+                           TextAlignment="Left"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- 入口目录：四行 72，行间一条从文字列起笔的发丝线。 -->
+            <StackPanel x:Name="StartActionRow"
+                        Margin="0,18,0,0"
+                        AutomationProperties.AutomationId="RightPaneEmptyActions">
+
+                <Button Style="{StaticResource Start.Row}"
+                        Command="{Binding OpenFilesCommand}"
+                        Background="{DynamicResource Brush.Start.FileSoft}"
+                        Foreground="{DynamicResource Brush.Start.File}"
+                        Tag="{StaticResource Ico.Browse}"
+                        ToolTip="{x:Static res:Strings.RightPaneOpenFilesHint}"
+                        AutomationProperties.AutomationId="RightPaneOpenFiles"
+                        AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenFiles}"
+                        KeyboardNavigation.TabIndex="40">
+                    <StackPanel>
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenFiles}"
+                                   Style="{StaticResource Text.StartRowTitle}" />
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenFilesHint}"
+                                   Style="{StaticResource Text.StartRowHint}" />
+                    </StackPanel>
+                </Button>
+
+                <Border Height="1"
+                        Margin="{StaticResource Margin.Start.Divider}"
+                        Background="{DynamicResource Brush.Hairline}" />
+
+                <Button Style="{StaticResource Start.Row}"
+                        Command="{Binding OpenTerminalCommand}"
+                        Background="{DynamicResource Brush.Start.TerminalSoft}"
+                        Foreground="{DynamicResource Brush.Start.Terminal}"
+                        Tag="{StaticResource Ico.Terminal}"
+                        ToolTip="{x:Static res:Strings.RightPaneOpenTerminalHint}"
+                        AutomationProperties.AutomationId="RightPaneOpenTerminal"
+                        AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenTerminal}"
+                        KeyboardNavigation.TabIndex="41">
+                    <StackPanel>
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenTerminal}"
+                                   Style="{StaticResource Text.StartRowTitle}" />
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenTerminalHint}"
+                                   Style="{StaticResource Text.StartRowHint}" />
+                    </StackPanel>
+                </Button>
+
+                <Border Height="1"
+                        Margin="{StaticResource Margin.Start.Divider}"
+                        Background="{DynamicResource Brush.Hairline}" />
+
+                <Button Style="{StaticResource Start.Row}"
+                        Command="{Binding OpenVersionsCommand}"
+                        Background="{DynamicResource Brush.Start.VersionSoft}"
+                        Foreground="{DynamicResource Brush.Start.Version}"
+                        Tag="{StaticResource Ico.History}"
+                        ToolTip="{x:Static res:Strings.RightPaneOpenVersionsHint}"
+                        AutomationProperties.AutomationId="RightPaneOpenVersions"
+                        AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenVersions}"
+                        KeyboardNavigation.TabIndex="42">
+                    <StackPanel>
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenVersions}"
+                                   Style="{StaticResource Text.StartRowTitle}" />
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenVersionsHint}"
+                                   Style="{StaticResource Text.StartRowHint}" />
+                    </StackPanel>
+                </Button>
+
+                <Border Height="1"
+                        Margin="{StaticResource Margin.Start.Divider}"
+                        Background="{DynamicResource Brush.Hairline}" />
+
+                <Button Style="{StaticResource Start.Row}"
+                        Command="{Binding OpenGraphCommand}"
+                        Background="{DynamicResource Brush.Start.GraphSoft}"
+                        Foreground="{DynamicResource Brush.Start.Graph}"
+                        Tag="{StaticResource Ico.Graph}"
+                        ToolTip="{x:Static res:Strings.RightPaneOpenGraphHint}"
+                        AutomationProperties.AutomationId="RightPaneOpenGraph"
+                        AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenGraph}"
+                        KeyboardNavigation.TabIndex="43">
+                    <StackPanel>
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenGraph}"
+                                   Style="{StaticResource Text.StartRowTitle}" />
+                        <TextBlock Text="{x:Static res:Strings.RightPaneOpenGraphHint}"
+                                   Style="{StaticResource Text.StartRowHint}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <!-- 没有工作区时入口禁用，提示落在文字列下方。 -->
+            <TextBlock Margin="{StaticResource Margin.Start.Hint}"
+                       Text="{x:Static res:Strings.RightPaneNoWorkspace}"
+                       Style="{StaticResource Text.Empty}"
+                       Foreground="{DynamicResource Brush.Text3}"
+                       TextAlignment="Left"
+                       Visibility="{Binding ShowWorkspaceHint, Converter={StaticResource BoolToVisibility}}"
+                       AutomationProperties.AutomationId="RightPaneNoWorkspaceHint" />
+        </StackPanel>
+    </Grid>
+</UserControl>

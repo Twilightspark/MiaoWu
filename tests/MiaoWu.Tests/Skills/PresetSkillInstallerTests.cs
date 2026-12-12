@@ -257,9 +257,56 @@ namespace MiaoWu.Tests.Skills
 
             Assert.True(Directory.Exists(Path.Combine(_userSkills, "office-wps")));
             Assert.True(Directory.Exists(Path.Combine(_userSkills, "miaowu")));
+            // 电脑操作不在能力市场展示，也不随默认激活释放；只能从设置页启用。
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "computer-use")));
             Assert.False(Directory.Exists(Path.Combine(_userSkills, "doc-coauthor")));
             Assert.False(Directory.Exists(Path.Combine(_userSkills, "theme-factory")));
             Assert.DoesNotContain(report.Entries, item => item.Id == "doc-coauthor");
+            Assert.DoesNotContain(report.Entries, item => item.Id == "computer-use");
+        }
+
+        [Fact]
+        public void ComputerUsePresetIsHiddenFromMarketAndOnlyReleasedOnDemand()
+        {
+            PresetSkillPackage package = PresetSkills.All.Single(item => item.Id == "computer-use");
+            Assert.False(package.DefaultActive);
+            Assert.False(package.MarketVisible);
+            Assert.True(PresetSkills.IsHiddenFromMarket("computer-use"));
+
+            var installer = new PresetSkillInstaller(_userSkills);
+            PresetSkillEntry skipped = installer.InstallOne(package, false);
+            Assert.Equal(PresetSkillAction.NotInstalled, skipped.Action);
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "computer-use")));
+
+            // 设置页打开：释放到用户级；关闭：只撤销应用释放的那一份。
+            Assert.Equal(
+                PresetSkillAction.Installed,
+                installer.InstallOne(package, true).Action);
+            Assert.True(Directory.Exists(Path.Combine(_userSkills, "computer-use")));
+            Assert.True(installer.RemoveManaged(package));
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "computer-use")));
+            Assert.Equal(
+                PresetSkillAction.NotInstalled,
+                installer
+                    .InstallOne(PresetSkills.All.Single(item => item.Id == "office-wps"), false)
+                    .Action);
+            Assert.False(Directory.Exists(Path.Combine(_userSkills, "office-wps")));
+        }
+
+        [Fact]
+        public void RemoveManagedLeavesUserOwnedComputerUseSkillAlone()
+        {
+            PresetSkillPackage package = PresetSkills.All.Single(item => item.Id == "computer-use");
+            string target = Path.Combine(_userSkills, "computer-use");
+            Directory.CreateDirectory(target);
+            File.WriteAllText(
+                Path.Combine(target, "SKILL.md"),
+                "---\nname: computer-use\ndescription: 用户自己写的同名技能。\n---\n",
+                new UTF8Encoding(false));
+
+            var installer = new PresetSkillInstaller(_userSkills);
+            Assert.False(installer.RemoveManaged(package));
+            Assert.True(Directory.Exists(target));
         }
 
         private static byte[] ReadResource(string name)

@@ -84,9 +84,10 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- 工具行只留图标与必要下拉：分支选择（带当前分支名）、刷新、立即保存。
+             原「版本历史」标题、加载文案与状态文案都收进 tooltip，页面下方不再有说明条。 -->
         <Border Grid.Row="0" Style="{StaticResource Function.Toolbar}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -95,18 +96,18 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Path Grid.Column="0"
-                      Width="16"
-                      Height="16"
-                      VerticalAlignment="Center"
-                      Style="{StaticResource Icon.Stroke.Exact}"
-                      Stroke="{DynamicResource Brush.Text3}"
-                      Data="{StaticResource Ico.History}" />
+                <StackPanel Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Path Width="16"
+                          Height="16"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource Icon.Stroke.Exact}"
+                          Stroke="{DynamicResource Brush.Text3}"
+                          Data="{StaticResource Ico.History}" />
 
-                <Grid Grid.Column="1"
-                      Margin="8,0,8,0"
-                      VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal"
+                    <StackPanel Margin="8,0,0,0"
+                                Orientation="Horizontal"
                                 Visibility="{Binding IsBranchReading, Converter={StaticResource BoolToVisibility}}">
                         <!-- 分支文字是下拉按钮：点开列出所有分支，当前分支打勾。 -->
                         <Button x:Name="BranchButton"
@@ -118,7 +119,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding BranchText}"
                                            Style="{StaticResource Text.ListRow}"
-                                           FontWeight="{StaticResource Font.Weight.Medium}"
                                            Foreground="{DynamicResource Brush.Text}" />
                                 <Path Margin="4,0,0,0"
                                       Width="12"
@@ -129,22 +129,12 @@
                                       Fill="{DynamicResource Brush.Text3}" />
                             </StackPanel>
                         </Button>
-                        <TextBlock Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{x:Static res:Strings.VersionsTitle}"
-                                   Style="{StaticResource Text.Meta}"
-                                   Foreground="{DynamicResource Brush.Text3}" />
-                        <TextBlock Margin="10,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{x:Static res:Strings.Loading}"
-                                   Style="{StaticResource Text.Meta}"
-                                   Foreground="{DynamicResource Brush.Text3}"
-                                   Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
 
                     <!-- 新建分支：工具栏内联输入框，Enter 提交、Esc 取消；名字校验交给
                          VersionBranchNames（VersionActionPolicy.EvaluateBranchName）。 -->
-                    <StackPanel Orientation="Horizontal"
+                    <StackPanel Margin="8,0,0,0"
+                                Orientation="Horizontal"
                                 Visibility="{Binding IsCreatingBranch, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock VerticalAlignment="Center"
                                    Text="{x:Static res:Strings.VersionsBranchCreateName}"
@@ -162,7 +152,7 @@
                                  IsVisibleChanged="OnNewBranchBoxVisibleChanged"
                                  AutomationProperties.Name="{x:Static res:Strings.VersionsBranchCreateName}" />
                     </StackPanel>
-                </Grid>
+                </StackPanel>
 
                 <StackPanel Grid.Column="2"
                             Orientation="Horizontal"
@@ -176,18 +166,13 @@
                               Fill="{DynamicResource Brush.Text3}" />
                     </Button>
                     <Button Margin="4,0,0,0"
-                            Style="{StaticResource Button.Toolbar}"
+                            Style="{StaticResource Button.Icon}"
                             Command="{Binding SaveCommand}"
+                            ToolTip="{x:Static res:Strings.VersionsSaveNow}"
                             AutomationProperties.Name="{x:Static res:Strings.VersionsSaveNow}">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Icon}"
-                                  Data="{StaticResource Ico.Plus}"
-                                  Fill="{DynamicResource Brush.Text2}" />
-                            <TextBlock Margin="4,0,0,0"
-                                       VerticalAlignment="Center"
-                                       Text="{x:Static res:Strings.VersionsSaveNow}"
-                                       Style="{StaticResource Text.Chip}" />
-                        </StackPanel>
+                        <Path Style="{StaticResource Icon}"
+                              Data="{StaticResource Ico.Plus}"
+                              Fill="{DynamicResource Brush.Text2}" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -635,18 +620,6 @@
                             AutomationProperties.Name="{x:Static res:Strings.VersionsRestore}" />
                 </Grid>
             </Grid>
-        </Border>
-
-        <Border Grid.Row="4"
-                Height="28"
-                Padding="14,0"
-                BorderBrush="{DynamicResource Brush.Line}"
-                BorderThickness="0,1,0,0">
-            <TextBlock VerticalAlignment="Center"
-                       Text="{Binding StatusText}"
-                       Style="{StaticResource Text.Meta}"
-                       Foreground="{DynamicResource Brush.Text3}"
-                       TextTrimming="CharacterEllipsis" />
         </Border>
     </Grid>
 </UserControl>

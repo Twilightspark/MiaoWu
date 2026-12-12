@@ -220,7 +220,7 @@ namespace MiaoWu.Infrastructure.Tools
     /// settings_set：修改一项设置。走 <see cref="SettingsService"/> 的白名单校验、备份与保存，
     /// 旧值 → 新值写审计；写入前用 expectedUpdatedAt 拦住“读到旧配置再覆盖”的冲突。
     /// </summary>
-    public sealed class SettingsSetTool : IAgentTool, IToolAuditRedactor
+    public sealed class SettingsSetTool : IAgentTool, IToolAuditRedactor, IToolExplicitApproval
     {
         private const int MaxKeyLength = 200;
         private const int MaxTimestampLength = 80;
@@ -254,6 +254,25 @@ namespace MiaoWu.Infrastructure.Tools
         public bool RequiresApproval
         {
             get { return true; }
+        }
+
+        /// <summary>
+        /// 电脑操作的开关 / 黑名单属于能力放大：即使会话在“完全权限”，也要用户显式批准。
+        /// 其他设置键维持原来的权限档位行为。
+        /// </summary>
+        public bool RequiresExplicitApproval(ToolCall call, ToolContext context)
+        {
+            try
+            {
+                ToolArguments args = ToolArguments.Parse(call == null ? null : call.ArgumentsJson);
+                string key = args.GetOptionalString("key", null, 200);
+                return key != null
+                    && key.StartsWith("agent.computerUse", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         public ToolApprovalPreview Describe(ToolCall call, ToolContext context)

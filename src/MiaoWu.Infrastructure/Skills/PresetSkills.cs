@@ -34,13 +34,15 @@ namespace MiaoWu.Infrastructure.Skills
             string version,
             IReadOnlyList<PresetSkillFile> files,
             IReadOnlyList<string> obsoletePaths = null,
-            bool defaultActive = true)
+            bool defaultActive = true,
+            bool marketVisible = true)
         {
             Id = id ?? string.Empty;
             Version = version ?? string.Empty;
             Files = files ?? new PresetSkillFile[0];
             ObsoletePaths = obsoletePaths ?? new string[0];
             DefaultActive = defaultActive;
+            MarketVisible = marketVisible;
         }
 
         /// <summary>技能名，同时是用户级技能目录下的文件夹名。</summary>
@@ -63,6 +65,12 @@ namespace MiaoWu.Infrastructure.Skills
         /// 能力市场里显示为「只在技能池」，由用户按工作区自行激活（默认关闭）。
         /// </summary>
         public bool DefaultActive { get; }
+
+        /// <summary>
+        /// 是否出现在能力市场。电脑操作是安全敏感能力，唯一激活入口是设置页，
+        /// 因此它在能力市场里隐藏；启用后由设置页释放成用户级技能。
+        /// </summary>
+        public bool MarketVisible { get; }
     }
 
     /// <summary>一次预设技能释放的处理结果。</summary>
@@ -232,6 +240,29 @@ namespace MiaoWu.Infrastructure.Skills
     /// </summary>
     public static class PresetSkills
     {
+        /// <summary>电脑操作预设 id；设置页与能力市场都认这一个常量。</summary>
+        public const string ComputerUseId = "computer-use";
+
+        /// <summary>能力市场不展示的预设（只有设置页一个入口）。</summary>
+        public static bool IsHiddenFromMarket(string id)
+        {
+            return string.Equals(id, ComputerUseId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>按 id 找预设包；找不到返回 null。</summary>
+        public static PresetSkillPackage Find(string id)
+        {
+            foreach (PresetSkillPackage package in All)
+            {
+                if (string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return package;
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>预设技能包；新增预设在这里加一条，并在 csproj 里登记资源。</summary>
         public static IReadOnlyList<PresetSkillPackage> All { get; } = new[]
         {
@@ -266,6 +297,29 @@ namespace MiaoWu.Infrastructure.Skills
                         @"references\troubleshooting.md",
                         "MiaoWu.Presets.miaowu.references.troubleshooting.md")
                 }),
+            new PresetSkillPackage(
+                "computer-use",
+                "1.0.0",
+                new[]
+                {
+                    new PresetSkillFile("SKILL.md", "MiaoWu.Presets.computer-use.SKILL.md"),
+                    new PresetSkillFile(
+                        @"references\tools.md",
+                        "MiaoWu.Presets.computer-use.references.tools.md"),
+                    new PresetSkillFile(
+                        @"references\safety.md",
+                        "MiaoWu.Presets.computer-use.references.safety.md"),
+                    new PresetSkillFile(
+                        @"references\recipes.md",
+                        "MiaoWu.Presets.computer-use.references.recipes.md"),
+                    new PresetSkillFile(
+                        @"references\troubleshooting.md",
+                        "MiaoWu.Presets.computer-use.references.troubleshooting.md")
+                },
+                null,
+                // 只有设置 → 代理 → 电脑操作里启用后才释放到用户级；不在能力市场展示。
+                false,
+                false),
 
             // 以下为「内置但默认关闭」的通用写作 / 办公技能：只进技能池，
             // 不自动激活到用户级；能力市场里显示为「只在技能池」，用户按工作区自行启用。
@@ -464,13 +518,70 @@ namespace MiaoWu.Infrastructure.Skills
             return new PresetSkillInstallReport(entries);
         }
 
-        /// <summary>释放一份预设技能；目标目录不存在时按 <c>createMissing</c> 决定是否补建。</summary>
+        /// <summary>释放一份预设技能；目标目录不存在时补建。</summary>
         public PresetSkillEntry InstallOne(PresetSkillPackage package)
         {
             return InstallOne(package, true);
         }
 
-        private PresetSkillEntry InstallOne(PresetSkillPackage package, bool createMissing)
+        /// <summary>
+        /// 撤销一份由应用释放的预设副本（只删带 managed 标记的目录，用户自己放的同名技能不动）。
+        /// 电脑操作在设置里关闭时走这里，模型下一次请求就看不到技能与工具。
+        /// </summary>
+        public bool RemoveManaged(PresetSkillPackage package)
+        {
+            if (package == null || string.IsNullOrEmpty(_userSkillsDirectory))
+            {
+                return false;
+            }
+
+            string target = Path.GetFullPath(Path.Combine(_userSkillsDirectory, package.Id));
+            if (!IsInside(_userSkillsDirectory, target) || !Directory.Exists(target))
+            {
+                return false;
+            }
+
+            string markerPath = Path.Combine(target, SkillDescriptor.PresetMarkerFileName);
+            if (!File.Exists(markerPath))
+            {
+                return false;
+            }
+
+            try
+            {
+                JsonValue root = JsonParser.Parse(File.ReadAllText(markerPath, Utf8NoBom));
+                JsonValue managed = root == null ? null : root.Get(ManagedKey);
+                if (managed == null || !managed.AsBoolean(false))
+                {
+                    return false;
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            try
+            {
+                Directory.Delete(target, true);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 释放一份预设技能。<paramref name="createMissing"/> 为 false 时只刷新已存在的副本——
+        /// 用于升级时区分“新加入的默认预设”（补建）与“用户主动删掉的旧预设”（不补回）。
+        /// </summary>
+        public PresetSkillEntry InstallOne(PresetSkillPackage package, bool createMissing)
+        {
+            return InstallOneCore(package, createMissing);
+        }
+
+        private PresetSkillEntry InstallOneCore(PresetSkillPackage package, bool createMissing)
         {
             if (package == null)
             {

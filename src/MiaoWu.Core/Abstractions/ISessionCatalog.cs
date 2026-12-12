@@ -12,5 +12,11 @@ namespace MiaoWu.Core.Abstractions
     public interface ISessionCatalog
     {
         IReadOnlyList<SessionSummary> GetSessions(Workspace workspace);
+
+        /// <summary>
+        /// 确保该工作区的 <c>.miaowu</c> 保留目录存在（幂等）。知识库这类“隐式工作区”
+        /// 在首次展开时就要把会话目录建出来，不能等第一条会话落盘。
+        /// </summary>
+        void EnsureWorkspace(Workspace workspace);
     }
 }

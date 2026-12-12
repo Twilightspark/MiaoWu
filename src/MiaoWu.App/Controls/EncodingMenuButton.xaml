@@ -1,0 +1,32 @@
+<UserControl x:Class="MiaoWu.App.Controls.EncodingMenuButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignWidth="120"
+             Focusable="False">
+    <!-- 文件编码下拉：按钮只显示当前编码，菜单在代码里按编辑器模型动态生成（带勾选）。 -->
+    <Button x:Name="Root"
+            Height="24"
+            Padding="7,0"
+            VerticalAlignment="Center"
+            Style="{StaticResource Button.Ghost}"
+            Click="OnClick"
+            ToolTip="选择文件编码"
+            AutomationProperties.AutomationId="EditorEncoding"
+            AutomationProperties.Name="文件编码">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock VerticalAlignment="Center"
+                       Text="{Binding EncodingLabel}"
+                       Style="{StaticResource Text.ListRow}" />
+            <Path Width="12"
+                  Height="12"
+                  Margin="4,0,0,0"
+                  VerticalAlignment="Center"
+                  Style="{StaticResource Icon}"
+                  Data="{StaticResource Ico.ChevronDown}"
+                  Fill="{DynamicResource Brush.Text3}" />
+        </StackPanel>
+    </Button>
+</UserControl>

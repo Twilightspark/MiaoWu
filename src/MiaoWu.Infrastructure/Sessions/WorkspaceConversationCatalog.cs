@@ -37,8 +37,7 @@ namespace MiaoWu.Infrastructure.Sessions
         }
 
         public IReadOnlyList<SessionSummary> GetSessions(Workspace workspace)
-        {
-            string path = AgentWorkspaceLayout.GetWorkspacePath(workspace);
+        {            string path = AgentWorkspaceLayout.GetWorkspacePath(workspace);
             if (path == null)
             {
                 return new SessionSummary[0];
@@ -69,6 +68,16 @@ namespace MiaoWu.Infrastructure.Sessions
 
                 throw;
             }
+        }
+
+        public void EnsureWorkspace(Workspace workspace)
+        {
+            if (workspace == null)
+            {
+                return;
+            }
+
+            GetStore(workspace).EnsureCreated();
         }
 
         /// <summary>取得（或创建）某个工作区的会话存储，供发送/恢复复用。</summary>

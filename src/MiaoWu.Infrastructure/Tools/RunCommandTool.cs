@@ -25,6 +25,11 @@ namespace MiaoWu.Infrastructure.Tools
         private const int MaxTimeoutMs = 600000;
         private const int MaxOutputBytes = 1024 * 1024;
 
+        // 进程退出后等管道读取线程收尾的上限：正常退出时读到 EOF 就结束，
+        // 只有子进程继承了写端才会卡住（见 WaitForReadersAsync）。
+        private const int GracefulReaderDrainMs = 5000;
+        private const int KilledReaderDrainMs = 2000;
+
         // 运行期统一 UTF-8：把控制台输出代码页切到 65001，子进程与重定向字节都按 UTF-8 生成。
         // 与 DSH 的 ENCODING_PREAMBLE 等价；DSH 用 [System.Text.UTF8Encoding]::new($false)，
         // 这里用 New-Object 以保持 Windows 7 自带 PowerShell 2.0 也能执行。
@@ -235,8 +240,8 @@ namespace MiaoWu.Infrastructure.Tools
                 ProcessTreeKiller.Kill(process);
             }
 
-            // 进程退出/被杀后管道会关闭；最多再等 2 秒收尾，避免卡住会话循环。
-            await WaitForReadersAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+            // 进程退出/被杀后管道会关闭，读取线程读到 EOF 就收尾（见 WaitForReadersAsync）。
+            await WaitForReadersAsync(stdoutTask, stderrTask, wait).ConfigureAwait(false);
 
             stopwatch.Stop();
             int exitCode = TryGetExitCode(process);
@@ -537,7 +542,7 @@ namespace MiaoWu.Infrastructure.Tools
                 process.Kill();
             }
 
-            await WaitForReadersAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+            await WaitForReadersAsync(stdoutTask, stderrTask, wait).ConfigureAwait(false);
 
             stopwatch.Stop();
             int exitCode = process.HasExited ? process.ExitCode : -1;
@@ -741,14 +746,57 @@ namespace MiaoWu.Infrastructure.Tools
             }
         }
 
-        private static async Task CaptureAsync(Stream stream, MemoryStream sink, OutputBudget budget)
+        /// <summary>
+        /// 起一条专用后台线程读一路管道，读到 EOF 结束。
+        /// 不用线程池：.NET Framework 上管道（<see cref="FileStream"/>，useAsync=false）的
+        /// <c>ReadAsync</c> 会退化成池线程里的一次阻塞 <c>Read</c>，池被占满时进程已经退出、
+        /// 数据也早就在管道缓冲里，最后一次读却排不上队——收尾窗口一到就丢掉最后一段输出
+        /// （满负载下偶发的「stderr 整段消失」就是这么来的）。专用线程只阻塞在 Read 上，
+        /// 不参与池排队，进程退出后立刻读到 EOF。
+        /// </summary>
+        private static Task CaptureAsync(Stream stream, MemoryStream sink, OutputBudget budget)
+        {
+            var completion = new TaskCompletionSource<object>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    CaptureLoop(stream, sink, budget);
+                }
+                finally
+                {
+                    completion.TrySetResult(null);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "MiaoWu.PipeReader"
+            };
+
+            try
+            {
+                thread.Start();
+            }
+            catch (Exception exception) when (
+                exception is OutOfMemoryException || exception is ThreadStateException)
+            {
+                // 起不了线程时按“这一路没有输出”收尾，不能让整条命令结果失效。
+                completion.TrySetResult(null);
+            }
+
+            return completion.Task;
+        }
+
+        private static void CaptureLoop(Stream stream, MemoryStream sink, OutputBudget budget)
         {
             var buffer = new byte[8192];
             try
             {
                 while (true)
                 {
-                    int read = await stream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+                    int read = stream.Read(buffer, 0, buffer.Length);
                     if (read <= 0)
                     {
                         break;
@@ -770,10 +818,18 @@ namespace MiaoWu.Infrastructure.Tools
             }
         }
 
-        private static async Task WaitForReadersAsync(Task stdoutTask, Task stderrTask)
+        /// <summary>
+        /// 进程退出后等读取线程收尾：正常路径读到 EOF 就是几十毫秒的事。
+        /// 上限只用于「子进程继承了管道写端、读线程永远等不到 EOF」这种极端情形，
+        /// 到点就不再等，已经读到的输出照常返回；被杀 / 取消的路径写端可能还被幸存进程持有，
+        /// 所以给的窗口更短。
+        /// </summary>
+        private static async Task WaitForReadersAsync(Task stdoutTask, Task stderrTask, ExitWaitResult wait)
         {
+            bool killed = wait == ExitWaitResult.TimedOut || wait == ExitWaitResult.Cancelled;
+            int limitMs = killed ? KilledReaderDrainMs : GracefulReaderDrainMs;
             Task all = Task.WhenAll(stdoutTask, stderrTask);
-            await Task.WhenAny(all, Task.Delay(2000)).ConfigureAwait(false);
+            await Task.WhenAny(all, Task.Delay(limitMs)).ConfigureAwait(false);
         }
 
         private static int TryGetExitCode(Process process)

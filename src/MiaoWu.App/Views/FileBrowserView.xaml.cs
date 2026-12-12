@@ -6,7 +6,10 @@ using MiaoWu.App.ViewModels;
 
 namespace MiaoWu.App.Views
 {
-    /// <summary>右栏文件树：单击目录展开 / 收起，单击文件打开预览；Enter 对选中行同效。</summary>
+    /// <summary>
+    /// 右栏文件树：单击目录展开 / 收起，单击文件打开预览；Enter 对选中行同效。
+    /// 定时刷新由 CanvasViewModel 按“当前选中页”驱动，视图不再自己管生命周期。
+    /// </summary>
     public partial class FileBrowserView : UserControl
     {
         public FileBrowserView()

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace MiaoWu.Core.Knowledge
@@ -75,18 +74,6 @@ namespace MiaoWu.Core.Knowledge
             return "[[" + target + "|" + text + "]]";
         }
 
-        /// <summary>取一条 Markdown 里的纯文本外链与内链的目标；供关系页签显示。</summary>
-        public static IReadOnlyList<string> ExtractLinkTargets(string markdown)
-        {
-            var targets = new List<string>();
-            foreach (KnowledgeLink link in Extract(markdown))
-            {
-                targets.Add(link.Id);
-            }
-
-            return targets;
-        }
-
         /// <summary>把 <c>[[id]]</c> 替换成人类可读文本（导出、摘要用）。</summary>
         public static string StripToText(string markdown)
         {
@@ -98,17 +85,6 @@ namespace MiaoWu.Core.Knowledge
             return Pattern.Replace(markdown, match => match.Groups[3].Success
                 ? match.Groups[3].Value
                 : match.Groups[1].Value);
-        }
-
-        public static string NormalizeLinkText(string markdown)
-        {
-            if (string.IsNullOrEmpty(markdown))
-            {
-                return string.Empty;
-            }
-
-            var builder = new StringBuilder(markdown);
-            return builder.ToString();
         }
     }
 }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace MiaoWu.Core.Knowledge
 {
-    /// <summary>内置写作模板。首次使用时由宿主复制成 <c>type: template</c> 的知识页。</summary>
+    /// <summary>内置写作模板。首次展开知识库时由宿主复制到 <c>template\</c>（只存放、不索引）。</summary>
     public static class KnowledgeTemplates
     {
         public const string WeeklyReportId = "kn_template_weekly-report";

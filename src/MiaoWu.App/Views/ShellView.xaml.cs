@@ -82,7 +82,7 @@ namespace MiaoWu.App.Views
             }
         }
 
-        /// <summary>Esc 优先收整页（知识页逐层收导入 / 体检 / 详情）；设置、浮层与确认框打开时仍交给它们处理。</summary>
+        /// <summary>Esc 收起定时任务整页（逐层收弹窗 / 详情）；设置、浮层与确认框打开时仍交给它们处理。</summary>
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape || e.Handled)
@@ -97,8 +97,7 @@ namespace MiaoWu.App.Views
             }
 
             bool schedulesOpen = viewModel.Schedules != null && viewModel.Schedules.IsOpen;
-            bool knowledgeOpen = viewModel.Knowledge != null && viewModel.Knowledge.IsOpen;
-            if (!schedulesOpen && !knowledgeOpen)
+            if (!schedulesOpen)
             {
                 return;
             }
@@ -111,15 +110,7 @@ namespace MiaoWu.App.Views
                 return;
             }
 
-            if (knowledgeOpen)
-            {
-                viewModel.Knowledge.Escape();
-            }
-            else
-            {
-                viewModel.Schedules.Escape();
-            }
-
+            viewModel.Schedules.Escape();
             e.Handled = true;
         }
     }

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Input;
 using MiaoWu.App.Mvvm;
 using MiaoWu.App.Resources;
 using MiaoWu.Core.Files;
@@ -148,9 +149,19 @@ namespace MiaoWu.App.ViewModels
         public string SizeText { get; }
     }
 
-    /// <summary>图片预览：按显示宽度解码，避免大图占满内存。</summary>
+    /// <summary>
+    /// 图片查看器：默认按原始尺寸显示，宽或高超过查看窗口时自动缩放到适应大小；
+    /// 滚轮 / 工具条按钮在同一次查看里缩放（10%–800%）。
+    /// </summary>
     public sealed class ImageDocumentViewModel : DocumentContentViewModel
     {
+        public const double MinZoom = 0.1;
+
+        public const double MaxZoom = 8.0;
+
+        private double _zoom = 1.0;
+        private bool _isFitToWindow = true;
+
         public ImageDocumentViewModel(string filePath)
         {
             FilePath = filePath;
@@ -158,21 +169,50 @@ namespace MiaoWu.App.ViewModels
 
             var info = new FileInfo(filePath);
             long length = info.Exists ? info.Length : 0;
+            FileStampUtc = info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
 
             try
             {
+                int pixelWidth;
+                int pixelHeight;
+                int decodeWidth;
+                using (var probeStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    BitmapFrame probe = BitmapFrame.Create(
+                        probeStream,
+                        BitmapCreateOptions.DelayCreation,
+                        BitmapCacheOption.None);
+                    pixelWidth = probe.PixelWidth;
+                    pixelHeight = probe.PixelHeight;
+                }
+
+                // 超大图只按 4096 宽解码，既保留“原始尺寸”的观感，又不让一次预览吃掉几百 MB。
+                decodeWidth = pixelWidth > 4096
+                    ? 4096
+                    : 0;
+
                 var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                bitmap.DecodePixelWidth = 1280;
-                bitmap.EndInit();
+                using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    bitmap.BeginInit();
+                    bitmap.StreamSource = stream;
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                    if (decodeWidth > 0)
+                    {
+                        bitmap.DecodePixelWidth = decodeWidth;
+                    }
+
+                    bitmap.EndInit();
+                }
+
                 bitmap.Freeze();
 
                 Image = bitmap;
-                ImageWidth = bitmap.PixelWidth;
-                ImageHeight = bitmap.PixelHeight;
+                ImageWidth = pixelWidth;
+                ImageHeight = pixelHeight;
+                DecodedWidth = bitmap.PixelWidth;
+                DecodedHeight = bitmap.PixelHeight;
                 ImageInfo = string.Format(
                     CultureInfo.InvariantCulture,
                     "{0} × {1} · {2}",
@@ -186,6 +226,11 @@ namespace MiaoWu.App.ViewModels
                 ErrorMessage = "图片解码失败：" + ex.Message;
                 MetaText = string.Empty;
             }
+
+            ZoomInCommand = new RelayCommand(() => StepZoom(1.25), () => _zoom < MaxZoom);
+            ZoomOutCommand = new RelayCommand(() => StepZoom(1 / 1.25), () => _zoom > MinZoom);
+            ResetZoomCommand = new RelayCommand(() => { IsFitToWindow = false; Zoom = 1.0; });
+            FitCommand = new RelayCommand(() => { IsFitToWindow = true; }, () => true);
         }
 
         public string FilePath { get; }
@@ -194,11 +239,107 @@ namespace MiaoWu.App.ViewModels
 
         public ImageSource Image { get; private set; }
 
+        /// <summary>图片的原始像素宽（不是解码宽）。</summary>
         public int ImageWidth { get; private set; }
 
         public int ImageHeight { get; private set; }
 
+        public int DecodedWidth { get; private set; }
+
+        public int DecodedHeight { get; private set; }
+
         public string ImageInfo { get; private set; }
+
+        public DateTime FileStampUtc { get; }
+
+        /// <summary>当前缩放倍率，1.0 = 原始尺寸。</summary>
+        public double Zoom
+        {
+            get { return _zoom; }
+            set
+            {
+                double clamped = double.IsNaN(value) || value <= 0 ? 1.0 : value;
+                if (clamped < MinZoom)
+                {
+                    clamped = MinZoom;
+                }
+                else if (clamped > MaxZoom)
+                {
+                    clamped = MaxZoom;
+                }
+
+                if (SetProperty(ref _zoom, clamped))
+                {
+                    OnPropertyChanged(nameof(ZoomText));
+                    OnPropertyChanged(nameof(ScaledWidth));
+                    OnPropertyChanged(nameof(ScaledHeight));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        /// <summary>是否跟随窗口大小自动缩放；用户手动缩放后置 false。</summary>
+        public bool IsFitToWindow
+        {
+            get { return _isFitToWindow; }
+            set
+            {
+                if (SetProperty(ref _isFitToWindow, value))
+                {
+                    OnPropertyChanged(nameof(ZoomText));
+                }
+            }
+        }
+
+        public string ZoomText
+        {
+            get { return Math.Round(_zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%"; }
+        }
+
+        /// <summary>按当前倍率放大后的显示宽高（DIP）。位图 / SVG 都用显式尺寸而不是缩放变换，避免布局环。</summary>
+        public double ScaledWidth
+        {
+            get { return Math.Max(1, ImageWidth * _zoom); }
+        }
+
+        public double ScaledHeight
+        {
+            get { return Math.Max(1, ImageHeight * _zoom); }
+        }
+
+        public RelayCommand ZoomInCommand { get; }
+
+        public RelayCommand ZoomOutCommand { get; }
+
+        public RelayCommand ResetZoomCommand { get; }
+
+        public RelayCommand FitCommand { get; }
+
+        /// <summary>滚轮缩放：factor &gt; 1 放大；缩放后不再自动适应窗口。</summary>
+        public void StepZoom(double factor)
+        {
+            IsFitToWindow = false;
+            Zoom = _zoom * factor;
+        }
+
+        /// <summary>按查看窗口尺寸计算“适应窗口”的倍率；比原始尺寸大时不放大。</summary>
+        public double GetFitZoom(double viewportWidth, double viewportHeight)
+        {
+            if (viewportWidth <= 0 || viewportHeight <= 0 || ImageWidth <= 0 || ImageHeight <= 0)
+            {
+                return 1.0;
+            }
+
+            double scaleX = viewportWidth / ImageWidth;
+            double scaleY = viewportHeight / ImageHeight;
+            double scale = Math.Min(scaleX, scaleY);
+            if (scale > 1.0)
+            {
+                scale = 1.0;
+            }
+
+            return Math.Max(MinZoom, scale);
+        }
     }
 
     /// <summary>一行统一行模型：文本 / 代码 / diff / 命令输出共用。数字列是否显示由内容决定。</summary>

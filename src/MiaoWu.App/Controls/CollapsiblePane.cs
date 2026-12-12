@@ -8,6 +8,7 @@ namespace MiaoWu.App.Controls
     /// <summary>
     /// 右栏宿主：只对宽度做 180ms ease-out 动画，内容保持固定宽度并裁切，
     /// 避免折叠过程中文字重排。右对齐使面板左缘移动、右缘保持贴住窗口。
+    /// 全屏时不再写死宽度，改为拉满宿主给的星号列（内容宽度同步交给模板触发器）。
     /// </summary>
     public sealed class CollapsiblePane : ContentControl
     {
@@ -16,6 +17,16 @@ namespace MiaoWu.App.Controls
             typeof(bool),
             typeof(CollapsiblePane),
             new PropertyMetadata(false, OnIsCollapsedChanged));
+
+        /// <summary>
+        /// 全屏模式：宽度交给宿主列（ShellView 把右栏列改成星号列），自身不再写死 ExpandedWidth。
+        /// 关闭全屏后恢复右对齐与展开宽度。
+        /// </summary>
+        public static readonly DependencyProperty IsFullScreenProperty = DependencyProperty.Register(
+            nameof(IsFullScreen),
+            typeof(bool),
+            typeof(CollapsiblePane),
+            new PropertyMetadata(false, OnIsFullScreenChanged));
 
         public static readonly DependencyProperty ExpandedWidthProperty = DependencyProperty.Register(
             nameof(ExpandedWidth),
@@ -52,6 +63,12 @@ namespace MiaoWu.App.Controls
             set { SetValue(IsCollapsedProperty, value); }
         }
 
+        public bool IsFullScreen
+        {
+            get { return (bool)GetValue(IsFullScreenProperty); }
+            set { SetValue(IsFullScreenProperty, value); }
+        }
+
         public double ExpandedWidth
         {
             get { return (double)GetValue(ExpandedWidthProperty); }
@@ -81,10 +98,16 @@ namespace MiaoWu.App.Controls
             ((CollapsiblePane)d).AnimateToState();
         }
 
+        private static void OnIsFullScreenChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            // 全屏切换不做宽度动画：列宽本身由 ShellView 的星号列决定，直接落位最稳。
+            ((CollapsiblePane)d).SnapToState();
+        }
+
         private static void OnExpandedWidthChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             var pane = (CollapsiblePane)d;
-            if (!pane.IsCollapsed)
+            if (!pane.IsCollapsed && !pane.IsFullScreen)
             {
                 pane.SnapToExpandedWidth();
             }
@@ -95,11 +118,20 @@ namespace MiaoWu.App.Controls
             if (IsCollapsed)
             {
                 BeginAnimation(WidthProperty, null);
+                HorizontalAlignment = HorizontalAlignment.Right;
                 Width = 0;
                 Visibility = Visibility.Collapsed;
             }
+            else if (IsFullScreen)
+            {
+                BeginAnimation(WidthProperty, null);
+                HorizontalAlignment = HorizontalAlignment.Stretch;
+                ClearValue(WidthProperty);
+                Visibility = Visibility.Visible;
+            }
             else
             {
+                HorizontalAlignment = HorizontalAlignment.Right;
                 Visibility = Visibility.Visible;
                 SnapToExpandedWidth();
             }
@@ -113,6 +145,13 @@ namespace MiaoWu.App.Controls
 
         private void AnimateToState()
         {
+            // 全屏态的宽度由星号列托管，动画会立刻被拉伸覆盖，直接落位。
+            if (IsFullScreen)
+            {
+                SnapToState();
+                return;
+            }
+
             bool animate = AnimationsEnabled && SystemParameters.ClientAreaAnimation;
 
             if (!animate)

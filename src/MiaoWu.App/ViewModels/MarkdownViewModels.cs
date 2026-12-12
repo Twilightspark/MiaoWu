@@ -176,14 +176,14 @@ namespace MiaoWu.App.ViewModels
 
     public sealed class MarkdownQuoteViewModel : MarkdownBlockViewModel
     {
-        public MarkdownQuoteViewModel(MarkdownQuote quote, IClipboardService clipboard)
+        public MarkdownQuoteViewModel(MarkdownQuote quote, IClipboardService clipboard, IRichContentHost host = null)
         {
             Blocks = new ObservableCollection<MarkdownBlockViewModel>();
             string text = string.Empty;
 
             foreach (MarkdownBlock block in quote.Blocks)
             {
-                MarkdownBlockViewModel blockViewModel = MarkdownViewModelFactory.Create(block, clipboard, false);
+                MarkdownBlockViewModel blockViewModel = MarkdownViewModelFactory.Create(block, clipboard, false, host);
                 if (blockViewModel == null)
                 {
                     continue;
@@ -337,14 +337,18 @@ namespace MiaoWu.App.ViewModels
         private readonly List<int> _matchBlockIndexes = new List<int>();
         private MarkdownBlockViewModel _currentFindBlock;
 
-        public MarkdownDocumentViewModel(FilePreview preview, MarkdownDocument document, IClipboardService clipboard)
+        public MarkdownDocumentViewModel(
+            FilePreview preview,
+            MarkdownDocument document,
+            IClipboardService clipboard,
+            IRichContentHost host = null)
         {
             Blocks = new ObservableCollection<MarkdownBlockViewModel>();
             bool first = true;
 
             foreach (MarkdownBlock block in document.Blocks)
             {
-                MarkdownBlockViewModel blockViewModel = MarkdownViewModelFactory.Create(block, clipboard, first);
+                MarkdownBlockViewModel blockViewModel = MarkdownViewModelFactory.Create(block, clipboard, first, host);
                 if (blockViewModel == null)
                 {
                     continue;
@@ -438,7 +442,8 @@ namespace MiaoWu.App.ViewModels
         public static MarkdownBlockViewModel Create(
             MarkdownBlock block,
             IClipboardService clipboard,
-            bool isFirst = false)
+            bool isFirst = false,
+            IRichContentHost host = null)
         {
             if (block == null)
             {
@@ -454,7 +459,9 @@ namespace MiaoWu.App.ViewModels
             var paragraph = block as MarkdownParagraph;
             if (paragraph != null)
             {
-                return new MarkdownParagraphViewModel(paragraph);
+                // 单独成行的 ![](相对路径) 也渲染成图片卡（模型常用的 Markdown 图片语法）。
+                MarkdownBlockViewModel image = RichContentViewModelFactory.TryCreateImageParagraph(paragraph, host);
+                return image ?? new MarkdownParagraphViewModel(paragraph);
             }
 
             var list = block as MarkdownList;
@@ -466,13 +473,16 @@ namespace MiaoWu.App.ViewModels
             var quote = block as MarkdownQuote;
             if (quote != null)
             {
-                return new MarkdownQuoteViewModel(quote, clipboard);
+                return new MarkdownQuoteViewModel(quote, clipboard, host);
             }
 
             var code = block as MarkdownCodeBlock;
             if (code != null)
             {
-                return new MarkdownCodeViewModel(code, clipboard);
+                // chart / files / image 三种围栏是回答里的富内容块，交给专门渲染模型；
+                // 其余（含格式写错的富内容）仍按代码块原样显示，不静默吞掉模型给的内容。
+                MarkdownBlockViewModel rich = RichContentViewModelFactory.TryCreate(code, host);
+                return rich ?? new MarkdownCodeViewModel(code, clipboard);
             }
 
             var table = block as MarkdownTable;

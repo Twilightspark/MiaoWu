@@ -68,6 +68,9 @@
     <Color x:Key="Color.Sel2">#C9F0DF</Color>
     <Color x:Key="Color.Hover">#0D172338</Color>
     <Color x:Key="Color.Tab">#F1F4FA</Color>
+    <!-- 分段控件滑轨：中性浅灰蓝。选中整页入口时行底是薄荷 Brush.Sel，
+         滑轨若也用同一个薄荷色会与行底融成一片，分不清「会话 / 文件」的分段边界。 -->
+    <Color x:Key="Color.SegmentTrack">#E9EEF6</Color>
     <Color x:Key="Color.TabBorder">#1F172238</Color>
     <Color x:Key="Color.Code">#F1F4FA</Color>
     <Color x:Key="Color.CodeBackground">#F1F4FA</Color>
@@ -110,10 +113,17 @@
     <Color x:Key="Color.AiSoft">#EEE9FF</Color>
     <Color x:Key="Color.SwitchOff">#D5DDE8</Color>
 
-    <!-- 右栏开始页三行目录的图标色：文件蓝 / 终端蓝 / 版本绿 -->
+    <!-- 右栏开始页四行目录的功能识别色：文件蓝 / 终端蓝 / 版本绿 / 图谱紫。
+         只用于入口图标，悬停 / 键盘焦点时统一转 BrandText。 -->
     <Color x:Key="Color.Start.File">#4C6F8F</Color>
     <Color x:Key="Color.Start.Terminal">#3F6FA8</Color>
     <Color x:Key="Color.Start.Version">#0B7A4D</Color>
+    <Color x:Key="Color.Start.Graph">#5A4BC4</Color>
+    <!-- 图标块的同源浅底：只在白纸与悬停浅灰上留一点功能色，不抢标题。 -->
+    <Color x:Key="Color.Start.FileSoft">#EDF3F9</Color>
+    <Color x:Key="Color.Start.TerminalSoft">#ECF2FB</Color>
+    <Color x:Key="Color.Start.VersionSoft">#E9F7F0</Color>
+    <Color x:Key="Color.Start.GraphSoft">#F1EEFC</Color>
 
     <!-- 每轮改动卡片的双色叠页：品牌绿前页 + 薄荷浅底页 -->
     <Color x:Key="Color.Icon.EditDocumentBack">#C9F0DF</Color>
@@ -124,6 +134,18 @@
     <Color x:Key="Color.DiffRemove">#FBE9E7</Color>
     <Color x:Key="Color.DiffHunk">#F1F4FA</Color>
     <Color x:Key="Color.FindMatch">#FFF3CC</Color>
+    <!-- 右栏编辑器的语法着色：冷白纸底上的低饱和配色，只用于代码 / Markdown 原文。 -->
+    <Color x:Key="Color.Syntax.Keyword">#1F5FAF</Color>
+    <Color x:Key="Color.Syntax.String">#A0522D</Color>
+    <Color x:Key="Color.Syntax.Comment">#7C8AA0</Color>
+    <Color x:Key="Color.Syntax.Number">#7A4FA0</Color>
+    <Color x:Key="Color.Syntax.Type">#0B7A4D</Color>
+    <Color x:Key="Color.Syntax.Tag">#1F5FAF</Color>
+    <Color x:Key="Color.Syntax.Attribute">#8A5A00</Color>
+    <Color x:Key="Color.Syntax.Property">#0B6E8A</Color>
+    <Color x:Key="Color.Syntax.Meta">#8A4FA0</Color>
+    <Color x:Key="Color.Syntax.Link">#0B62B8</Color>
+    <Color x:Key="Color.Editor.Gutter">#A9B4C4</Color>
     <Color x:Key="Color.Scrim">#52172238</Color>
     <!-- 菜单卡片的发丝环：0.5px，8% 冷墨，无模糊无偏移 -->
     <Color x:Key="Color.MenuShadow">#14172238</Color>
@@ -148,6 +170,7 @@
     <SolidColorBrush x:Key="Brush.Sel2" Color="{StaticResource Color.Sel2}" />
     <SolidColorBrush x:Key="Brush.Hover" Color="{StaticResource Color.Hover}" />
     <SolidColorBrush x:Key="Brush.Tab" Color="{StaticResource Color.Tab}" />
+    <SolidColorBrush x:Key="Brush.SegmentTrack" Color="{StaticResource Color.SegmentTrack}" />
     <SolidColorBrush x:Key="Brush.TabBorder" Color="{StaticResource Color.TabBorder}" />
     <SolidColorBrush x:Key="Brush.CodeBackground" Color="{StaticResource Color.CodeBackground}" />
     <SolidColorBrush x:Key="Brush.ScrollThumb" Color="{StaticResource Color.ScrollThumb}" />
@@ -177,6 +200,17 @@
     <SolidColorBrush x:Key="Brush.DiffRemove" Color="{StaticResource Color.DiffRemove}" />
     <SolidColorBrush x:Key="Brush.DiffHunk" Color="{StaticResource Color.DiffHunk}" />
     <SolidColorBrush x:Key="Brush.FindMatch" Color="{StaticResource Color.FindMatch}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Keyword" Color="{StaticResource Color.Syntax.Keyword}" />
+    <SolidColorBrush x:Key="Brush.Syntax.String" Color="{StaticResource Color.Syntax.String}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Comment" Color="{StaticResource Color.Syntax.Comment}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Number" Color="{StaticResource Color.Syntax.Number}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Type" Color="{StaticResource Color.Syntax.Type}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Tag" Color="{StaticResource Color.Syntax.Tag}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Attribute" Color="{StaticResource Color.Syntax.Attribute}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Property" Color="{StaticResource Color.Syntax.Property}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Meta" Color="{StaticResource Color.Syntax.Meta}" />
+    <SolidColorBrush x:Key="Brush.Syntax.Link" Color="{StaticResource Color.Syntax.Link}" />
+    <SolidColorBrush x:Key="Brush.Editor.Gutter" Color="{StaticResource Color.Editor.Gutter}" />
     <SolidColorBrush x:Key="Brush.Scrim" Color="{StaticResource Color.Scrim}" />
     <SolidColorBrush x:Key="Brush.White" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="Brush.Transparent" Color="Transparent" />
@@ -211,6 +245,11 @@
     <SolidColorBrush x:Key="Brush.Start.File" Color="{StaticResource Color.Start.File}" />
     <SolidColorBrush x:Key="Brush.Start.Terminal" Color="{StaticResource Color.Start.Terminal}" />
     <SolidColorBrush x:Key="Brush.Start.Version" Color="{StaticResource Color.Start.Version}" />
+    <SolidColorBrush x:Key="Brush.Start.Graph" Color="{StaticResource Color.Start.Graph}" />
+    <SolidColorBrush x:Key="Brush.Start.FileSoft" Color="{StaticResource Color.Start.FileSoft}" />
+    <SolidColorBrush x:Key="Brush.Start.TerminalSoft" Color="{StaticResource Color.Start.TerminalSoft}" />
+    <SolidColorBrush x:Key="Brush.Start.VersionSoft" Color="{StaticResource Color.Start.VersionSoft}" />
+    <SolidColorBrush x:Key="Brush.Start.GraphSoft" Color="{StaticResource Color.Start.GraphSoft}" />
 
     <!-- 技能卡片悬停阴影：只在小卡片、只在悬停时使用（BlurRadius 14，见 check-ui-tokens.ps1） -->
     <Color x:Key="Color.Market.CardShadow">#172338</Color>
@@ -270,9 +309,9 @@
     <sys:Double x:Key="Font.PageTitle.Size">20</sys:Double>
     <!-- 展示档：只允许出现在欢迎态 / 引导 / 关于，工作区里不出现 hero 大标题。 -->
     <sys:Double x:Key="Font.Display.Size">28</sys:Double>
-    <!-- 右栏开始页目录行：标题 15/22，序号 10.5 等宽 -->
-    <sys:Double x:Key="Font.StartRow.Size">15</sys:Double>
-    <sys:Double x:Key="Font.StartRow.Line">22</sys:Double>
+    <!-- 右栏开始页目录行：标题 14/20，说明 12.5/20；序号已去掉，改由 36 图标块承担识别 -->
+    <sys:Double x:Key="Font.StartRow.Size">14</sys:Double>
+    <sys:Double x:Key="Font.StartRow.Line">20</sys:Double>
 
     <!-- 行高 -->
     <sys:Double x:Key="Font.AppName.Line">22</sys:Double>
@@ -300,6 +339,9 @@
     <sys:Double x:Key="Font.Group.Line">16</sys:Double>
     <sys:Double x:Key="Font.Meta.Line">16</sys:Double>
     <sys:Double x:Key="Font.Code.Line">19</sys:Double>
+    <!-- 右栏编辑器正文（13px Consolas）：行高 20 与行号槽 1:1 对齐（每段固定 20 高，不做软换行）。 -->
+    <sys:Double x:Key="Font.Editor.Size">13</sys:Double>
+    <sys:Double x:Key="Font.Editor.Line">20</sys:Double>
     <!-- 胶囊 / 按钮 / 补全候选行（11.5px）：行高收到自然行高 16（≈ 11.5 × 1.33），
          12 图标按盒居中才与文字同线（20 的行盒会把字压低约 2.4）。 -->
     <sys:Double x:Key="Font.Chip.Line">16</sys:Double>
@@ -381,12 +423,21 @@
     <sys:Double x:Key="Metric.Row.Tree">25</sys:Double>
     <sys:Double x:Key="Metric.Segment.Height">24</sys:Double>
     <sys:Double x:Key="Metric.Tab.Height">28</sys:Double>
-    <sys:Double x:Key="Metric.ActionBar.Height">32</sys:Double>
+    <!-- 右栏标签页统一 168 宽：图标槽 16 + 固定标题 100 + 关闭 24 + 内衬与间距，
+         文档页与功能页不再各用一套宽度；标题超出 100 就省略，标签自身不随标题伸缩。 -->
+    <sys:Double x:Key="Metric.Tab.Width">168</sys:Double>
+    <sys:Double x:Key="Metric.Tab.TitleWidth">100</sys:Double>
+    <sys:Double x:Key="Metric.ActionBar.Height">28</sys:Double>
     <sys:Double x:Key="Metric.FindBar.Height">32</sys:Double>
     <sys:Double x:Key="Metric.Diff.NumberWidth">38</sys:Double>
     <sys:Double x:Key="Metric.Image.MaxWidth">720</sys:Double>
     <sys:Double x:Key="Metric.Left.InlineError.Height">26</sys:Double>
     <sys:Double x:Key="Metric.Doc.Width">648</sys:Double>
+    <!-- 编辑器：行号槽 46（5 位数仍有余量）、顶部工具条 30、内衬与代码区一致。 -->
+    <sys:Double x:Key="Metric.Editor.Gutter">46</sys:Double>
+    <sys:Double x:Key="Metric.Editor.ToolbarHeight">30</sys:Double>
+    <sys:Double x:Key="Metric.Editor.MinZoom">0.1</sys:Double>
+    <sys:Double x:Key="Metric.Editor.MaxZoom">8</sys:Double>
     <sys:Double x:Key="Metric.Input.Height">128</sys:Double>
     <sys:Double x:Key="Metric.ModelPicker.Width">248</sys:Double>
     <sys:Double x:Key="Metric.ModelPicker.MaxHeight">280</sys:Double>
@@ -427,13 +478,6 @@
     <sys:Double x:Key="Metric.Market.FileApp.Size">24</sys:Double>
     <sys:Double x:Key="Metric.Market.FileApp.Icon">16</sys:Double>
 
-    <!-- 个人知识页：筛选 44 / 行 52 / 详情头 72 / 导入 480（docs/02 §19.2）。 -->
-    <sys:Double x:Key="Metric.Knowledge.Filter.Height">44</sys:Double>
-    <sys:Double x:Key="Metric.Knowledge.Row.Height">52</sys:Double>
-    <sys:Double x:Key="Metric.Knowledge.Detail.Header">72</sys:Double>
-    <sys:Double x:Key="Metric.Knowledge.Import.Width">480</sys:Double>
-    <sys:Double x:Key="Metric.Knowledge.Chip.Height">28</sys:Double>
-    <sys:Double x:Key="Metric.Knowledge.Body.MaxWidth">720</sys:Double>
     <!-- 待处理弹窗（审批 / 提问）覆盖输入卡：卡片宽度跟内容列，最大高度约等于输入卡的 3 倍，
          超过后整栈滚动，而不是把正文截断。 -->
     <sys:Double x:Key="Metric.Notification.StackMaxHeight">440</sys:Double>
@@ -456,7 +500,7 @@
     <sys:Double x:Key="Metric.Onboarding.Row.Provider.MinHeight">128</sys:Double>
 
     <!-- 右栏功能页：统一的页内工具行 40、版本行 44、终端输入 32 -->
-    <sys:Double x:Key="Metric.Function.Toolbar.Height">40</sys:Double>
+    <sys:Double x:Key="Metric.Function.Toolbar.Height">32</sys:Double>
     <sys:Double x:Key="Metric.Versions.Row.Height">44</sys:Double>
     <sys:Double x:Key="Metric.Versions.Detail.MaxHeight">360</sys:Double>
     <sys:Double x:Key="Metric.Versions.Diff.MaxHeight">200</sys:Double>
@@ -472,9 +516,10 @@
     <sys:Double x:Key="Metric.Terminal.Input.Height">32</sys:Double>
     <!-- 右栏空白页：底部入口按钮 30 高 -->
     <sys:Double x:Key="Metric.Empty.Action.Height">30</sys:Double>
-    <!-- 右栏开始页目录：内容列 520、行 72 -->
+    <!-- 右栏开始页目录：内容列 520、行 72、图标块 36 -->
     <sys:Double x:Key="Metric.Start.Width">520</sys:Double>
     <sys:Double x:Key="Metric.Start.RowHeight">72</sys:Double>
+    <sys:Double x:Key="Metric.Start.IconTile">36</sys:Double>
 
     <!-- 圆角（docs/PLAN §5.3.4）：表面越大越克制；新界面只用这一套刻度。 -->
     <CornerRadius x:Key="Radius.Card">10</CornerRadius>
@@ -494,13 +539,15 @@
     <CornerRadius x:Key="Radius.Tree">6</CornerRadius>
     <CornerRadius x:Key="Radius.Control">6</CornerRadius>
     <CornerRadius x:Key="Radius.Button">6</CornerRadius>
-    <CornerRadius x:Key="Radius.Input">16</CornerRadius>
-    <CornerRadius x:Key="Radius.Composer">16</CornerRadius>
+    <!-- 输入卡：平地白面 + 1px 发丝边；圆角 12 与 28px 圆形工具键（半径 14）同一条曲线，
+         卡片四角不再比里面的圆钮更“鼓」。 -->
+    <CornerRadius x:Key="Radius.Input">12</CornerRadius>
+    <CornerRadius x:Key="Radius.Composer">12</CornerRadius>
     <CornerRadius x:Key="Radius.Bubble">12</CornerRadius>
     <CornerRadius x:Key="Radius.ComposerButton">14</CornerRadius>
     <!-- 排队条与输入卡拼成一张卡：队列条只圆上沿，输入卡只圆下沿。 -->
-    <CornerRadius x:Key="Radius.QueueTop">16,16,0,0</CornerRadius>
-    <CornerRadius x:Key="Radius.InputBottom">0,0,16,16</CornerRadius>
+    <CornerRadius x:Key="Radius.QueueTop">12,12,0,0</CornerRadius>
+    <CornerRadius x:Key="Radius.InputBottom">0,0,12,12</CornerRadius>
     <CornerRadius x:Key="Radius.Notification">16</CornerRadius>
     <!-- 提问多选的勾选框：14 盒，4px 圆角 -->
     <CornerRadius x:Key="Radius.Check">4</CornerRadius>
@@ -529,8 +576,10 @@
          探针 LEFT_SESSION_ACTION_ALIGN 按列宽反推标题基线，钉住这个值。 -->
     <Thickness x:Key="Pad.Left.SessionAction">37,0,9,0</Thickness>
     <Thickness x:Key="Pad.ActionBar">10,0,10,0</Thickness>
-    <!-- 左栏四条脊柱（docs/PLAN §5.3.2）：行选中背景从 8 起，图标左缘 20，文字 44。 -->
-    <Thickness x:Key="Pad.LeftHeader">20,0,12,0</Thickness>
+    <!-- 左栏四条脊柱（docs/PLAN §5.3.2）：行选中背景从 8 起，图标左缘 20，文字 44。
+         右侧 20 与「个人知识」整页入口里的会话 / 文件分段同一条右缘（入口按钮内衬 12 + 8），
+         工作区标题行的分段不比起上方知识库的分段更靠右。 -->
+    <Thickness x:Key="Pad.LeftHeader">20,0,20,0</Thickness>
     <Thickness x:Key="Pad.Left.Actions">12,8,12,0</Thickness>
     <Thickness x:Key="Pad.Left.Nav">12,8,12,12</Thickness>
     <Thickness x:Key="Pad.Left.Content">0,0,0,4</Thickness>
@@ -545,6 +594,10 @@
     <Thickness x:Key="Pad.Quote">12,4,0,4</Thickness>
     <Thickness x:Key="Pad.FindBar">10,0,10,0</Thickness>
     <Thickness x:Key="Pad.Document">44,28,44,28</Thickness>
+    <!-- 编辑器代码区：文档内衬（PagePadding），行号槽按这个上内衬对齐第一行。 -->
+    <Thickness x:Key="Pad.Editor">8,8,10,24</Thickness>
+    <!-- 编辑器整块与画布边缘的距离：比正文文档窄一点，代码尽量占满右栏。 -->
+    <Thickness x:Key="Pad.Editor.Outer">14,8,14,10</Thickness>
     <!-- 右栏功能页：工具行、版本列表与版本详情、终端输入的统一内衬 -->
     <Thickness x:Key="Pad.Function.Toolbar">14,0,10,0</Thickness>
     <Thickness x:Key="Pad.Versions.Detail">14,12,14,12</Thickness>
@@ -554,6 +607,12 @@
     <Thickness x:Key="Margin.Empty.Action">0,0,6,0</Thickness>
     <Thickness x:Key="Margin.Empty.Actions">0,0,0,20</Thickness>
     <Thickness x:Key="Margin.Empty.Hint">0,0,0,10</Thickness>
+    <!-- 右栏开始页：行内衬 8，发丝线从文字列（8 + 36 + 14 = 58）起笔，
+         没有工作区的提示也落在同一条文字基线上。 -->
+    <Thickness x:Key="Pad.Start.Row">8,0</Thickness>
+    <Thickness x:Key="Margin.Start.Column">24,0</Thickness>
+    <Thickness x:Key="Margin.Start.Divider">58,0,8,0</Thickness>
+    <Thickness x:Key="Margin.Start.Hint">58,12,8,0</Thickness>
     <Thickness x:Key="Pad.Button">8,0</Thickness>
     <Thickness x:Key="Pad.Button.Toolbar">6,0</Thickness>
     <Thickness x:Key="Pad.Button.Primary">12,0</Thickness>
@@ -583,7 +642,6 @@
     <!-- 定时任务页面：页内边距、列表行内衬、详情列左内衬与字段底距 -->
     <Thickness x:Key="Pad.Schedules.Page">24,20,24,20</Thickness>
     <Thickness x:Key="Pad.Schedules.Row">10,8,10,8</Thickness>
-    <Thickness x:Key="Pad.Schedules.Detail">20,0,0,0</Thickness>
     <!-- 表单：分组行内衬、字段内衬、分组标题与底栏间距 -->
     <Thickness x:Key="Pad.Schedules.FormRow">14,0</Thickness>
     <Thickness x:Key="Pad.Schedules.Field">2</Thickness>
@@ -596,7 +654,6 @@
     <Thickness x:Key="Margin.Schedules.FirstSection">2,4,0,8</Thickness>
     <Thickness x:Key="Margin.Schedules.Section">2,22,0,8</Thickness>
     <Thickness x:Key="Margin.Schedules.Day">0,0,6,0</Thickness>
-    <Thickness x:Key="Margin.Schedules.Footer">0,12,0,0</Thickness>
     <Thickness x:Key="Thickness.Schedules.RowDivider">0,0,0,1</Thickness>
     <!-- 能力市场：概览卡片行内衬、空态内衬与标题上距 -->
     <Thickness x:Key="Pad.Market.CardRow">14,0</Thickness>
@@ -605,8 +662,6 @@
     <Thickness x:Key="Margin.Market.Card">0,0,12,12</Thickness>
     <Thickness x:Key="Pad.Market.Empty">24</Thickness>
     <Thickness x:Key="Margin.Market.Empty">0,18,0,0</Thickness>
-    <Thickness x:Key="Pad.Knowledge.Row">10,8,10,8</Thickness>
-    <Thickness x:Key="Margin.Knowledge.Section">2,22,0,8</Thickness>
 
     <!-- 会话消息流：内容列与输入卡同宽（`Margin.ContentColumn` 28 + `Metric.Composer.MaxWidth` 720），
          行内不再留左右边距；轮次间距 18，轮内 10 -->
@@ -639,6 +694,8 @@
 
     <!-- 状态透明度 -->
     <sys:Double x:Key="Opacity.Disabled">0.45</sys:Double>
+    <!-- 开始页入口的右侧箭头：静止只做“这里通向下一页”的暗示，悬停 / 焦点时提到 1。 -->
+    <sys:Double x:Key="Opacity.Start.Arrow">0.35</sys:Double>
     <sys:Double x:Key="Opacity.TabClose">0.55</sys:Double>
     <sys:Double x:Key="Opacity.TabCloseHover">1</sys:Double>
     <sys:Double x:Key="Opacity.TabClosePressed">0.8</sys:Double>
@@ -650,6 +707,8 @@
     <GridLength x:Key="GridLength.Input.Tools">32</GridLength>
     <!-- 菜单项图标槽：14（图标）+ 8（间距） -->
     <GridLength x:Key="GridLength.Menu.Icon">22</GridLength>
+    <!-- 右栏开始页入口的图标列：与 `Metric.Start.IconTile` 同值（GridLength 不能吃 Double 令牌）。 -->
+    <GridLength x:Key="GridLength.Start.Icon">36</GridLength>
 
     <!-- 间距刻度（docs/PLAN §5.3.1）：新 XAML 只允许 Space.*；行高 / 命中区是例外。
          2 只做图标与文字的光学微调，6 只给「图标 + 文字」的行内缝隙。 -->

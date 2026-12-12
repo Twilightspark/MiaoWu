@@ -29,6 +29,7 @@ namespace MiaoWu.App.Services
         private TrayService _tray;
         private Pet.PetHost _pet;
         private VersionScheduler _versionScheduler;
+        private GlobalHotkeyService _hotkeys;
         private bool _hiddenNoticeShown;
         private bool _disposed;
 
@@ -144,6 +145,9 @@ namespace MiaoWu.App.Services
             // 自动更新默认开启：先等两分钟再检查，之后每四小时一次；设置里关掉即停止。
             MainViewModel.StartAutoUpdate();
 
+            // 电脑操作：全局停止快捷键 + 托盘停止入口（与胶囊等价）。
+            InitializeComputerUseHotkey();
+
             // 工作区版本历史：当前工作区有路径就启动自动保存（开关在设置里，默认开）。
             RestartVersionScheduler();
         }
@@ -216,6 +220,13 @@ namespace MiaoWu.App.Services
             }
 
             DisposeTray();
+
+            if (_hotkeys != null)
+            {
+                _services.ComputerUseSettingsChanged -= OnComputerUseSettingsChanged;
+                _hotkeys.Dispose();
+                _hotkeys = null;
+            }
 
             if (_pet != null)
             {
@@ -472,7 +483,9 @@ namespace MiaoWu.App.Services
                 });
             };
             _tray.PetToggleRequested += OnPetToggleRequested;
+            _tray.StopComputerUseRequested += (sender, args) => MainViewModel.StopComputerUseFromShell();
             _tray.UpdatePetChecked(_services.Settings.Ui.Pet.Enabled);
+            _tray.UpdateComputerUseEnabled(_services.Settings.Agent.ComputerUse.Enabled);
         }
 
         /// <summary>切换会话时清掉桌宠的工作档位，避免停在上一轮的「思考」直到下次发消息。</summary>
@@ -540,6 +553,57 @@ namespace MiaoWu.App.Services
                 _tray.ShowBalloon(
                     "桌宠没有素材",
                     "exe 旁边缺少 pet 目录。请先运行 tools/pet/pet_pipeline.py build 生成素材。");
+            }
+        }
+
+        /// <summary>
+        /// 注册全局停止快捷键（固定 Ctrl+Alt+Shift+Q）与托盘「停止电脑操作」：
+        /// 设置页不再提供改写入口，这两个入口就是胶囊之外的兜底。
+        /// </summary>
+        private void InitializeComputerUseHotkey()
+        {
+            if (_hotkeys != null)
+            {
+                return;
+            }
+
+            _hotkeys = new GlobalHotkeyService();
+            _hotkeys.Pressed += (sender, args) => MainViewModel.StopComputerUseFromShell();
+
+            string error;
+            if (!_hotkeys.TryRegister(_services.Settings.Agent.ComputerUse.StopHotkey, out error)
+                && !string.IsNullOrWhiteSpace(error))
+            {
+                _services.Logger.Warn("computer-use.hotkey", error);
+            }
+
+            _services.ComputerUseSettingsChanged += OnComputerUseSettingsChanged;
+        }
+
+        private void OnComputerUseSettingsChanged(object sender, EventArgs args)
+        {
+            // settings_set 可能在后台线程改配置；托盘菜单必须回到 UI 线程改。
+            Application dispatcherApp = Application.Current;
+            if (dispatcherApp == null)
+            {
+                ApplyComputerUseSettings();
+                return;
+            }
+
+            if (!dispatcherApp.Dispatcher.CheckAccess())
+            {
+                dispatcherApp.Dispatcher.BeginInvoke(new Action(ApplyComputerUseSettings));
+                return;
+            }
+
+            ApplyComputerUseSettings();
+        }
+
+        private void ApplyComputerUseSettings()
+        {
+            if (_tray != null)
+            {
+                _tray.UpdateComputerUseEnabled(_services.Settings.Agent.ComputerUse.Enabled);
             }
         }
 

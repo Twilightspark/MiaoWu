@@ -126,6 +126,9 @@ namespace MiaoWu.Infrastructure.Skills
                 skill.IsUserActivated = IsActivated(skill, _userSkillsDirectory);
             }
 
+            // 电脑操作是安全敏感能力：唯一激活入口是设置页，能力市场不展示。
+            skills.RemoveAll(skill => skill != null && PresetSkills.IsHiddenFromMarket(skill.Name));
+
             skills.Sort(CompareSkills);
 
             catalog.Skills = skills;

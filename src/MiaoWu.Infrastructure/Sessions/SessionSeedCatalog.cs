@@ -40,6 +40,11 @@ namespace MiaoWu.Infrastructure.Sessions
             return GetSessions(workspace == null ? null : workspace.Id);
         }
 
+        public void EnsureWorkspace(Workspace workspace)
+        {
+            // 种子目录没有磁盘布局，空实现即可。
+        }
+
         public IReadOnlyList<SessionSummary> GetSessions(string workspaceId)
         {
             if (string.IsNullOrEmpty(workspaceId))

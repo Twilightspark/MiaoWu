@@ -1,0 +1,256 @@
+<UserControl x:Class="MiaoWu.App.Views.OfficeDocumentView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             xmlns:vm="clr-namespace:MiaoWu.App.ViewModels"
+             xmlns:documents="clr-namespace:MiaoWu.Core.Documents;assembly=MiaoWu.Core"
+             mc:Ignorable="d"
+             d:DesignWidth="648"
+             d:DesignHeight="800"
+             x:Name="Root"
+             Focusable="False"
+             Background="Transparent"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="OfficeBoolToVisibility" />
+
+        <!-- Word 段落：标题按级别用现成的 H2 / H3，正文 13/22；列表项前加圆点。 -->
+        <DataTemplate DataType="{x:Type documents:OfficeParagraph}">
+            <Grid x:Name="Row" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Bullet"
+                           Margin="0,0,6,0"
+                           VerticalAlignment="Top"
+                           Text="•"
+                           Style="{StaticResource Text.Body}"
+                           Visibility="Collapsed" />
+                <Grid Grid.Column="1">
+                    <TextBlock x:Name="Body"
+                               Text="{Binding Text}"
+                               Style="{StaticResource Text.Body}"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="H2"
+                               Text="{Binding Text}"
+                               Style="{StaticResource Text.H2}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+                    <TextBlock x:Name="H3"
+                               Text="{Binding Text}"
+                               Style="{StaticResource Text.H3}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsListItem}" Value="True">
+                    <Setter TargetName="Bullet" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HeadingLevel}" Value="1">
+                    <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="H2" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HeadingLevel}" Value="2">
+                    <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="H3" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HeadingLevel}" Value="3">
+                    <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="H3" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Excel 单元格：固定 112 宽、发丝分隔，横向可滚。 -->
+        <DataTemplate x:Key="OfficeCellTemplate">
+            <Border Width="112"
+                    Padding="7,4"
+                    BorderBrush="{DynamicResource Brush.Hairline}"
+                    BorderThickness="0,0,1,1"
+                    SnapsToDevicePixels="True">
+                <TextBlock Text="{Binding}"
+                           Style="{StaticResource Text.ListRow}"
+                           FontFamily="{StaticResource Font.Family.Code}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding}" />
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ExcelRowViewModel}">
+            <ItemsControl ItemsSource="{Binding Cells}" ItemTemplate="{StaticResource OfficeCellTemplate}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.Style>
+                    <Style TargetType="ItemsControl">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Side}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ItemsControl.Style>
+            </ItemsControl>
+        </DataTemplate>
+
+        <!-- PowerPoint 一页：标题 + 正文行。 -->
+        <DataTemplate DataType="{x:Type documents:OfficeSlide}">
+            <Border Margin="0,0,0,14"
+                    Style="{StaticResource Panel.Card}">
+                <StackPanel>
+                    <TextBlock Margin="0,0,0,10"
+                               Text="{Binding Title}"
+                               Style="{StaticResource Text.H3}"
+                               TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding Lines}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Margin="0,0,0,6"
+                                           Text="{Binding}"
+                                           Style="{StaticResource Text.Body}"
+                                           TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Margin="{StaticResource Pad.Editor.Outer}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：类型 / 文件名 / 大小 / 截断或告警。只读查看，没有保存按钮。 -->
+        <Grid Height="{StaticResource Metric.Editor.ToolbarHeight}" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock VerticalAlignment="Center"
+                       Text="{Binding InfoText}"
+                       Style="{StaticResource Text.Meta}" />
+            <TextBlock Grid.Column="1"
+                       Margin="12,0"
+                       VerticalAlignment="Center"
+                       Text="{Binding FileName}"
+                       Style="{StaticResource Text.ListRow}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="2"
+                       VerticalAlignment="Center"
+                       Text="{Binding WarningText}"
+                       Style="{StaticResource Text.Meta}"
+                       Foreground="{DynamicResource Brush.Warning}"
+                       TextTrimming="CharacterEllipsis"
+                       Visibility="{Binding HasWarning, Converter={StaticResource OfficeBoolToVisibility}}" />
+        </Grid>
+
+        <!-- Word -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource Brush.PaperSunken}"
+                BorderBrush="{DynamicResource Brush.Hairline}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Card}"
+                Visibility="{Binding IsWord, Converter={StaticResource OfficeBoolToVisibility}}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False"
+                          AutomationProperties.AutomationId="OfficeWordScroll">
+                <ItemsControl Margin="24,20,24,24"
+                              MaxWidth="{StaticResource Metric.Doc.Width}"
+                              HorizontalAlignment="Left"
+                              ItemsSource="{Binding Paragraphs}"
+                              Focusable="False" />
+            </ScrollViewer>
+        </Border>
+
+        <!-- Excel：工作表切换 + 只读表格 -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource Brush.PaperSunken}"
+                BorderBrush="{DynamicResource Brush.Hairline}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Card}"
+                Visibility="{Binding IsExcel, Converter={StaticResource OfficeBoolToVisibility}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <ListBox Margin="14,10,14,6"
+                         ItemsSource="{Binding Sheets}"
+                         SelectedItem="{Binding SelectedSheet, Mode=TwoWay}"
+                         Style="{StaticResource PageChipList}"
+                         AutomationProperties.Name="工作表">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource Text.ListRow}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <ScrollViewer Grid.Row="1"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              Focusable="False"
+                              AutomationProperties.AutomationId="OfficeExcelScroll">
+                    <ItemsControl ItemsSource="{Binding SelectedSheetRows}" Focusable="False" />
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- PowerPoint -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource Brush.PaperSunken}"
+                BorderBrush="{DynamicResource Brush.Hairline}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Card}"
+                Visibility="{Binding IsPowerPoint, Converter={StaticResource OfficeBoolToVisibility}}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False"
+                          AutomationProperties.AutomationId="OfficeSlideScroll">
+                <StackPanel Margin="24,20,24,24" MaxWidth="{StaticResource Metric.Doc.Width}" HorizontalAlignment="Left">
+                    <ItemsControl ItemsSource="{Binding Slides}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Margin="2,0,0,6" Orientation="Horizontal">
+                                        <TextBlock Text="第 " Style="{StaticResource Text.Meta}" />
+                                        <TextBlock Text="{Binding Index}" Style="{StaticResource Text.Meta}" />
+                                        <TextBlock Text=" 页" Style="{StaticResource Text.Meta}" />
+                                    </StackPanel>
+                                    <ContentControl Grid.Row="1" Content="{Binding}" Focusable="False" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- 空内容提示 -->
+        <TextBlock Grid.Row="1"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Text="文档没有可显示的内容"
+                   Style="{StaticResource Text.Empty}"
+                   Visibility="{Binding IsEmpty, Converter={StaticResource OfficeBoolToVisibility}}" />
+    </Grid>
+</UserControl>

@@ -85,6 +85,24 @@ namespace MiaoWu.Core.Agents
 
         public string FullOutputPath { get; set; }
 
+        /// <summary>toolImage 块：截图缓存路径、哈希与尺寸；<see cref="Data"/> 不落盘。</summary>
+        public string ImagePath { get; set; }
+
+        public string ImageSha256 { get; set; }
+
+        public int ImageWidth { get; set; }
+
+        public int ImageHeight { get; set; }
+
+        /// <summary>toolImage 块的说明（窗口标题等）。</summary>
+        public string Caption { get; set; }
+
+        /// <summary>
+        /// toolImage 块的分组键（窗口 ID / 屏幕）。装配请求时同一分组只保留最近
+        /// <see cref="ToolImageHistoryPolicy.MaxImagesPerGroup"/> 张截图。
+        /// </summary>
+        public string ImageGroup { get; set; }
+
         /// <summary>thinking signature / thoughtSignature，原样回放。</summary>
         public string Signature { get; set; }
 
@@ -104,6 +122,12 @@ namespace MiaoWu.Core.Agents
                 IsError = IsError,
                 Truncated = Truncated,
                 FullOutputPath = FullOutputPath,
+                ImagePath = ImagePath,
+                ImageSha256 = ImageSha256,
+                ImageWidth = ImageWidth,
+                ImageHeight = ImageHeight,
+                Caption = Caption,
+                ImageGroup = ImageGroup,
                 Signature = Signature
             };
         }

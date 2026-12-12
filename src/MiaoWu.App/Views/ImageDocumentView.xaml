@@ -1,0 +1,105 @@
+<UserControl x:Class="MiaoWu.App.Views.ImageDocumentView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             mc:Ignorable="d"
+             d:DesignWidth="648"
+             d:DesignHeight="800"
+             x:Name="Root"
+             Focusable="False"
+             Background="Transparent"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+
+    <Grid Margin="{StaticResource Pad.Editor.Outer}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：文件尺寸 + 缩放（滚轮也可缩放）。 -->
+        <Grid Height="{StaticResource Metric.Editor.ToolbarHeight}"
+              Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock VerticalAlignment="Center"
+                       Text="{Binding ImageInfo}"
+                       ToolTip="{Binding FileName}"
+                       Style="{StaticResource Text.Meta}" />
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                <Button Width="24"
+                        Height="24"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding ZoomOutCommand}"
+                        ToolTip="缩小"
+                        AutomationProperties.Name="缩小">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Minus}"
+                          Fill="{DynamicResource Brush.Text2}" />
+                </Button>
+                <Button Height="24"
+                        Padding="8,0"
+                        Style="{StaticResource Button.Ghost}"
+                        Command="{Binding ResetZoomCommand}"
+                        ToolTip="按原始尺寸显示（100%）"
+                        AutomationProperties.Name="原始尺寸">
+                    <TextBlock Text="{Binding ZoomText}" Style="{StaticResource Text.ListRow}" />
+                </Button>
+                <Button Width="24"
+                        Height="24"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding ZoomInCommand}"
+                        ToolTip="放大"
+                        AutomationProperties.Name="放大">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Plus}"
+                          Fill="{DynamicResource Brush.Text2}" />
+                </Button>
+                <Button Height="24"
+                        Margin="6,0,0,0"
+                        Padding="8,0"
+                        Style="{StaticResource Button.Ghost}"
+                        Command="{Binding FitCommand}"
+                        Content="适应窗口"
+                        ToolTip="缩放到适应查看窗口"
+                        AutomationProperties.Name="适应窗口" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource Brush.PaperSunken}"
+                BorderBrush="{DynamicResource Brush.Hairline}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Card}"
+                ClipToBounds="True">
+            <ScrollViewer x:Name="ImageScroller"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          CanContentScroll="False"
+                          Background="Transparent"
+                          PreviewMouseWheel="OnPreviewMouseWheel"
+                          AutomationProperties.AutomationId="ImageScroller"
+                          AutomationProperties.Name="{x:Static res:Strings.DocumentScrollAutomation}">
+                <!-- 居中：小于窗口时居中显示，大于窗口时可滚到四边。 -->
+                <Grid x:Name="ImageHost"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Margin="16">
+                    <Image x:Name="PreviewImage"
+                           Source="{Binding Image}"
+                           Width="{Binding ScaledWidth}"
+                           Height="{Binding ScaledHeight}"
+                           Stretch="Fill"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           SnapsToDevicePixels="True" />
+                </Grid>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

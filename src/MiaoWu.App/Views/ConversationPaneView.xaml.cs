@@ -25,12 +25,29 @@ namespace MiaoWu.App.Views
 
         private const int ComposerSettleMilliseconds = 180;
 
+        /// <summary>轨最多占这么高，再多就在轨内滚动，不把短横压到输入卡上。</summary>
+        private const double TurnRailMaxHeight = 420;
+
+        /// <summary>预览浮层与消息流右缘的距离（轨右留白 10 + 轨宽 20 + 与短横留 10）。</summary>
+        private const double TurnRailPreviewRight = 40;
+
+        /// <summary>点短横跳转后，问题气泡离视口顶部留出的呼吸。</summary>
+        private const double TurnRailJumpInset = 8;
+
         private ConversationViewModel _viewModel;
         private ScrollViewer _scroller;
         private bool _stickToBottom = true;
         private bool _scrollQueued;
         private bool _welcomeLayout;
         private bool _composerSettleQueued;
+        private bool _turnRailRefreshQueued;
+        private bool _turnRailActiveQueued;
+
+        /// <summary>当前视口停在的那一轮提问；定位轨靠它把短横拉满。</summary>
+        private UserChatItemViewModel _activeTurnUser;
+
+        /// <summary>指针正停在定位轨的哪一枚短横上（鼠标移动只在这里换预览）。</summary>
+        private TurnRailItemViewModel _hoveredTurnRailItem;
 
         /// <summary>读数明细的锚点：最近一次点击的 pill，面板左缘与它对齐。</summary>
         private Button _dockAnchorPill;
@@ -43,6 +60,7 @@ namespace MiaoWu.App.Views
             TriggerPopup.CustomPopupPlacementCallback = PlaceTriggerPopup;
             DockPopup.CustomPopupPlacementCallback = PlaceDockPopup;
             JobsPopup.CustomPopupPlacementCallback = PlaceJobsPopup;
+            MessageArea.SizeChanged += OnMessageAreaSizeChanged;
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
             DataContextChanged += OnDataContextChanged;
@@ -90,6 +108,8 @@ namespace MiaoWu.App.Views
                 DispatcherPriority.Loaded);
 
             HookViewModel(DataContext as ConversationViewModel);
+            UpdateTurnRailHeight();
+            QueueTurnRailRefresh();
         }
 
         private void OnMessageListLoaded(object sender, RoutedEventArgs e)
@@ -135,6 +155,7 @@ namespace MiaoWu.App.Views
                 // 会话切换 / 重放会把列表清空重建，新会话从底部开始看。
                 _stickToBottom = true;
                 QueueScrollToEnd();
+                QueueTurnRailRefresh();
                 return;
             }
 
@@ -148,6 +169,9 @@ namespace MiaoWu.App.Views
             {
                 QueueScrollToEnd();
             }
+
+            // 定位轨按提问列表派生：新增 / 清空（会话切换）都重建一次。
+            QueueTurnRailRefresh();
         }
 
         /// <summary>
@@ -286,6 +310,8 @@ namespace MiaoWu.App.Views
                 new Action(() =>
                 {
                     HookScroller();
+                    UpdateTurnRailHeight();
+                    QueueTurnRailRefresh();
                     QueueScrollToEnd();
                 }),
                 DispatcherPriority.Loaded);
@@ -306,6 +332,8 @@ namespace MiaoWu.App.Views
 
             _viewModel = viewModel;
             _welcomeLayout = _viewModel == null || _viewModel.IsEmpty;
+            _activeTurnUser = null;
+            HideTurnRailPreview();
 
             if (_viewModel != null)
             {
@@ -353,6 +381,343 @@ namespace MiaoWu.App.Views
             {
                 QueueScrollToEnd();
             }
+
+            QueueActiveTurnUpdate();
+        }
+
+        private void OnMessageAreaSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateTurnRailHeight();
+        }
+
+        /// <summary>定位轨最多占消息区高度减 64，再高就在轨内滚动。</summary>
+        private void UpdateTurnRailHeight()
+        {
+            if (TurnRailScroller == null || MessageList == null)
+            {
+                return;
+            }
+
+            double available = MessageList.ActualHeight - 64;
+            TurnRailScroller.MaxHeight = Math.Max(0, Math.Min(TurnRailMaxHeight, available));
+        }
+
+        /// <summary>合并同一轮布局里的多次重建请求（会话重放、流式新增会连续触发）。</summary>
+        private void QueueTurnRailRefresh()
+        {
+            if (_turnRailRefreshQueued)
+            {
+                return;
+            }
+
+            _turnRailRefreshQueued = true;
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    _turnRailRefreshQueued = false;
+                    if (_viewModel != null)
+                    {
+                        _viewModel.RefreshTurnRail();
+                    }
+
+                    if (_viewModel == null || !_viewModel.HasTurnRail)
+                    {
+                        HideTurnRailPreview();
+                    }
+
+                    UpdateTurnRailHeight();
+                    UpdateActiveTurnRailItem();
+                }),
+                DispatcherPriority.Background);
+        }
+
+        /// <summary>滚动时合并高亮更新：一帧里只在停下后排一次「当前在哪一轮」。</summary>
+        private void QueueActiveTurnUpdate()
+        {
+            if (_turnRailActiveQueued)
+            {
+                return;
+            }
+
+            _turnRailActiveQueued = true;
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    _turnRailActiveQueued = false;
+                    UpdateActiveTurnRailItem();
+                }),
+                DispatcherPriority.Background);
+        }
+
+        /// <summary>
+        /// 把视口顶上那一轮标成 active。锚点取已实体化的行（虚拟化下只有视口附近有容器），
+        /// 再往回找最近的一条用户提问——视口停在同一轮的助手正文中间也能对上。
+        /// </summary>
+        private void UpdateActiveTurnRailItem()
+        {
+            if (_viewModel == null || _viewModel.TurnRailItems.Count == 0)
+            {
+                return;
+            }
+
+            HookScroller();
+            if (_scroller == null)
+            {
+                return;
+            }
+
+            UserChatItemViewModel user = FindTopVisibleUser();
+            if (user == null || ReferenceEquals(user, _activeTurnUser))
+            {
+                return;
+            }
+
+            _activeTurnUser = user;
+            _viewModel.SetActiveTurn(user);
+            BringActiveTurnMarkIntoView();
+        }
+
+        private UserChatItemViewModel FindTopVisibleUser()
+        {
+            if (_viewModel == null)
+            {
+                return null;
+            }
+
+            var panel = FindChild<VirtualizingStackPanel>(MessageList);
+            if (panel == null)
+            {
+                return null;
+            }
+
+            int anchorIndex = -1;
+            int topIndex = -1;
+            double anchorY = double.NegativeInfinity;
+            double topY = double.MaxValue;
+            int count = VisualTreeHelper.GetChildrenCount(panel);
+            for (int index = 0; index < count; index++)
+            {
+                var child = VisualTreeHelper.GetChild(panel, index) as FrameworkElement;
+                if (child == null)
+                {
+                    continue;
+                }
+
+                int itemIndex = MessageList.ItemContainerGenerator.IndexFromContainer(child);
+                if (itemIndex < 0 || itemIndex >= _viewModel.Items.Count)
+                {
+                    continue;
+                }
+
+                double y = child.TranslatePoint(new Point(0, 0), _scroller).Y;
+                if (y <= TurnRailJumpInset && y > anchorY)
+                {
+                    anchorY = y;
+                    anchorIndex = itemIndex;
+                }
+
+                if (y < topY)
+                {
+                    topY = y;
+                    topIndex = itemIndex;
+                }
+            }
+
+            if (anchorIndex < 0)
+            {
+                anchorIndex = topIndex;
+            }
+
+            for (int index = anchorIndex; index >= 0; index--)
+            {
+                var candidate = _viewModel.Items[index] as UserChatItemViewModel;
+                if (candidate != null)
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>当前轮的短横跑出轨的可视范围时，把它带回来（不改变消息流的位置）。</summary>
+        private void BringActiveTurnMarkIntoView()
+        {
+            if (TurnRailMarks == null || _viewModel == null)
+            {
+                return;
+            }
+
+            foreach (TurnRailItemViewModel item in _viewModel.TurnRailItems)
+            {
+                if (!item.IsActive)
+                {
+                    continue;
+                }
+
+                var mark = TurnRailMarks.ItemContainerGenerator.ContainerFromItem(item) as FrameworkElement;
+                if (mark != null)
+                {
+                    mark.BringIntoView();
+                }
+
+                return;
+            }
+        }
+
+        /// <summary>
+        /// 指针在轨上移动：命中哪枚短横就预览哪一轮。整条轨只挂一个处理器，
+        /// 相邻短横之间移动时不会先收起再弹出（逐枚 MouseEnter / Leave 会闪）。
+        /// </summary>
+        private void OnTurnRailMouseMove(object sender, MouseEventArgs e)
+        {
+            var element = e.OriginalSource as DependencyObject;
+            Button mark = null;
+            while (element != null && !ReferenceEquals(element, TurnRail))
+            {
+                mark = element as Button;
+                if (mark != null)
+                {
+                    break;
+                }
+
+                element = VisualTreeHelper.GetParent(element);
+            }
+
+            var item = mark == null ? null : mark.DataContext as TurnRailItemViewModel;
+            if (item == null)
+            {
+                HideTurnRailPreview();
+                return;
+            }
+
+            if (ReferenceEquals(item, _hoveredTurnRailItem))
+            {
+                return;
+            }
+
+            _hoveredTurnRailItem = item;
+            ShowTurnRailPreview(item, mark);
+        }
+
+        private void OnTurnRailMouseLeave(object sender, MouseEventArgs e)
+        {
+            HideTurnRailPreview();
+        }
+
+        private void ShowTurnRailPreview(TurnRailItemViewModel item, FrameworkElement mark)
+        {
+            if (item == null || _viewModel == null)
+            {
+                return;
+            }
+
+            TurnRailPreviewPrompt.Text = _viewModel.DescribeTurnPrompt(item.User);
+            string response = _viewModel.DescribeTurnResponse(item.User);
+            TurnRailPreviewResponse.Text = response;
+            TurnRailPreviewResponse.Visibility = string.IsNullOrEmpty(response)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            TurnRailPreview.Visibility = Visibility.Visible;
+            PlaceTurnRailPreview(mark);
+        }
+
+        private void HideTurnRailPreview()
+        {
+            _hoveredTurnRailItem = null;
+            if (TurnRailPreview != null)
+            {
+                TurnRailPreview.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>预览贴着短横的中线浮在左侧，上下夹在消息区里，不越过输入卡。</summary>
+        private void PlaceTurnRailPreview(FrameworkElement mark)
+        {
+            if (mark == null || MessageArea == null)
+            {
+                return;
+            }
+
+            TurnRailPreview.UpdateLayout();
+            double previewHeight = TurnRailPreview.ActualHeight;
+            double listHeight = MessageArea.ActualHeight;
+            if (previewHeight <= 0 || listHeight <= 0)
+            {
+                return;
+            }
+
+            double center = mark.TranslatePoint(new Point(0, 0), MessageArea).Y + (mark.ActualHeight / 2);
+            double top = center - (previewHeight / 2);
+            top = Math.Max(0, Math.Min(Math.Max(0, listHeight - previewHeight), top));
+            TurnRailPreview.Margin = new Thickness(0, top, TurnRailPreviewRight, 0);
+        }
+
+        private void OnTurnMarkClick(object sender, RoutedEventArgs e)
+        {
+            var mark = sender as FrameworkElement;
+            var item = mark == null ? null : mark.DataContext as TurnRailItemViewModel;
+            if (item == null)
+            {
+                return;
+            }
+
+            JumpToTurn(item);
+        }
+
+        /// <summary>
+        /// 把某一轮提问滚到视口顶部：先让列表把它带进视口（虚拟化下容器此时才存在），
+        /// 下一轮布局再对齐到顶部留 8px，并立刻把这一枚短横标成 active。
+        /// </summary>
+        private void JumpToTurn(TurnRailItemViewModel item)
+        {
+            if (item == null || item.User == null)
+            {
+                return;
+            }
+
+            _stickToBottom = false;
+            _activeTurnUser = item.User;
+            if (_viewModel != null)
+            {
+                _viewModel.SetActiveTurn(item.User);
+            }
+
+            MessageList.ScrollIntoView(item.User);
+            AlignTurnToTop(item.User, 1);
+        }
+
+        /// <summary>把某一轮的容器对齐到视口顶部；容器还没实体化时下一轮再试。</summary>
+        private void AlignTurnToTop(UserChatItemViewModel user, int retries)
+        {
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    HookScroller();
+                    if (user == null || _scroller == null)
+                    {
+                        return;
+                    }
+
+                    var container = MessageList.ItemContainerGenerator.ContainerFromItem(user) as FrameworkElement;
+                    if (container == null)
+                    {
+                        if (retries > 0)
+                        {
+                            AlignTurnToTop(user, retries - 1);
+                        }
+
+                        return;
+                    }
+
+                    double y = container.TranslatePoint(new Point(0, 0), _scroller).Y;
+                    double target = Math.Max(0, _scroller.VerticalOffset + y - TurnRailJumpInset);
+                    if (Math.Abs(_scroller.VerticalOffset - target) > 0.5)
+                    {
+                        _scroller.ScrollToVerticalOffset(target);
+                    }
+                }),
+                retries > 0 ? DispatcherPriority.Loaded : DispatcherPriority.Background);
         }
 
         private void OnComposerKeyDown(object sender, KeyEventArgs e)

@@ -14,6 +14,7 @@ namespace MiaoWu.Tests.Tools
             IReadOnlyList<ToolDefinition> definitions = new[]
             {
                 Definition(ToolNames.Read),
+                Definition(ToolNames.ReadImage),
                 Definition(ToolNames.Grep),
                 Definition(ToolNames.WebFetch),
                 Definition(ToolNames.Write),
@@ -31,8 +32,9 @@ namespace MiaoWu.Tests.Tools
                 names.Add(filtered[i].Name);
             }
 
-            Assert.Equal(3, names.Count);
+            Assert.Equal(4, names.Count);
             Assert.Contains(ToolNames.Read, names);
+            Assert.Contains(ToolNames.ReadImage, names);
             Assert.Contains(ToolNames.Grep, names);
             Assert.Contains(ToolNames.WebFetch, names);
             Assert.DoesNotContain(ToolNames.Write, names);

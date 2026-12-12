@@ -4,9 +4,11 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             xmlns:views="clr-namespace:MiaoWu.App.Views"
              xmlns:vm="clr-namespace:MiaoWu.App.ViewModels"
              xmlns:documents="clr-namespace:MiaoWu.Core.Documents;assembly=MiaoWu.Core"
              xmlns:conv="clr-namespace:MiaoWu.App.Converters"
+             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
              mc:Ignorable="d"
              d:DesignWidth="742"
              d:DesignHeight="856"
@@ -20,6 +22,7 @@
 
     <UserControl.InputBindings>
         <KeyBinding Key="F" Modifiers="Control" Command="{Binding FindCommand}" />
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveSelectedCommand}" />
         <KeyBinding Key="W" Modifiers="Control" Command="{Binding CloseSelectedTabCommand}" />
         <KeyBinding Key="Escape" Command="{Binding CloseFindCommand}" />
     </UserControl.InputBindings>
@@ -27,91 +30,11 @@
     <UserControl.Resources>
         <conv:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibility" />
 
-        <!-- 空白页底部入口：没有标签时右栏保持空白，只留这三个轻量按钮。
-             悬停才起底色，不做卡片；键盘焦点落在 Button.Base 的焦点环上。 -->
-        <Style x:Key="Button.EmptyAction" TargetType="Button" BasedOn="{StaticResource Button.Toolbar}">
-            <Setter Property="Height" Value="{StaticResource Metric.Empty.Action.Height}" />
-            <Setter Property="Padding" Value="{StaticResource Pad.Empty.Action}" />
-            <Setter Property="Margin" Value="{StaticResource Margin.Empty.Action}" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}" />
-        </Style>
-
-        <!-- 开始页目录行：72 高、整行可点，悬停才出浅底与右侧箭头；不做卡片、不做彩色底块。 -->
-        <Style x:Key="Start.Row" TargetType="Button" BasedOn="{StaticResource Button.Base}">
-            <Setter Property="Height" Value="{StaticResource Metric.Start.RowHeight}" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual.Card}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Padding="8,0"
-                                Background="Transparent"
-                                CornerRadius="{StaticResource Radius.Card}"
-                                SnapsToDevicePixels="True">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ContentPresenter Grid.Column="0"
-                                                  VerticalAlignment="Center"
-                                                  HorizontalAlignment="Stretch"
-                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
-                                <Path x:Name="Arrow"
-                                      Grid.Column="1"
-                                      Width="{StaticResource Metric.Icon}"
-                                      Height="{StaticResource Metric.Icon}"
-                                      Margin="12,0,4,0"
-                                      VerticalAlignment="Center"
-                                      Style="{StaticResource Icon}"
-                                      Data="{StaticResource Ico.ChevronRight}"
-                                      Fill="{DynamicResource Brush.Text3}"
-                                      Opacity="0" />
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                                <Setter TargetName="Arrow" Property="Opacity" Value="1" />
-                                <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Brush.AccentText}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Arrow" Property="Opacity" Value="1" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.SelectedStrong}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="{StaticResource Opacity.Disabled}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="Text.StartRowTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="FontSize" Value="{StaticResource Font.StartRow.Size}" />
-            <Setter Property="LineHeight" Value="{StaticResource Font.StartRow.Line}" />
-            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
-            <Setter Property="FontWeight" Value="{StaticResource Font.Weight.Medium}" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Ink}" />
-        </Style>
-
-        <Style x:Key="Text.StartRowIndex" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="FontFamily" Value="{StaticResource Font.Family.Code}" />
-            <Setter Property="FontSize" Value="{StaticResource Font.Group.Size}" />
-            <Setter Property="LineHeight" Value="{StaticResource Font.Meta.Line}" />
-            <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-
+        <!-- 右栏标签页：宽度固定，内部只有三段——图标槽 16 / 固定长度标题 / 关闭按钮。
+             标题列是定宽而不是 *，文件名再长也只在自己的 100 宽里省略，标签不会被撑开。 -->
         <DataTemplate x:Key="DocumentTabTemplate">
             <Border x:Name="TabCard"
-                    Width="{Binding TabWidth}"
+                    Width="{StaticResource Metric.Tab.Width}"
                     Height="{StaticResource Metric.Tab.Height}"
                     Margin="0,0,6,0"
                     BorderThickness="1"
@@ -141,14 +64,18 @@
                     </Style>
                 </Border.Style>
 
+                <!-- 内衬 9 + 图标 16 + 缝 6 + 标题 100 + 缝 4 + 关闭 24 + 内衬 9 = 固定 168。 -->
                 <Grid Margin="9,0">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="6" />
+                        <!-- 定宽标题列用 Auto + TextBlock 自身的 Width：GridLength 不能吃 Double 令牌。 -->
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="4" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid Width="14" Height="14" VerticalAlignment="Center">
+                    <Grid Width="16" Height="16" VerticalAlignment="Center">
                         <Path x:Name="TabIcon"
                               Style="{StaticResource Icon}"
                               VerticalAlignment="Center"
@@ -166,19 +93,23 @@
                               IsHitTestVisible="False" />
                     </Grid>
 
+                    <!-- 固定长度标题：超出定宽用省略号，不做换行，也不许把标签撑宽。 -->
                     <TextBlock x:Name="TabTitle"
-                               Grid.Column="1"
-                               Margin="6,0,4,0"
+                               Grid.Column="2"
+                               Width="{StaticResource Metric.Tab.TitleWidth}"
                                VerticalAlignment="Center"
                                Text="{Binding Title}"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
                                Style="{StaticResource Text.Tab}"
                                Foreground="{DynamicResource Brush.Text2}" />
 
-                    <Button Grid.Column="2"
+                    <Button Grid.Column="4"
                             Style="{StaticResource Button.TabClose}"
                             Command="{Binding CloseCommand}"
                             Focusable="False"
                             IsTabStop="False"
+                            Visibility="{Binding ShowCloseButton, Converter={StaticResource BoolToVisibility}}"
                             ToolTip="{Binding CloseToolTip}"
                             AutomationProperties.Name="{x:Static res:Strings.CloseTab}">
                         <Path Width="11"
@@ -214,8 +145,19 @@
                     <Setter TargetName="TabStrokeIcon" Property="Visibility" Value="Visible" />
                     <Setter TargetName="TabStrokeIcon" Property="Data" Value="{StaticResource Ico.History}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static documents:DocumentTabKind.KnowledgeGraph}">
+                    <Setter TargetName="TabIcon" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="TabStrokeIcon" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="TabStrokeIcon" Property="Data" Value="{StaticResource Ico.Graph}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static documents:DocumentTabKind.FileBrowser}">
                     <Setter TargetName="TabIcon" Property="Data" Value="{StaticResource Ico.Folder}" />
+                </DataTrigger>
+                <!-- 开始页：罗盘描边图标，标题不换行、不参与关闭。 -->
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static documents:DocumentTabKind.Start}">
+                    <Setter TargetName="TabIcon" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="TabStrokeIcon" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="TabStrokeIcon" Property="Data" Value="{StaticResource Ico.Compass}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -230,7 +172,8 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 标签行：标签在左，打开文件在右；没有常驻的“开始”锚点。 -->
+        <!-- 标签行：标签在左；右侧依次是开始页 +、全屏与关闭右栏。
+             不再有常驻的“开始”锚点，开始页本身就是一个标签，随时可以重新打开。 -->
         <Grid Grid.Row="0" Height="{StaticResource Metric.PaneHeader.Height}" Margin="10,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -245,105 +188,131 @@
                           PreviewMouseWheel="OnTabScrollerMouseWheel"
                           AutomationProperties.AutomationId="TabScroller"
                           AutomationProperties.Name="{x:Static res:Strings.TabsAutomation}">
-                <ItemsControl x:Name="TabItems"
-                              ItemsSource="{Binding Tabs}"
-                              ItemTemplate="{StaticResource DocumentTabTemplate}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
+                <!-- 标签行右侧的 + 紧跟在最后一个标签后面，和标签一起滚动；
+                     它只在已经打开真实页面时出现，有开始页标签时不重复给入口。 -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ItemsControl x:Name="TabItems"
+                                  ItemsSource="{Binding Tabs}"
+                                  ItemTemplate="{StaticResource DocumentTabTemplate}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+
+                    <Button x:Name="OpenStartButton"
+                            Width="24"
+                            Height="24"
+                            Margin="2,0,0,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource Button.Icon}"
+                            Command="{Binding OpenStartCommand}"
+                            Visibility="{Binding ShowOpenStartButton, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="{x:Static res:Strings.OpenStartTooltip}"
+                            AutomationProperties.AutomationId="OpenStart"
+                            AutomationProperties.Name="{x:Static res:Strings.OpenStartTooltip}"
+                            KeyboardNavigation.TabIndex="28">
+                        <Path Style="{StaticResource Icon}"
+                              Data="{StaticResource Ico.Plus}"
+                              Fill="{DynamicResource Brush.Text3}" />
+                    </Button>
+                </StackPanel>
             </ScrollViewer>
 
-            <Button x:Name="AddTabButton"
-                    Grid.Column="1"
-                    Width="24"
-                    Height="24"
-                    Margin="4,0,0,0"
-                    VerticalAlignment="Center"
-                    Style="{StaticResource Button.Icon}"
-                    Command="{Binding AddTabCommand}"
-                    ToolTip="{x:Static res:Strings.AddTabTooltip}"
-                    AutomationProperties.AutomationId="AddTab"
-                    AutomationProperties.Name="{x:Static res:Strings.AddTabTooltip}"
-                    KeyboardNavigation.TabIndex="30">
-                <Path Style="{StaticResource Icon}"
-                      Data="{StaticResource Ico.Plus}"
-                      Fill="{DynamicResource Brush.Text3}" />
-            </Button>
+            <!-- 右栏头部：全屏 + 关闭。全屏后同一枚按钮换成退出全屏图标
+                 （中栏整列收起，右栏占满中右两块）。 -->
+            <StackPanel Grid.Column="1"
+                        Margin="4,0,0,0"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                <Button x:Name="FullScreenButton"
+                        Width="24"
+                        Height="24"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding DataContext.ToggleRightPaneFullScreenCommand, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
+                        ToolTip="{Binding DataContext.ToggleRightPaneFullScreenToolTip, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
+                        AutomationProperties.AutomationId="RightPaneFullScreen"
+                        AutomationProperties.Name="{Binding DataContext.ToggleRightPaneFullScreenToolTip, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
+                        KeyboardNavigation.TabIndex="29">
+                    <Path Stroke="{DynamicResource Brush.Text3}">
+                        <Path.Style>
+                            <Style TargetType="Path" BasedOn="{StaticResource Icon.Stroke.Exact}">
+                                <Setter Property="Data" Value="{StaticResource Ico.FullScreen}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.IsRightPaneFullScreen, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
+                                                 Value="True">
+                                        <Setter Property="Data" Value="{StaticResource Ico.FullScreenExit}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Path.Style>
+                    </Path>
+                </Button>
+
+                <Button x:Name="CloseRightPaneButton"
+                        Width="24"
+                        Height="24"
+                        Margin="4,0,0,0"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding DataContext.CollapseRightPaneCommand, RelativeSource={RelativeSource AncestorType={x:Type views:ShellView}}}"
+                        ToolTip="{x:Static res:Strings.CloseRightPane}"
+                        AutomationProperties.AutomationId="RightPaneClose"
+                        AutomationProperties.Name="{x:Static res:Strings.CloseRightPane}"
+                        KeyboardNavigation.TabIndex="30">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.PanelCollapse}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
+            </StackPanel>
         </Grid>
 
-        <!-- 操作栏：只在文件 / diff / 命令输出页签显示；功能页有各自的页内工具行。 -->
+        <!-- 文件操作栏：左侧只显示当前文件路径，右侧只留默认打开方式。
+             刷新已交给磁盘定时检查（变化后自动重载），查找走 Ctrl+F，加入对话与它的占位提示一并去掉；
+             diff / 命令输出没有真实文件，不显示这条栏。 -->
         <Grid Grid.Row="1"
               Height="{StaticResource Metric.ActionBar.Height}"
               Margin="{StaticResource Pad.ActionBar}"
               Visibility="{Binding ShowDocumentToolbar, Converter={StaticResource BoolToVisibility}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Style="{StaticResource Button.Toolbar}"
-                        Margin="0,0,10,0"
-                        Command="{Binding RefreshCommand}"
-                        KeyboardNavigation.TabIndex="31"
-                        ToolTip="{x:Static res:Strings.Refresh}"
-                        AutomationProperties.AutomationId="RefreshDocument">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource Icon}"
-                              Data="{StaticResource Ico.Refresh}"
-                              Fill="{DynamicResource Brush.Text2}" />
-                        <TextBlock Margin="4,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{x:Static res:Strings.Refresh}"
-                                   Style="{StaticResource Text.Chip}" />
-                    </StackPanel>
-                </Button>
-
-                <Button Style="{StaticResource Button.Toolbar}"
-                        Margin="0,0,10,0"
-                        Command="{Binding FindCommand}"
-                        KeyboardNavigation.TabIndex="32"
-                        ToolTip="{x:Static res:Strings.FindPlaceholder}"
-                        AutomationProperties.AutomationId="FindDocument">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource Icon}"
-                              Data="{StaticResource Ico.Search}"
-                              Fill="{DynamicResource Brush.Text2}" />
-                        <TextBlock Margin="4,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{x:Static res:Strings.Find}"
-                                   Style="{StaticResource Text.Chip}" />
-                    </StackPanel>
-                </Button>
-
-                <Button Style="{StaticResource Button.Toolbar}"
-                        Command="{Binding AddToConversationCommand}"
-                        KeyboardNavigation.TabIndex="33"
-                        ToolTip="{x:Static res:Strings.AddToConversation}"
-                        AutomationProperties.AutomationId="AddToConversation">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource Icon}"
-                              Data="{StaticResource Ico.Plus}"
-                              Fill="{DynamicResource Brush.Text2}" />
-                        <TextBlock Margin="4,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Text="{x:Static res:Strings.AddToConversation}"
-                                   Style="{StaticResource Text.Chip}" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
-
-            <TextBlock Grid.Column="1"
-                       MaxWidth="280"
-                       HorizontalAlignment="Right"
+            <TextBlock Grid.Column="0"
+                       Margin="0,0,12,0"
                        VerticalAlignment="Center"
-                       Text="{Binding SelectedTab.MetaText}"
-                       Style="{StaticResource Text.Meta}"
-                       TextTrimming="CharacterEllipsis"
-                       AutomationProperties.AutomationId="DocumentMeta" />
+                       Text="{Binding SelectedTab.FilePath}"
+                       ToolTip="{Binding SelectedTab.FilePath}"
+                       Style="{StaticResource Text.ListRow}"
+                       AutomationProperties.AutomationId="DocumentPath"
+                       AutomationProperties.Name="{Binding SelectedTab.FilePath}" />
+
+            <StackPanel Grid.Column="1"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                <!-- 只有正文真的改过才出现：保存图标 + Ctrl+S 是同一个命令。 -->
+                <Button x:Name="SaveDocumentButton"
+                        Width="24"
+                        Height="24"
+                        Margin="0,0,6,0"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding SaveSelectedCommand}"
+                        Visibility="{Binding ShowSaveButton, Converter={StaticResource BoolToVisibility}}"
+                        ToolTip="保存 (Ctrl+S)"
+                        AutomationProperties.AutomationId="DocumentSave"
+                        AutomationProperties.Name="保存"
+                        KeyboardNavigation.TabIndex="27">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.ArrowDownToLine}"
+                          Fill="{DynamicResource Brush.AccentText}" />
+                </Button>
+
+                <controls:OpenWithButton VerticalAlignment="Center"
+                                         TargetPath="{Binding SelectedTab.FilePath}"
+                                         IsDirectory="False" />
+            </StackPanel>
         </Grid>
 
         <!-- 查找条 -->
@@ -437,131 +406,12 @@
                        AutomationProperties.AutomationId="TruncationNotice" />
         </Border>
 
-        <!-- 文档 / 功能页内容；没有选中标签时右栏是空白页，只在底部留三个入口。 -->
+        <!-- 文档 / 功能页 / 开始页内容。空白页不再挂工作台目录：
+             没有标签时展开右栏会自动落到开始页标签（见 CanvasViewModel.OpenStartIfEmpty）。 -->
         <Grid Grid.Row="4">
             <ContentControl Content="{Binding SelectedTab}"
                             Focusable="False"
                             AutomationProperties.AutomationId="DocumentHost" />
-
-            <Grid Background="{DynamicResource Brush.Paper}"
-                  Visibility="{Binding IsEmptyStateVisible, Converter={StaticResource BoolToVisibility}}"
-                  AutomationProperties.AutomationId="RightPaneEmpty"
-                  AutomationProperties.Name="{x:Static res:Strings.RightPaneEmptyAutomation}">
-                <!-- 右上角 4% 墨的水印：只做“这张桌子”的暗示，不居中、不发光。 -->
-                <Path Width="64"
-                      Height="64"
-                      Margin="0,18,22,0"
-                      HorizontalAlignment="Right"
-                      VerticalAlignment="Top"
-                      Style="{StaticResource Icon}"
-                      Fill="{DynamicResource Brush.Ink3}"
-                      Data="{StaticResource Ico.Compass}"
-                      Opacity="0.04"
-                      IsHitTestVisible="False" />
-
-                <StackPanel Width="{StaticResource Metric.Start.Width}"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            Margin="24,0,0,0">
-                    <TextBlock Text="{x:Static res:Strings.RightPaneStartTitle}"
-                               Style="{StaticResource Text.PageTitle}" />
-                    <TextBlock Margin="0,8,0,0"
-                               Text="{x:Static res:Strings.RightPaneStartIntro}"
-                               Style="{StaticResource Text.Empty}"
-                               Foreground="{DynamicResource Brush.Text2}"
-                               TextAlignment="Left"
-                               TextWrapping="Wrap" />
-
-                    <!-- 编辑式目录：01 / 02 / 03，行 72，行间一条发丝线。 -->
-                    <StackPanel x:Name="EmptyActionRow"
-                                Margin="0,20,0,0"
-                                AutomationProperties.AutomationId="RightPaneEmptyActions">
-                        <Button Style="{StaticResource Start.Row}"
-                                Command="{Binding OpenFileBrowserCommand}"
-                                ToolTip="{x:Static res:Strings.RightPaneOpenFilesHint}"
-                                AutomationProperties.AutomationId="RightPaneOpenFiles"
-                                AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenFiles}"
-                                KeyboardNavigation.TabIndex="40">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="36" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="01" Style="{StaticResource Text.StartRowIndex}" />
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Static res:Strings.RightPaneOpenFiles}"
-                                               Style="{StaticResource Text.StartRowTitle}" />
-                                    <TextBlock Margin="0,2,0,0"
-                                               Text="{x:Static res:Strings.RightPaneOpenFilesHint}"
-                                               Style="{StaticResource Text.Empty}"
-                                               Foreground="{DynamicResource Brush.Text2}"
-                                               TextAlignment="Left" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-
-                        <Border Height="1" Background="{DynamicResource Brush.Hairline}" />
-
-                        <Button Style="{StaticResource Start.Row}"
-                                Command="{Binding OpenTerminalCommand}"
-                                ToolTip="{x:Static res:Strings.RightPaneOpenTerminalHint}"
-                                AutomationProperties.AutomationId="RightPaneOpenTerminal"
-                                AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenTerminal}"
-                                KeyboardNavigation.TabIndex="41">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="36" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="02" Style="{StaticResource Text.StartRowIndex}" />
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Static res:Strings.RightPaneOpenTerminal}"
-                                               Style="{StaticResource Text.StartRowTitle}" />
-                                    <TextBlock Margin="0,2,0,0"
-                                               Text="{x:Static res:Strings.RightPaneOpenTerminalHint}"
-                                               Style="{StaticResource Text.Empty}"
-                                               Foreground="{DynamicResource Brush.Text2}"
-                                               TextAlignment="Left" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-
-                        <Border Height="1" Background="{DynamicResource Brush.Hairline}" />
-
-                        <Button Style="{StaticResource Start.Row}"
-                                Command="{Binding OpenVersionsCommand}"
-                                ToolTip="{x:Static res:Strings.RightPaneOpenVersionsHint}"
-                                AutomationProperties.AutomationId="RightPaneOpenVersions"
-                                AutomationProperties.Name="{x:Static res:Strings.RightPaneOpenVersions}"
-                                KeyboardNavigation.TabIndex="42">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="36" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="03" Style="{StaticResource Text.StartRowIndex}" />
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Static res:Strings.RightPaneOpenVersions}"
-                                               Style="{StaticResource Text.StartRowTitle}" />
-                                    <TextBlock Margin="0,2,0,0"
-                                               Text="{x:Static res:Strings.RightPaneOpenVersionsHint}"
-                                               Style="{StaticResource Text.Empty}"
-                                               Foreground="{DynamicResource Brush.Text2}"
-                                               TextAlignment="Left" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-                    </StackPanel>
-
-                    <!-- 没有工作区时入口禁用，提示贴在目录下方。 -->
-                    <TextBlock Margin="8,16,0,0"
-                               Text="{x:Static res:Strings.RightPaneNoWorkspace}"
-                               Style="{StaticResource Text.Empty}"
-                               Foreground="{DynamicResource Brush.Text3}"
-                               Visibility="{Binding ShowEmptyHint, Converter={StaticResource BoolToVisibility}}"
-                               AutomationProperties.AutomationId="RightPaneNoWorkspaceHint" />
-                </StackPanel>
-            </Grid>
         </Grid>
     </Grid>
 </UserControl>

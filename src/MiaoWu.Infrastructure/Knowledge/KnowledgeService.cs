@@ -302,6 +302,12 @@ namespace MiaoWu.Infrastructure.Knowledge
             return result;
         }
 
+        public KnowledgeGraph GetGraph()
+        {
+            KnowledgeStore store = RequireStore();
+            return KnowledgeGraphBuilder.Build(GetPages(store));
+        }
+
         public KnowledgePage Read(string id)
         {
             KnowledgeStore store = RequireStore();
@@ -314,7 +320,7 @@ namespace MiaoWu.Infrastructure.Knowledge
             string slug;
             if (KnowledgeSlug.TryParseId(id.Trim(), out type, out slug))
             {
-                string relative = KnowledgeSlug.RelativeWikiPath(type, slug);
+                string relative = KnowledgeSlug.RelativePagePath(type, slug);
                 KnowledgePage direct = null;
                 try
                 {
@@ -435,111 +441,6 @@ namespace MiaoWu.Infrastructure.Knowledge
             return hits;
         }
 
-        public KnowledgePageRelations GetRelations(string pageId)
-        {
-            KnowledgeStore store = RequireStore();
-            var relations = new KnowledgePageRelations();
-            if (string.IsNullOrWhiteSpace(pageId))
-            {
-                throw new KnowledgeException("knowledge_invalid_arguments", "缺少页面 id。");
-            }
-
-            List<KnowledgePage> pages = GetPages(store);
-            KnowledgePage page = FindById(pages, pageId.Trim());
-            if (page == null)
-            {
-                throw new KnowledgeException("knowledge_not_found", "找不到知识页：" + pageId);
-            }
-
-            var outboundIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (KnowledgeLink link in KnowledgeLinks.Extract(page.Body))
-            {
-                if (outboundIds.Add(link.Id))
-                {
-                    KnowledgePage target = FindById(pages, link.Id);
-                    if (target != null)
-                    {
-                        relations.Outbound.Add(KnowledgePageSummary.FromPage(target));
-                    }
-                }
-            }
-
-            foreach (string related in page.Related ?? new List<string>())
-            {
-                if (string.IsNullOrWhiteSpace(related) || !outboundIds.Add(related.Trim()))
-                {
-                    continue;
-                }
-
-                KnowledgePage target = FindById(pages, related.Trim());
-                if (target != null)
-                {
-                    relations.Outbound.Add(KnowledgePageSummary.FromPage(target));
-                    relations.Related.Add(KnowledgePageSummary.FromPage(target));
-                }
-            }
-
-            var sameSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string source in page.Sources ?? new List<string>())
-            {
-                if (!string.IsNullOrWhiteSpace(source))
-                {
-                    sameSources.Add(KnowledgeStore.NormalizeRelative(source));
-                }
-            }
-
-            foreach (KnowledgePage other in pages)
-            {
-                if (other == null
-                    || string.IsNullOrWhiteSpace(other.Id)
-                    || string.Equals(other.Id, page.Id, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                bool inbound = false;
-                foreach (KnowledgeLink link in KnowledgeLinks.Extract(other.Body))
-                {
-                    if (string.Equals(link.Id, page.Id, StringComparison.OrdinalIgnoreCase))
-                    {
-                        inbound = true;
-                        break;
-                    }
-                }
-
-                if (!inbound && other.Related != null)
-                {
-                    foreach (string related in other.Related)
-                    {
-                        if (string.Equals((related ?? string.Empty).Trim(), page.Id, StringComparison.OrdinalIgnoreCase))
-                        {
-                            inbound = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (inbound)
-                {
-                    relations.Inbound.Add(KnowledgePageSummary.FromPage(other));
-                }
-
-                if (sameSources.Count > 0 && other.Sources != null)
-                {
-                    foreach (string source in other.Sources)
-                    {
-                        if (sameSources.Contains(KnowledgeStore.NormalizeRelative(source)))
-                        {
-                            relations.SameSource.Add(KnowledgePageSummary.FromPage(other));
-                            break;
-                        }
-                    }
-                }
-            }
-
-            return relations;
-        }
-
         public async Task<KnowledgeIngestResult> IngestAsync(
             KnowledgeIngestRequest request,
             CancellationToken cancellationToken)
@@ -645,28 +546,6 @@ namespace MiaoWu.Infrastructure.Knowledge
                     foreach (KnowledgeIngestItem failed in collected.Failed)
                     {
                         result.Items.Add(failed);
-                    }
-                }
-                else if (request.ExternalFiles != null && request.ExternalFiles.Count > 0)
-                {
-                    foreach (string file in request.ExternalFiles)
-                    {
-                        SourceInput input;
-                        string errorCode;
-                        string errorMessage;
-                        if (!TryReadExternalFile(file, request.Title, tags, out input, out errorCode, out errorMessage))
-                        {
-                            result.Items.Add(new KnowledgeIngestItem
-                            {
-                                Title = Path.GetFileName(file),
-                                ErrorCode = errorCode,
-                                Message = errorMessage
-                            });
-                            failures++;
-                            continue;
-                        }
-
-                        sources.Add(input);
                     }
                 }
                 else
@@ -1116,7 +995,7 @@ namespace MiaoWu.Infrastructure.Knowledge
 
                 if (created && string.IsNullOrWhiteSpace(working.RelativePath))
                 {
-                    working.RelativePath = KnowledgeSlug.RelativeWikiPath(working.Type, KnowledgeSlug.SlugFromId(working.Id));
+                    working.RelativePath = KnowledgeSlug.RelativePagePath(working.Type, KnowledgeSlug.SlugFromId(working.Id));
                 }
 
                 if (page != null)
@@ -1312,27 +1191,6 @@ namespace MiaoWu.Infrastructure.Knowledge
         public int EnsureTemplates()
         {
             KnowledgeStore store = RequireStore();
-            List<KnowledgePage> pages = GetPages(store);
-            var existingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var existingPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (KnowledgePage page in pages)
-            {
-                if (page == null)
-                {
-                    continue;
-                }
-
-                if (!string.IsNullOrWhiteSpace(page.Id))
-                {
-                    existingIds.Add(page.Id);
-                }
-
-                if (!string.IsNullOrWhiteSpace(page.RelativePath))
-                {
-                    existingPaths.Add(KnowledgeStore.NormalizeRelative(page.RelativePath));
-                }
-            }
-
             int written = 0;
             foreach (KnowledgePage template in KnowledgeTemplates.CreateAll())
             {
@@ -1342,8 +1200,11 @@ namespace MiaoWu.Infrastructure.Knowledge
                     slug = KnowledgeSlug.FromTitle(template.Title);
                 }
 
-                string relative = KnowledgeSlug.RelativeWikiPath(KnowledgePageType.Template, slug);
-                if (existingIds.Contains(template.Id) || existingPaths.Contains(relative))
+                // 模板目录只存放、不索引：按文件是否存在判断，不读页面缓存，
+                // 已存在的同名模板一律不覆盖（用户改过的内容归用户）。
+                string relative = KnowledgeSlug.TemplateFolder + "\\" + KnowledgeSlug.FileName(slug);
+                PathSandboxResult resolved = store.Resolve(relative, PathAccessKind.File, true);
+                if (!resolved.IsAllowed || File.Exists(resolved.NormalizedPath))
                 {
                     continue;
                 }
@@ -1351,20 +1212,13 @@ namespace MiaoWu.Infrastructure.Knowledge
                 template.RelativePath = relative;
                 try
                 {
-                    store.WritePage(template, false);
-                    existingIds.Add(template.Id);
-                    existingPaths.Add(relative);
+                    store.WriteText(relative, KnowledgeFrontMatter.Compose(template), false);
                     written++;
                 }
                 catch (KnowledgeException exception)
                 {
                     Log("写入模板失败 " + template.Id + "：" + exception.Message);
                 }
-            }
-
-            if (written > 0)
-            {
-                RebuildIndex();
             }
 
             // 模板与概览页是宿主直接落盘的，不经过编译器；索引页因此可能一直是空壳，
@@ -1831,7 +1685,7 @@ namespace MiaoWu.Infrastructure.Knowledge
                 Review = KnowledgeReviewState.Approved,
                 Created = now,
                 Updated = now,
-                RelativePath = KnowledgeSlug.RelativeWikiPath(type, slug)
+                RelativePath = KnowledgeSlug.RelativePagePath(type, slug)
             };
 
             if (sources != null)
@@ -2261,17 +2115,6 @@ namespace MiaoWu.Infrastructure.Knowledge
                 collection.ErrorCode = collection.LastErrorCode ?? "knowledge_no_source";
                 collection.Message = collection.LastErrorMessage ?? "没有可导入的文本文件。";
             }
-        }
-
-        private bool TryReadExternalFile(
-            string file,
-            string title,
-            IReadOnlyList<string> tags,
-            out SourceInput input,
-            out string errorCode,
-            out string errorMessage)
-        {
-            return TryReadFile(file, title, tags, out input, out errorCode, out errorMessage);
         }
 
         private bool TryReadFile(

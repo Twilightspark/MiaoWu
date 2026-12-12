@@ -75,6 +75,16 @@ namespace MiaoWu.App.Controls
             typeof(GlassSurface),
             new FrameworkPropertyMetadata(0, OnVisualPropertyChanged));
 
+        /// <summary>
+        /// 平地模式：内部只铺一层不透明纸面，不再画顶部高光、渐变、底部微暗或外圈。
+        /// 用于输入卡这类“内容要绝对干净”的表面；<see cref="GlassLevel.None"/> 仍然是全透明。
+        /// </summary>
+        public static readonly DependencyProperty FlatProperty = DependencyProperty.Register(
+            nameof(Flat),
+            typeof(bool),
+            typeof(GlassSurface),
+            new FrameworkPropertyMetadata(false, OnVisualPropertyChanged));
+
         private Border _tint;
         private Border _shade;
         private Border _highlight;
@@ -122,6 +132,13 @@ namespace MiaoWu.App.Controls
         {
             get { return (int)GetValue(ElevationProperty); }
             set { SetValue(ElevationProperty, value); }
+        }
+
+        /// <summary>平地模式：不透明纸面 + 1px 发丝边，不画渐变与底部微暗。</summary>
+        public bool Flat
+        {
+            get { return (bool)GetValue(FlatProperty); }
+            set { SetValue(FlatProperty, value); }
         }
 
         /// <summary>当前实际 tint 不透明度（读屏 / 探针可用）。</summary>
@@ -184,6 +201,15 @@ namespace MiaoWu.App.Controls
                     _shade.Background = Brushes.Transparent;
                 }
             }
+            else if (Flat)
+            {
+                // 平地：不透明纸面。玻璃的渐变 / 底部微暗一律不画，避免下半截出现一条灰带。
+                _tint.Background = (Brush)FindResource("Brush.Paper");
+                if (_shade != null)
+                {
+                    _shade.Background = Brushes.Transparent;
+                }
+            }
             else
             {
                 double opacity = EffectiveTintOpacity;
@@ -206,7 +232,7 @@ namespace MiaoWu.App.Controls
                     0xFF));
                 edge.Freeze();
                 _highlight.Background = edge;
-                _highlight.Visibility = Level == GlassLevel.None
+                _highlight.Visibility = Level == GlassLevel.None || Flat
                     ? Visibility.Collapsed
                     : Visibility.Visible;
             }
@@ -220,7 +246,7 @@ namespace MiaoWu.App.Controls
 
             if (_outer != null)
             {
-                _outer.BorderThickness = new Thickness(Elevation >= 1 ? 1 : 0);
+                _outer.BorderThickness = new Thickness(Flat ? 0 : (Elevation >= 1 ? 1 : 0));
                 _outer.BorderBrush = Elevation >= 2
                     ? (Brush)FindResource("Brush.HairlineStrong")
                     : (Brush)FindResource("Brush.Hairline");

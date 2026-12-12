@@ -297,6 +297,20 @@ namespace MiaoWu.Infrastructure.Conversations
             AddIfNotEmpty(node, "argumentsJson", block.ArgumentsJson);
             AddIfNotEmpty(node, "resultContent", block.ResultContent);
             AddIfNotEmpty(node, "fullOutputPath", block.FullOutputPath);
+            AddIfNotEmpty(node, "imagePath", block.ImagePath);
+            AddIfNotEmpty(node, "imageSha256", block.ImageSha256);
+            AddIfNotEmpty(node, "caption", block.Caption);
+            AddIfNotEmpty(node, "imageGroup", block.ImageGroup);
+            if (block.ImageWidth > 0)
+            {
+                node["imageWidth"] = JsonValue.From(block.ImageWidth);
+            }
+
+            if (block.ImageHeight > 0)
+            {
+                node["imageHeight"] = JsonValue.From(block.ImageHeight);
+            }
+
             AddIfNotEmpty(node, "signature", block.Signature);
             if (block.IsError)
             {
@@ -340,6 +354,12 @@ namespace MiaoWu.Infrastructure.Conversations
                     IsError = GetBoolean(item, "isError"),
                     Truncated = GetBoolean(item, "truncated"),
                     FullOutputPath = GetString(item, "fullOutputPath"),
+                    ImagePath = GetString(item, "imagePath"),
+                    ImageSha256 = GetString(item, "imageSha256"),
+                    ImageWidth = GetInt(item, "imageWidth"),
+                    ImageHeight = GetInt(item, "imageHeight"),
+                    Caption = GetString(item, "caption"),
+                    ImageGroup = GetString(item, "imageGroup"),
                     Signature = GetString(item, "signature")
                 });
             }

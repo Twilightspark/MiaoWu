@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,6 +17,7 @@ using MiaoWu.App.Services;
 using MiaoWu.Core;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Abstractions;
+using MiaoWu.Core.ComputerUse;
 using MiaoWu.Core.Knowledge;
 using MiaoWu.Core.Layout;
 using MiaoWu.Core.Models;
@@ -30,6 +32,7 @@ namespace MiaoWu.App.ViewModels
     public enum SettingsPage
     {
         General,
+        Agent,
         Models,
         Pet,
         About
@@ -220,9 +223,24 @@ namespace MiaoWu.App.ViewModels
         public string ModelCountText { get; }
     }
 
+    /// <summary>电脑操作设置里的行内下拉项：写回 config.json 的字符串值。</summary>
+    public sealed class ComputerUseValueChoice
+    {
+        public ComputerUseValueChoice(string value, string title)
+        {
+            Value = value ?? string.Empty;
+            Title = title ?? string.Empty;
+        }
+
+        public string Value { get; }
+
+        public string Title { get; }
+    }
+
     /// <summary>
-    /// 设置浮层：通用 / 模型 / 宠物 / 关于四页。通用与宠物页即时保存；模型页单列展示
-    /// 已配置供应商，点击卡片或虚线添加按钮后在下方展开表单：第三方预设只填
+    /// 设置浮层：通用 / 代理 / 模型 / 宠物 / 关于五页。通用、代理与宠物页即时保存；
+    /// 代理页先放智能体与子智能体两组，再放电脑操作（唯一激活入口）；
+    /// 模型页单列展示已配置供应商，点击卡片或虚线添加按钮后在下方展开表单：第三方预设只填
     /// API Key，自定义供应商填写完整字段并手动添加模型卡片。
     /// 不新开 Window；Esc 关闭由 SettingsView 处理。
     /// </summary>
@@ -275,6 +293,7 @@ namespace MiaoWu.App.ViewModels
             Pages = new ObservableCollection<SettingsNavItem>
             {
                 new SettingsNavItem(SettingsPage.General, "通用"),
+                new SettingsNavItem(SettingsPage.Agent, "代理"),
                 new SettingsNavItem(SettingsPage.Models, "模型"),
                 new SettingsNavItem(SettingsPage.Pet, "宠物"),
                 new SettingsNavItem(SettingsPage.About, "关于")
@@ -305,6 +324,12 @@ namespace MiaoWu.App.ViewModels
                 new AutoUpdateChoice(false, "关")
             };
             AutoUpdateOptions = new[]
+            {
+                new AutoUpdateChoice(true, "开"),
+                new AutoUpdateChoice(false, "关")
+            };
+            // 侧边栏编辑器：自动保存默认关，与 config.json 的 ui.editor.autoSave 一致。
+            EditorAutoSaveOptions = new[]
             {
                 new AutoUpdateChoice(true, "开"),
                 new AutoUpdateChoice(false, "关")
@@ -427,6 +452,28 @@ namespace MiaoWu.App.ViewModels
                     Strings.SettingsMaterialMist)
             };
 
+            // 电脑操作：激活入口只有这一页；能力市场不展示这个技能。
+            // 输入模式只暴露两档：后台合成消息 / 前台真实键鼠。旧的 ask-foreground 仍可从
+            // 配置里读进来（行为与 allow-foreground 相同），但不再作为下拉项。
+            ComputerUseInputOptions = new[]
+            {
+                new ComputerUseValueChoice(ComputerUseSettings.Background, "后台操作"),
+                new ComputerUseValueChoice(ComputerUseSettings.AllowForeground, "前台操作")
+            };
+            ComputerUseScreenshotOptions = new[]
+            {
+                new SubagentNumberChoice(720, "720"),
+                new SubagentNumberChoice(1080, "1080"),
+                new SubagentNumberChoice(1280, "1280"),
+                new SubagentNumberChoice(2000, "原始")
+            };
+            ComputerUseRetentionOptions = new[]
+            {
+                new SubagentNumberChoice(0, "本次运行"),
+                new SubagentNumberChoice(24, "1 天"),
+                new SubagentNumberChoice(168, "7 天")
+            };
+
             _selectedPage = Pages[0];
 
             SelectPageCommand = new RelayCommand(parameter => SelectPage(parameter as SettingsNavItem));
@@ -480,6 +527,9 @@ namespace MiaoWu.App.ViewModels
 
         public IReadOnlyList<AutoUpdateChoice> AutoUpdateOptions { get; }
 
+        /// <summary>右栏编辑器：自动保存，开 / 关，默认关。</summary>
+        public IReadOnlyList<AutoUpdateChoice> EditorAutoSaveOptions { get; }
+
         /// <summary>子智能体：0–4（0 禁止委派，1 只允许直接子级）。</summary>
         public IReadOnlyList<SubagentNumberChoice> SubagentDepthOptions { get; }
 
@@ -493,6 +543,150 @@ namespace MiaoWu.App.ViewModels
         public IReadOnlyList<AutoUpdateChoice> KnowledgeToggleOptions
         {
             get { return AutoUpdateOptions; }
+        }
+
+        /// <summary>电脑操作：输入模式 / 截图长边 / 截图保留。</summary>
+        public IReadOnlyList<ComputerUseValueChoice> ComputerUseInputOptions { get; }
+
+        public IReadOnlyList<SubagentNumberChoice> ComputerUseScreenshotOptions { get; }
+
+        public IReadOnlyList<SubagentNumberChoice> ComputerUseRetentionOptions { get; }
+
+        public IReadOnlyList<AutoUpdateChoice> ComputerUseToggleOptions
+        {
+            get { return AutoUpdateOptions; }
+        }
+
+        /// <summary>全局开关：打开即释放用户级技能并注入 4 个工具；关闭即撤销。</summary>
+        public AutoUpdateChoice SelectedComputerUseEnabled
+        {
+            get
+            {
+                bool enabled = _app.Settings.Agent.ComputerUse.Enabled;
+                foreach (AutoUpdateChoice choice in AutoUpdateOptions)
+                {
+                    if (choice.Enabled == enabled)
+                    {
+                        return choice;
+                    }
+                }
+
+                return AutoUpdateOptions[0];
+            }
+            set
+            {
+                if (value == null || value.Enabled == _app.Settings.Agent.ComputerUse.Enabled)
+                {
+                    return;
+                }
+
+                try
+                {
+                    _app.SetComputerUseEnabled(value.Enabled);
+                    OnPropertyChanged(nameof(SelectedComputerUseEnabled));
+                    OnPropertyChanged(nameof(IsComputerUseConfigured));
+                }
+                catch (Exception exception)
+                {
+                    StatusText = "保存失败：" + exception.Message;
+                }
+            }
+        }
+
+        public bool IsComputerUseConfigured
+        {
+            get { return _app.Settings.Agent.ComputerUse.Enabled; }
+        }
+
+        public ComputerUseValueChoice SelectedComputerUseInputMode
+        {
+            get
+            {
+                string current = ComputerUseSettings.NormalizeInputMode(
+                    _app.Settings.Agent.ComputerUse.InputMode);
+                // 下拉里已经没有 ask-foreground；旧配置按“前台操作”显示（两者行为一致）。
+                if (string.Equals(current, ComputerUseSettings.AskForeground, StringComparison.OrdinalIgnoreCase))
+                {
+                    current = ComputerUseSettings.AllowForeground;
+                }
+
+                foreach (ComputerUseValueChoice choice in ComputerUseInputOptions)
+                {
+                    if (string.Equals(choice.Value, current, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return choice;
+                    }
+                }
+
+                return ComputerUseInputOptions[0];
+            }
+            set
+            {
+                if (value == null)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.ComputerUse.InputMode = value.Value;
+                SaveSettings();
+                OnPropertyChanged(nameof(SelectedComputerUseInputMode));
+            }
+        }
+
+        public SubagentNumberChoice SelectedComputerUseScreenshot
+        {
+            get
+            {
+                int current = ComputerUseSettings.Normalize(_app.Settings.Agent.ComputerUse).ScreenshotLongEdge;
+                foreach (SubagentNumberChoice choice in ComputerUseScreenshotOptions)
+                {
+                    if (choice.Value == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return ComputerUseScreenshotOptions[2];
+            }
+            set
+            {
+                if (value == null)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.ComputerUse.ScreenshotLongEdge = value.Value;
+                SaveSettings();
+                OnPropertyChanged(nameof(SelectedComputerUseScreenshot));
+            }
+        }
+
+        public SubagentNumberChoice SelectedComputerUseRetention
+        {
+            get
+            {
+                int current = ComputerUseSettings.Normalize(_app.Settings.Agent.ComputerUse).RetentionHours;
+                foreach (SubagentNumberChoice choice in ComputerUseRetentionOptions)
+                {
+                    if (choice.Value == current)
+                    {
+                        return choice;
+                    }
+                }
+
+                return ComputerUseRetentionOptions[1];
+            }
+            set
+            {
+                if (value == null)
+                {
+                    return;
+                }
+
+                _app.Settings.Agent.ComputerUse.RetentionHours = value.Value;
+                SaveSettings();
+                OnPropertyChanged(nameof(SelectedComputerUseRetention));
+            }
         }
 
         public IReadOnlyList<PetToggleChoice> PetToggleOptions { get; }
@@ -628,6 +822,11 @@ namespace MiaoWu.App.ViewModels
         public bool IsModelsPage
         {
             get { return _selectedPage != null && _selectedPage.Page == SettingsPage.Models; }
+        }
+
+        public bool IsAgentPage
+        {
+            get { return _selectedPage != null && _selectedPage.Page == SettingsPage.Agent; }
         }
 
         public bool IsPetPage
@@ -801,6 +1000,45 @@ namespace MiaoWu.App.ViewModels
                 {
                     _updates.OnAutoUpdateSettingChanged();
                 }
+            }
+        }
+
+        /// <summary>右栏编辑器自动保存：改完立即写回 config.json，编辑器下一次修改就按新值走。</summary>
+        public AutoUpdateChoice SelectedEditorAutoSave
+        {
+            get
+            {
+                UiSettings ui = _app.Settings.Ui;
+                if (ui.Editor == null)
+                {
+                    ui.Editor = new EditorSettings();
+                }
+
+                foreach (AutoUpdateChoice choice in EditorAutoSaveOptions)
+                {
+                    if (choice.Enabled == ui.Editor.AutoSave)
+                    {
+                        return choice;
+                    }
+                }
+
+                return EditorAutoSaveOptions[1];
+            }
+            set
+            {
+                if (value == null || _app.Settings.Ui.Editor == null)
+                {
+                    return;
+                }
+
+                if (_app.Settings.Ui.Editor.AutoSave == value.Enabled)
+                {
+                    return;
+                }
+
+                _app.Settings.Ui.Editor.AutoSave = value.Enabled;
+                OnPropertyChanged();
+                SaveSettings();
             }
         }
 
@@ -2820,6 +3058,7 @@ namespace MiaoWu.App.ViewModels
         private void RaisePageFlags()
         {
             OnPropertyChanged(nameof(IsGeneralPage));
+            OnPropertyChanged(nameof(IsAgentPage));
             OnPropertyChanged(nameof(IsModelsPage));
             OnPropertyChanged(nameof(IsPetPage));
             OnPropertyChanged(nameof(IsAboutPage));

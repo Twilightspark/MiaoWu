@@ -13,6 +13,49 @@
 
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
+    <!-- ============================================================
+         回答里的富内容卡（图表 / 文件索引 / 图片）：同一张纸井底、发丝边，
+         宽度跟随消息内容列；图表用 DrawingContext 画，不引入第三方图表库。
+         ============================================================ -->
+
+    <Style x:Key="Rich.Card" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Brush.PaperSunken}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Hairline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Card}" />
+        <Setter Property="Padding" Value="14,12" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- 富内容卡里的文件行：两行（文件名 + 路径 / 说明），整行可点、悬停出浅底。 -->
+    <Style x:Key="Rich.FileRow" TargetType="Button">
+        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="RowBg"
+                            Padding="{TemplateBinding Padding}"
+                            Background="Transparent"
+                            CornerRadius="{StaticResource Radius.Row}">
+                        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.55" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 标签内容宿主 -->
     <DataTemplate DataType="{x:Type vm:DocumentTabViewModel}">
         <Grid>
@@ -42,8 +85,27 @@
         <views:VersionsPanelView />
     </DataTemplate>
 
+    <DataTemplate DataType="{x:Type vm:KnowledgeGraphDocumentViewModel}">
+        <views:KnowledgeGraphPanelView />
+    </DataTemplate>
+
+    <!-- 右栏开始页：入口目录，点任一条目后由 Canvas 收起这个标签。 -->
+    <DataTemplate DataType="{x:Type vm:StartDocumentViewModel}">
+        <views:StartPageView />
+    </DataTemplate>
+
     <DataTemplate DataType="{x:Type vm:MarkdownDocumentViewModel}">
         <views:MarkdownDocumentView />
+    </DataTemplate>
+
+    <!-- Markdown 编辑器：预览 / 原始 / 编辑三态共用一条顶部操作栏 -->
+    <DataTemplate DataType="{x:Type vm:MarkdownEditorDocumentViewModel}">
+        <views:MarkdownEditorDocumentView />
+    </DataTemplate>
+
+    <!-- 文本编辑器：行号 + 语法着色 + 编码下拉 -->
+    <DataTemplate DataType="{x:Type vm:CodeEditorViewModel}">
+        <views:CodeEditorView />
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:LineDocumentViewModel}">
@@ -84,60 +146,24 @@
         </Grid>
     </DataTemplate>
 
-    <!-- 二进制拒绝 -->
+    <!-- 不支持的文件格式：居中文件图标 + 打开方式 -->
     <DataTemplate DataType="{x:Type vm:BinaryDocumentContent}">
-        <Grid Margin="{StaticResource Pad.Document}">
-            <Border MaxWidth="520"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Top"
-                    Style="{StaticResource Panel.Card}">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <Path Width="16"
-                              Height="16"
-                              VerticalAlignment="Center"
-                              Style="{StaticResource Icon}"
-                              Fill="{DynamicResource Brush.Text3}"
-                              Data="{StaticResource Ico.Lock}" />
-                        <TextBlock Margin="8,0,0,0"
-                                   LineHeight="19"
-                                   Text="{x:Static res:Strings.BinaryPreviewTitle}"
-                                   Style="{StaticResource Text.H2}" />
-                    </StackPanel>
-                    <TextBlock Margin="0,8,0,0"
-                               Text="{x:Static res:Strings.BinaryPreviewBody}"
-                               Style="{StaticResource Text.Body}"
-                               Foreground="{DynamicResource Brush.Text2}" />
-                    <TextBlock Margin="0,10,0,0"
-                               Text="{Binding FileName}"
-                               Style="{StaticResource Text.Code}"
-                               Foreground="{DynamicResource Brush.Text2}"
-                               TextTrimming="CharacterEllipsis" />
-                    <TextBlock Margin="0,2,0,0"
-                               Text="{Binding SizeText}"
-                               Style="{StaticResource Text.Meta}" />
-                </StackPanel>
-            </Border>
-        </Grid>
+        <views:UnsupportedDocumentView />
     </DataTemplate>
 
-    <!-- 图片预览 -->
+    <!-- 图片查看器：原始尺寸 / 适应窗口 / 滚轮缩放 -->
     <DataTemplate DataType="{x:Type vm:ImageDocumentViewModel}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Auto"
-                      Focusable="False">
-            <StackPanel MaxWidth="{StaticResource Metric.Image.MaxWidth}"
-                        Margin="{StaticResource Pad.Document}"
-                        HorizontalAlignment="Left">
-                <TextBlock Text="{Binding ImageInfo}"
-                           Style="{StaticResource Text.Meta}"
-                           Margin="0,0,0,8" />
-                <Image Source="{Binding Image}"
-                       Stretch="Uniform"
-                       MaxWidth="{StaticResource Metric.Image.MaxWidth}"
-                       HorizontalAlignment="Left" />
-            </StackPanel>
-        </ScrollViewer>
+        <views:ImageDocumentView />
+    </DataTemplate>
+
+    <!-- SVG：默认图片查看，可切回源码编辑 -->
+    <DataTemplate DataType="{x:Type vm:SvgDocumentViewModel}">
+        <views:SvgDocumentView />
+    </DataTemplate>
+
+    <!-- Word / Excel / PowerPoint：只读预览 -->
+    <DataTemplate DataType="{x:Type vm:OfficeDocumentViewModel}">
+        <views:OfficeDocumentView />
     </DataTemplate>
 
     <!-- ===== Markdown 块 ===== -->
@@ -305,6 +331,220 @@
         <Border Height="1"
                 Margin="{Binding Margin}"
                 Background="{DynamicResource Brush.Line2}" />
+    </DataTemplate>
+
+    <!-- ===== 富内容块 ===== -->
+
+    <DataTemplate DataType="{x:Type vm:MarkdownChartViewModel}">
+        <Border x:Name="BlockRoot" Margin="{Binding Margin}" Style="{StaticResource Rich.Card}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Title}"
+                               Style="{StaticResource Text.H3}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{Binding MetaText}"
+                               Style="{StaticResource Text.Meta}" />
+                </Grid>
+                <controls:ChartView Margin="0,10,0,0"
+                                    Spec="{Binding Chart}"
+                                    AutomationProperties.Name="{Binding Title}" />
+                <TextBlock Margin="0,6,0,0"
+                           Text="{Binding SourceNote}"
+                           ToolTip="{Binding SourceNote}"
+                           Style="{StaticResource Text.Meta}"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding HasSourceNote, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsFindMatch}" Value="True">
+                <Setter TargetName="BlockRoot" Property="Background" Value="{DynamicResource Brush.FindMatch}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:MarkdownFilesViewModel}">
+        <Border x:Name="BlockRoot" Margin="{Binding Margin}" Style="{StaticResource Rich.Card}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Title}"
+                               Style="{StaticResource Text.H3}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{Binding CountText}"
+                               Style="{StaticResource Text.Meta}" />
+                </Grid>
+
+                <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding Items}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource Rich.FileRow}"
+                                    Command="{Binding OpenCommand}"
+                                    IsEnabled="{Binding CanOpen}"
+                                    ToolTip="{Binding Detail}"
+                                    AutomationProperties.Name="{Binding AutomationName}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="20" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Path x:Name="FileGlyph"
+                                          Grid.Column="0"
+                                          Style="{StaticResource Icon}"
+                                          Data="{StaticResource Ico.File}"
+                                          Fill="{DynamicResource Brush.Text3}" />
+                                    <Path x:Name="ImageGlyph"
+                                          Grid.Column="0"
+                                          Style="{StaticResource Icon}"
+                                          Data="{StaticResource Ico.Image}"
+                                          Fill="{DynamicResource Brush.Text3}"
+                                          Visibility="Collapsed" />
+
+                                    <StackPanel Grid.Column="1" Margin="7,0,8,0">
+                                        <TextBlock Text="{Binding Name}"
+                                                   Style="{StaticResource Text.ListRow}"
+                                                   Foreground="{DynamicResource Brush.Text2}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Margin="0,1,0,0"
+                                                   Text="{Binding Detail}"
+                                                   Style="{StaticResource Text.Meta}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+
+                                    <Path Grid.Column="2"
+                                          Style="{StaticResource Icon}"
+                                          Data="{StaticResource Ico.ChevronRight}"
+                                          Fill="{DynamicResource Brush.Text3}"
+                                          Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}" />
+                                </Grid>
+                            </Button>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsImage}" Value="True">
+                                    <Setter TargetName="FileGlyph" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="ImageGlyph" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsFindMatch}" Value="True">
+                <Setter TargetName="BlockRoot" Property="Background" Value="{DynamicResource Brush.FindMatch}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:MarkdownImageViewModel}">
+        <Border x:Name="BlockRoot" Margin="{Binding Margin}" Style="{StaticResource Rich.Card}" Padding="10">
+            <StackPanel>
+                <Viewbox MaxHeight="360"
+                         HorizontalAlignment="Left"
+                         Stretch="Uniform"
+                         StretchDirection="DownOnly"
+                         Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}">
+                    <Image Source="{Binding Image}"
+                           SnapsToDevicePixels="True"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           AutomationProperties.Name="{Binding PlainText}" />
+                </Viewbox>
+
+                <StackPanel Margin="2,6,2,2"
+                            Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{Binding Caption}"
+                               Style="{StaticResource Text.Meta}"
+                               Foreground="{DynamicResource Brush.Text2}"
+                               TextWrapping="Wrap"
+                               Visibility="{Binding HasCaption, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Margin="0,2,0,0"
+                               Text="{Binding InfoText}"
+                               Style="{StaticResource Text.Meta}" />
+                </StackPanel>
+
+                <Grid Margin="2,2,2,2"
+                      Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column="0"
+                          Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Warning}"
+                          Fill="{DynamicResource Brush.Warning}" />
+                    <TextBlock Grid.Column="1"
+                               Margin="8,0,0,0"
+                               Text="{Binding ErrorText}"
+                               Style="{StaticResource Text.Meta}"
+                               Foreground="{DynamicResource Brush.Text2}"
+                               TextWrapping="Wrap" />
+                </Grid>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsFindMatch}" Value="True">
+                <Setter TargetName="BlockRoot" Property="Background" Value="{DynamicResource Brush.FindMatch}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:MarkdownRichErrorViewModel}">
+        <Border x:Name="BlockRoot" Margin="{Binding Margin}" Style="{StaticResource Rich.Card}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column="0"
+                          Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Warning}"
+                          Fill="{DynamicResource Brush.Warning}" />
+                    <TextBlock Grid.Column="1"
+                               Margin="8,0,0,0"
+                               Text="{Binding Message}"
+                               Style="{StaticResource Text.Meta}"
+                               Foreground="{DynamicResource Brush.Text2}"
+                               TextWrapping="Wrap" />
+                </Grid>
+                <Border Margin="0,8,0,0"
+                        Padding="{StaticResource Pad.MarkdownCode}"
+                        Background="{DynamicResource Brush.CodeBackground}"
+                        CornerRadius="{StaticResource Radius.Code}"
+                        Visibility="{Binding HasRaw, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer MaxHeight="120"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Focusable="False">
+                        <TextBlock Text="{Binding Raw}"
+                                   Style="{StaticResource Text.Code}"
+                                   TextWrapping="NoWrap" />
+                    </ScrollViewer>
+                </Border>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsFindMatch}" Value="True">
+                <Setter TargetName="BlockRoot" Property="Background" Value="{DynamicResource Brush.FindMatch}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
 
 </ResourceDictionary>

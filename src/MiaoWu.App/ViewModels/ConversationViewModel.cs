@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -227,7 +228,7 @@ namespace MiaoWu.App.ViewModels
     /// 右栏会话：订阅一个 AgentSession、渲染消息/工具卡/审批卡、承载输入框。
     /// 切换会话只换订阅，不打断后台正在生成的会话。
     /// </summary>
-    public sealed class ConversationViewModel : ObservableObject, IDisposable
+    public sealed class ConversationViewModel : ObservableObject, IDisposable, IRichContentHost
     {
         /// <summary>模型菜单第一级：模型 / 推理等级两行。</summary>
         public const string ModelMenuRoot = "root";
@@ -343,6 +344,7 @@ namespace MiaoWu.App.ViewModels
             _clock = clock ?? (() => DateTime.Now);
 
             Items = new ObservableCollection<ChatItemViewModel>();
+            TurnRailItems = new ObservableCollection<TurnRailItemViewModel>();
             ModelOptions = new ObservableCollection<ModelOption>();
             ModelGroups = new ObservableCollection<ModelGroup>();
             ComposerImages = new ObservableCollection<ComposerImageAttachment>();
@@ -467,6 +469,74 @@ namespace MiaoWu.App.ViewModels
 
         /// <summary>点通知行行尾的子智能体名字：请主窗口打开那个子会话。</summary>
         public event EventHandler<SubagentOpenRequestedEventArgs> SubagentOpenRequested;
+
+        /// <summary>点回答里的文件索引行：请主窗口在右栏打开这个工作区文件。</summary>
+        public event EventHandler<FileOpenRequestedEventArgs> FileOpenRequested;
+
+        /// <summary>富内容块解析路径用的工作区根；没有工作区时为 null。</summary>
+        string IRichContentHost.WorkspaceRoot
+        {
+            get { return _workspace == null ? null : _workspace.Path; }
+        }
+
+        /// <summary>
+        /// 把工作区相对路径解析成绝对路径：越界、通配 / 设备名之外的形式、非文件都返回 null，
+        /// 富内容块据此决定是显示图片 / 可点行，还是给一行“不在工作区”的说明。
+        /// </summary>
+        string IRichContentHost.ResolveFile(string relativePath)
+        {
+            return ResolveWorkspaceFile(relativePath);
+        }
+
+        /// <summary>在右栏打开文件：路径先过一遍工作区校验，再交给主窗口（右栏收起时会展开）。</summary>
+        void IRichContentHost.OpenFile(string relativePath, string displayName)
+        {
+            string full = ResolveWorkspaceFile(relativePath);
+            if (full == null)
+            {
+                return;
+            }
+
+            EventHandler<FileOpenRequestedEventArgs> handler = FileOpenRequested;
+            if (handler != null)
+            {
+                handler(
+                    this,
+                    new FileOpenRequestedEventArgs(
+                        full,
+                        string.IsNullOrWhiteSpace(displayName) ? System.IO.Path.GetFileName(full) : displayName));
+            }
+        }
+
+        /// <summary>工作区相对路径 → 绝对路径；只接受工作区内的既有文件。</summary>
+        private string ResolveWorkspaceFile(string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath) || _workspace == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string root = System.IO.Path.GetFullPath(_workspace.Path)
+                    .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+                string combined = System.IO.Path.IsPathRooted(relativePath)
+                    ? relativePath
+                    : System.IO.Path.Combine(root, relativePath.Replace('/', System.IO.Path.DirectorySeparatorChar));
+                string full = System.IO.Path.GetFullPath(combined);
+                if (!full.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    || !System.IO.File.Exists(full))
+                {
+                    return null;
+                }
+
+                return full;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
 
         /// <summary>点子会话面包屑的返回箭头：请主窗口回到父会话。</summary>
         public event EventHandler<SubagentOpenRequestedEventArgs> SubagentParentOpenRequested;
@@ -638,6 +708,18 @@ namespace MiaoWu.App.ViewModels
         }
 
         public ObservableCollection<ChatItemViewModel> Items { get; }
+
+        /// <summary>
+        /// 消息流右缘「历史问答定位轨」：每条用户提问一枚短横（对齐 DSH 的 TurnNavigator）。
+        /// 只由 <see cref="RefreshTurnRail"/> 从 <see cref="Items"/> 派生，不参与模型请求与会话落盘。
+        /// </summary>
+        public ObservableCollection<TurnRailItemViewModel> TurnRailItems { get; }
+
+        /// <summary>两条以上提问才值得给定位轨；只有一轮时它就是噪声。</summary>
+        public bool HasTurnRail
+        {
+            get { return TurnRailItems.Count > 1; }
+        }
 
         public ObservableCollection<ModelOption> ModelOptions { get; }
 
@@ -1548,6 +1630,161 @@ namespace MiaoWu.App.ViewModels
             get { return Items.Count == 0; }
         }
 
+        /// <summary>
+        /// 重建「历史问答定位轨」：每条用户提问一枚短横，集合变化后由视图合并调用。
+        /// 同一轮里答案正文继续流式增长不重建，悬停时用 <see cref="DescribeTurnResponse"/> 现取。
+        /// 重建后按提问对象保留原来的高亮，滚动位置没动时短横不会闪。
+        /// </summary>
+        public void RefreshTurnRail()
+        {
+            UserChatItemViewModel activeUser = null;
+            foreach (TurnRailItemViewModel previous in TurnRailItems)
+            {
+                if (previous.IsActive)
+                {
+                    activeUser = previous.User;
+                    break;
+                }
+            }
+
+            var rebuilt = new List<TurnRailItemViewModel>();
+            foreach (ChatItemViewModel item in Items)
+            {
+                UserChatItemViewModel user = item as UserChatItemViewModel;
+                if (user != null)
+                {
+                    rebuilt.Add(new TurnRailItemViewModel(user, rebuilt.Count + 1));
+                }
+            }
+
+            bool sameShape = rebuilt.Count == TurnRailItems.Count;
+            if (sameShape)
+            {
+                for (int index = 0; index < rebuilt.Count; index++)
+                {
+                    if (!ReferenceEquals(TurnRailItems[index].User, rebuilt[index].User))
+                    {
+                        sameShape = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!sameShape)
+            {
+                TurnRailItems.Clear();
+                foreach (TurnRailItemViewModel item in rebuilt)
+                {
+                    TurnRailItems.Add(item);
+                }
+            }
+
+            if (activeUser != null)
+            {
+                SetActiveTurn(activeUser);
+            }
+
+            OnPropertyChanged(nameof(HasTurnRail));
+        }
+
+        /// <summary>高亮某一轮提问：定位轨上只有一枚短横是 active；传 null 清掉高亮。</summary>
+        public void SetActiveTurn(UserChatItemViewModel user)
+        {
+            foreach (TurnRailItemViewModel item in TurnRailItems)
+            {
+                item.IsActive = user != null && ReferenceEquals(item.User, user);
+            }
+        }
+
+        /// <summary>定位轨悬停预览的提问文本：压成一行，继续请求显示「继续」。</summary>
+        public string DescribeTurnPrompt(UserChatItemViewModel user)
+        {
+            if (user == null)
+            {
+                return string.Empty;
+            }
+
+            if (user.IsContinuation)
+            {
+                return "继续";
+            }
+
+            string text = Summarize(user.Text, 80);
+            return text.Length == 0 ? "（空消息）" : text;
+        }
+
+        /// <summary>定位轨悬停预览的答案摘要：这一轮里最后一条有正文的助手消息。</summary>
+        public string DescribeTurnResponse(UserChatItemViewModel user)
+        {
+            if (user == null)
+            {
+                return string.Empty;
+            }
+
+            int start = Items.IndexOf(user);
+            if (start < 0)
+            {
+                return string.Empty;
+            }
+
+            string text = string.Empty;
+            for (int index = start + 1; index < Items.Count; index++)
+            {
+                ChatItemViewModel item = Items[index];
+                if (item is UserChatItemViewModel)
+                {
+                    break;
+                }
+
+                AssistantChatItemViewModel assistant = item as AssistantChatItemViewModel;
+                if (assistant != null && assistant.HasVisibleText)
+                {
+                    text = assistant.Text;
+                }
+            }
+
+            return Summarize(text, 180);
+        }
+
+        /// <summary>把多行文本压成一行摘要：空白折叠、按字符数截断并补省略号。</summary>
+        private static string Summarize(string text, int max)
+        {
+            if (string.IsNullOrEmpty(text) || max <= 0)
+            {
+                return string.Empty;
+            }
+
+            var builder = new StringBuilder(Math.Min(text.Length, max + 8));
+            bool pendingSpace = false;
+            foreach (char c in text)
+            {
+                if (char.IsWhiteSpace(c))
+                {
+                    pendingSpace = builder.Length > 0;
+                    continue;
+                }
+
+                if (pendingSpace)
+                {
+                    builder.Append(' ');
+                    pendingSpace = false;
+                }
+
+                builder.Append(c);
+                if (builder.Length > max)
+                {
+                    break;
+                }
+            }
+
+            if (builder.Length > max)
+            {
+                return builder.ToString(0, max).TrimEnd() + "…";
+            }
+
+            return builder.ToString();
+        }
+
         public bool IsRenaming
         {
             get { return _isRenaming; }
@@ -1628,7 +1865,6 @@ namespace MiaoWu.App.ViewModels
         /// </summary>
         public void SetPlanMode(bool active)
         {
-            bool changed = IsPlanMode != active;
             IAgentSession session = CurrentSession;
             if (session == null)
             {
@@ -1639,13 +1875,9 @@ namespace MiaoWu.App.ViewModels
                 session.SetPlanMode(active);
             }
 
+            // 计划模式的状态只由输入卡的权限胶囊表达（图标 + 文字 + 勾选），
+            // 标题行不再写“已进入计划模式 / 已回到工作模式”这类说明。
             SyncPlanModeSurface();
-            if (changed)
-            {
-                StatusText = active
-                    ? "已进入计划模式，模型只调研并给出方案"
-                    : "已回到工作模式";
-            }
         }
 
         /// <summary>
@@ -3706,7 +3938,7 @@ namespace MiaoWu.App.ViewModels
             AssistantChatItemViewModel item;
             if (!_assistantItems.TryGetValue(message.Id, out item))
             {
-                item = new AssistantChatItemViewModel(message.Id, _clipboard, message.CreatedAt);
+                item = new AssistantChatItemViewModel(message.Id, _clipboard, message.CreatedAt, this);
                 item.RetryRequested += (sender, args) => FireAndForget(RetryAsync(item));
                 item.SetInsideOpenGroup(_openGroup != null);
                 Items.Add(item);

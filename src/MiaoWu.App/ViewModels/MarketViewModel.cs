@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Windows.Media;
 using MiaoWu.App.Mvvm;
 using MiaoWu.App.Services;
 using MiaoWu.Core.Conversations;
@@ -262,7 +261,6 @@ namespace MiaoWu.App.ViewModels
             RelativePath = entry.RelativePath;
             FullPath = entry.FullPath;
             SizeText = MarketViewModel.FormatSize(entry.SizeBytes);
-            IconSource = FileAppIcon.Load(entry.FullPath);
         }
 
         public string RelativePath { get; }
@@ -270,9 +268,6 @@ namespace MiaoWu.App.ViewModels
         public string FullPath { get; }
 
         public string SizeText { get; }
-
-        /// <summary>系统默认打开该类型文件的应用图标；取不到为 null，界面退回通用文件图标。</summary>
-        public ImageSource IconSource { get; }
     }
 
     /// <summary>技能详情：激活与文件列表。所有写动作都回到 <see cref="MarketViewModel"/>。</summary>

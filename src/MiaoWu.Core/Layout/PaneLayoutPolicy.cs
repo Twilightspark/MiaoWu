@@ -82,6 +82,12 @@ namespace MiaoWu.Core.Layout
 
         public double RightPreferred { get; private set; }
 
+        /// <summary>中 / 右之间的分隔条宽度。</summary>
+        public double SplitterWidth
+        {
+            get { return _metrics.Splitter; }
+        }
+
         /// <summary>
         /// 三栏展开时内容区的最小宽度：固定左栏、中栏、右栏的最小宽度加两条分隔条。
         /// 窗口最小宽度由这个值决定，不再单独写死。

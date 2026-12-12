@@ -22,6 +22,12 @@ namespace MiaoWu.App.Resources
 
         public static string ToggleRightPaneExpand => Get(nameof(ToggleRightPaneExpand));
 
+        public static string CloseRightPane => Get(nameof(CloseRightPane));
+
+        public static string ToggleRightPaneFullScreen => Get(nameof(ToggleRightPaneFullScreen));
+
+        public static string ToggleRightPaneExitFullScreen => Get(nameof(ToggleRightPaneExitFullScreen));
+
         public static string Workspace => Get(nameof(Workspace));
 
         public static string Sessions => Get(nameof(Sessions));
@@ -80,26 +86,6 @@ namespace MiaoWu.App.Resources
 
         public static string PersonalKnowledgeHint => Get(nameof(PersonalKnowledgeHint));
 
-        public static string KnowledgeSearchHint => Get(nameof(KnowledgeSearchHint));
-
-        public static string KnowledgeImport => Get(nameof(KnowledgeImport));
-
-        public static string KnowledgeOrganize => Get(nameof(KnowledgeOrganize));
-
-        public static string KnowledgeLint => Get(nameof(KnowledgeLint));
-
-        public static string KnowledgeCloseTooltip => Get(nameof(KnowledgeCloseTooltip));
-
-        public static string KnowledgeActions => Get(nameof(KnowledgeActions));
-
-        public static string KnowledgeTemplates => Get(nameof(KnowledgeTemplates));
-
-        public static string KnowledgeImportTitle => Get(nameof(KnowledgeImportTitle));
-
-        public static string KnowledgeSettingsMenu => Get(nameof(KnowledgeSettingsMenu));
-
-        public static string KnowledgeOpenFolder => Get(nameof(KnowledgeOpenFolder));
-
         public static string KnowledgeChangeRoot => Get(nameof(KnowledgeChangeRoot));
 
         public static string KnowledgeOpenRoot => Get(nameof(KnowledgeOpenRoot));
@@ -111,14 +97,6 @@ namespace MiaoWu.App.Resources
         public static string KnowledgeArchiveAnswers => Get(nameof(KnowledgeArchiveAnswers));
 
         public static string KnowledgeArchive => Get(nameof(KnowledgeArchive));
-
-        public static string KnowledgeFilterAutomation => Get(nameof(KnowledgeFilterAutomation));
-
-        public static string KnowledgeTabsAutomation => Get(nameof(KnowledgeTabsAutomation));
-
-        public static string KnowledgeLintReport => Get(nameof(KnowledgeLintReport));
-
-        public static string KnowledgeSearch => Get(nameof(KnowledgeSearch));
 
         public static string ScheduledTasksHint => Get(nameof(ScheduledTasksHint));
 
@@ -276,9 +254,17 @@ namespace MiaoWu.App.Resources
 
         public static string FileMissingError => Get(nameof(FileMissingError));
 
-        // ===== 右栏工作台：空白页入口与三个功能页 =====
+        // ===== 右栏开始页：入口目录与四个功能页 =====
 
-        public static string RightPaneEmptyAutomation => Get(nameof(RightPaneEmptyAutomation));
+        public static string StartPageAutomation => Get(nameof(StartPageAutomation));
+
+        /// <summary>开始页正文标题与标签标题。</summary>
+        public static string StartPageTitle => Get(nameof(StartPageTitle));
+
+        public static string StartTabTitle => Get(nameof(StartTabTitle));
+
+        /// <summary>标签行右侧 + 的 tooltip。</summary>
+        public static string OpenStartTooltip => Get(nameof(OpenStartTooltip));
 
         public static string RightPaneOpenFiles => Get(nameof(RightPaneOpenFiles));
 
@@ -292,13 +278,47 @@ namespace MiaoWu.App.Resources
 
         public static string RightPaneOpenVersionsHint => Get(nameof(RightPaneOpenVersionsHint));
 
-        /// <summary>右栏开始页标题（工作台）。</summary>
-        public static string RightPaneStartTitle => Get(nameof(RightPaneStartTitle));
-
         /// <summary>右栏开始页的一句话说明。</summary>
         public static string RightPaneStartIntro => Get(nameof(RightPaneStartIntro));
 
         public static string RightPaneNoWorkspace => Get(nameof(RightPaneNoWorkspace));
+
+        public static string RightPaneOpenGraph => Get(nameof(RightPaneOpenGraph));
+
+        public static string RightPaneOpenGraphHint => Get(nameof(RightPaneOpenGraphHint));
+
+        public static string KnowledgeGraphTitle => Get(nameof(KnowledgeGraphTitle));
+
+        public static string KnowledgeGraphEmpty => Get(nameof(KnowledgeGraphEmpty));
+
+        public static string KnowledgeGraphUnavailable => Get(nameof(KnowledgeGraphUnavailable));
+
+        public static string KnowledgeGraphHint => Get(nameof(KnowledgeGraphHint));
+
+        public static string KnowledgeGraphAutomation => Get(nameof(KnowledgeGraphAutomation));
+
+        public static string KnowledgeGraphRefresh => Get(nameof(KnowledgeGraphRefresh));
+
+        public static string KnowledgeGraphMissingLegend => Get(nameof(KnowledgeGraphMissingLegend));
+
+        public static string KnowledgeGraphMissingType => Get(nameof(KnowledgeGraphMissingType));
+
+        /// <summary>图谱工具栏读数：页面 / 连接 / 未解析 / 孤立页。</summary>
+        public static string KnowledgeGraphMeta(int pages, int links, int missing, int orphans)
+        {
+            return string.Format(Get("KnowledgeGraphMetaFormat"), pages, links, missing, orphans);
+        }
+
+        /// <summary>节点太多被裁掉时的说明。</summary>
+        public static string KnowledgeGraphTrimmed(int shown, int hidden)
+        {
+            return string.Format(Get("KnowledgeGraphTrimmedFormat"), shown, hidden);
+        }
+
+        public static string KnowledgeGraphError(string message)
+        {
+            return string.Format(Get("KnowledgeGraphErrorFormat"), message ?? string.Empty);
+        }
 
         public static string FileBrowserTitle => Get(nameof(FileBrowserTitle));
 
@@ -309,6 +329,16 @@ namespace MiaoWu.App.Resources
         public static string FileBrowserNoWorkspace => Get(nameof(FileBrowserNoWorkspace));
 
         public static string FileBrowserAutomation => Get(nameof(FileBrowserAutomation));
+
+        public static string OpenWithDefault => Get(nameof(OpenWithDefault));
+
+        public static string OpenWithReveal => Get(nameof(OpenWithReveal));
+
+        public static string OpenWithMenu => Get(nameof(OpenWithMenu));
+
+        public static string OpenWithUse => Get(nameof(OpenWithUse));
+
+        public static string OpenWithFailed => Get(nameof(OpenWithFailed));
 
         public static string TerminalTitle => Get(nameof(TerminalTitle));
 

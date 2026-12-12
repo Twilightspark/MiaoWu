@@ -64,7 +64,7 @@
 
 ### `knowledge_not_found`
 
-页面 id 或 raw 路径不存在（或页面已删除进回收站）。处理：`knowledge_search` /
+页面 id 或 raw 路径不存在（或页面已被用户在文件管理器里删掉）。处理：`knowledge_search` /
 `knowledge_list` 拿真实 id；不要凭标题猜 id。
 
 ### `knowledge_user_section`
@@ -188,7 +188,7 @@ URL 不是 http/https 公网地址（回环、私网、链路本地都拒绝）�
 |---|---|
 | 搜索返回空但页面明明存在 | `.state\search.json` 损坏或过期；调 `knowledge_lint`（KL-20）或让宿主重建索引 |
 | 页面列表少了 / 多了 | `.state\pages.json` 与目录不一致；重建索引 |
-| 关系页签为空 | `.state\links.json` 未重建；重建后仍有问题看 KL-04/19 |
+| 反向链接 / 同来源页查不到 | `.state\links.json` 未重建；重建后仍有问题看 KL-04/19 |
 | 体检一直报 KL-20 | 索引反复损坏：检查是否有外部程序在写 `.state`；建议关掉编辑器里的自动保存 |
 
 `.state` 全是派生数据，**删掉可重建**；但不要手工编辑，也不要把 `.state` 提交进 git。

@@ -30,6 +30,7 @@
     <UserControl.Resources>
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <conv:EmptyStringToVisibilityConverter x:Key="EmptyToVisibility" />
     </UserControl.Resources>
 
     <Grid x:Name="Root"
@@ -139,16 +140,20 @@
                     Style="{StaticResource Pane.Card}">
                 <Grid>
                     <Grid Visibility="{Binding IsPageOpen, Converter={StaticResource InverseBoolToVisibility}}">
+                        <!-- 右栏全屏时中栏整列收起：宽度归零，右栏改吃星号列。 -->
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="{StaticResource GridLength.Splitter}" />
-                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="{Binding MiddleColumnWidth}" />
+                            <ColumnDefinition Width="{Binding SplitterColumnWidth}" />
+                            <ColumnDefinition Width="{Binding RightColumnWidth}" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- 中栏：问答。折叠按钮在会话头「更多」右侧，由右栏的展开状态驱动。
-                             审批 / 提问的弹窗也挂在这一栏里：与输入卡同一套内容列算法，
-                             左右边缘与输入卡对齐；底边贴输入卡底边，内容高时向上压住消息流。 -->
-                        <Grid x:Name="MiddlePane" Grid.Column="0">
+                        <!-- 中栏：问答。折叠按钮在会话头「更多」右侧，只在右栏收起时出现。
+                            全屏时中栏整块收起，右栏占满中右两块位置。
+                            审批 / 提问的弹窗也挂在这一栏里：与输入卡同一套内容列算法，
+                            左右边缘与输入卡对齐；底边贴输入卡底边，内容高时向上压住消息流。 -->
+                        <Grid x:Name="MiddlePane"
+                              Grid.Column="0"
+                              Visibility="{Binding IsRightPaneFullScreen, Converter={StaticResource InverseBoolToVisibility}}">
                             <views:ConversationPaneView x:Name="ConversationPane"
                                                         DataContext="{Binding Conversation}" />
 
@@ -160,6 +165,70 @@
                                                     VerticalAlignment="Stretch"
                                                     AutomationProperties.AutomationId="PendingPromptHost"
                                                     DataContext="{Binding}" />
+
+                            <!-- 电脑操作胶囊：中栏顶部居中，本会话开始操作桌面后出现；停止与继续都在这里。
+                                 不另开桌面置顶小窗：那会压在正在被操作的窗口上方、抢走本应落给应用
+                                 的点击，截图里也看不到它；全局兜底是 Ctrl+Alt+Shift+Q 与托盘菜单。 -->
+                            <Border x:Name="ComputerUseCapsule"
+                                    Panel.ZIndex="55"
+                                    Height="28"
+                                    Margin="0,8,0,0"
+                                    Padding="10,0"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Background="{DynamicResource Brush.Glass.Menu}"
+                                    BorderBrush="{DynamicResource Brush.HairlineStrong}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource Radius.Schedules.Pill}"
+                                    Visibility="{Binding ComputerUse.IsVisible, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="电脑操作进行中 · 随时可按 Ctrl+Alt+Shift+Q 或点托盘「停止电脑操作」"
+                                    AutomationProperties.AutomationId="ComputerUseCapsule"
+                                    AutomationProperties.Name="电脑操作状态">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="6" Height="6" VerticalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ComputerUse.IsForeground}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource Brush.Danger}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ComputerUse.IsPaused}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding ComputerUse.CapsuleText}"
+                                               Style="{StaticResource Text.ChatProcess}"
+                                               Foreground="{DynamicResource Brush.Text}"
+                                               AutomationProperties.Name="{Binding ComputerUse.CapsuleText}" />
+                                    <TextBlock Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding ComputerUse.HintText}"
+                                               Style="{StaticResource Text.Meta}"
+                                               Foreground="{DynamicResource Brush.Warning}"
+                                               Visibility="{Binding ComputerUse.HintText, Converter={StaticResource EmptyToVisibility}}" />
+                                    <Button Margin="10,0,0,0"
+                                            Height="22"
+                                            Padding="8,0"
+                                            Content="停止"
+                                            Style="{StaticResource Button.Ghost}"
+                                            Command="{Binding ComputerUse.StopCommand}"
+                                            AutomationProperties.Name="停止电脑操作" />
+                                    <Button Margin="6,0,0,0"
+                                            Height="22"
+                                            Padding="8,0"
+                                            Content="继续"
+                                            Style="{StaticResource Button.Ghost}"
+                                            Command="{Binding ComputerUse.ResumeCommand}"
+                                            Visibility="{Binding ComputerUse.ShowResume, Converter={StaticResource BoolToVisibility}}"
+                                            AutomationProperties.Name="继续电脑操作" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
 
                         <!-- 中/右之间唯一的分割线：静止 1px，悬停 / 拖动转 accent。 -->
@@ -172,7 +241,7 @@
                                                Maximum="{Binding RightPaneMax}"
                                                IsRight="True"
                                                IdleLineVisible="True"
-                                               Visibility="{Binding IsRightPaneCollapsed, Converter={StaticResource InverseBoolToVisibility}}"
+                                               Visibility="{Binding IsRightSplitterVisible, Converter={StaticResource BoolToVisibility}}"
                                                AutomationProperties.AutomationId="RightSplitter"
                                                AutomationProperties.Name="{x:Static res:Strings.RightSplitterAutomation}" />
 
@@ -183,6 +252,7 @@
                                                   Background="Transparent"
                                                   ExpandedWidth="{Binding RightExpandedWidth}"
                                                   IsCollapsed="{Binding IsRightPaneCollapsed, Mode=OneWay}"
+                                                  IsFullScreen="{Binding IsRightPaneFullScreen, Mode=OneWay}"
                                                   DurationMilliseconds="{StaticResource Motion.PanelMs}"
                                                   AutomationProperties.AutomationId="RightPane"
                                                   AutomationProperties.Name="{x:Static res:Strings.RightPaneAutomation}">
@@ -199,9 +269,7 @@
                                           DataContext="{Binding Market}"
                                           Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
 
-                    <views:KnowledgePageView x:Name="KnowledgePage"
-                                             DataContext="{Binding Knowledge}"
-                                             Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                    <!-- 个人知识不再是整页：它作为左栏的固定上下文，中右栏继续用上面的问答 / 文档面板。 -->
 
                     <!-- 任务页 / 能力市场页打开时中栏整块被换掉，审批与提问仍要能处理：
                          同一份弹窗栈在内容列里再来一份，只在页面打开时显示。 -->

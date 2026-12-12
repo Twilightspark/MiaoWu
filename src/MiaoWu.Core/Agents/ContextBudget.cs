@@ -43,8 +43,9 @@ namespace MiaoWu.Core.Agents
                         total += TokenEstimator.Estimate(block.ResultContent) + 8;
                         break;
                     case "image":
-                        // 图片按一个固定成本估算；不重复读 data。
-                        total += 256;
+                    case "toolImage":
+                        // 图片按一个固定成本估算；不重复读 data。1280×800 JPEG 约 1.2–1.6K token。
+                        total += 1400;
                         break;
                 }
             }

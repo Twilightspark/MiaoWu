@@ -116,6 +116,15 @@ namespace MiaoWu.Infrastructure.Tools
                     confinedToWorkspace,
                     context.IsDelegatedChild);
 
+                // 需要“无论如何都显式批准”的工具（例如设置写入）独立于权限档位：
+                // 即使会话切到完全权限 / never，仍然要求用户批准（已有会话授权时不会重复弹卡）。
+                if (access == PermissionAccess.Auto && RequiresExplicitApproval(tool, call, context))
+                {
+                    access = context.IsDelegatedChild
+                        ? PermissionAccess.Deny
+                        : PermissionAccess.Ask;
+                }
+
                 // 委派子级没有人可以审批：需要审批的动作直接拒绝，既不放行也不弹窗。
                 // 这与 Blocked（危险命令黑名单）刻意分开：审计里记 denied + approval_unavailable。
                 if (access == PermissionAccess.Deny)
@@ -274,6 +283,13 @@ namespace MiaoWu.Infrastructure.Tools
                     ResolveWorkspaceConfinement(tool, call, context),
                     context.IsDelegatedChild);
 
+                if (access == PermissionAccess.Auto && RequiresExplicitApproval(tool, call, context))
+                {
+                    access = context.IsDelegatedChild
+                        ? PermissionAccess.Deny
+                        : PermissionAccess.Ask;
+                }
+
                 return access == PermissionAccess.Ask
                     ? ToolConcurrency.Exclusive
                     : ToolConcurrency.Parallel;
@@ -282,6 +298,28 @@ namespace MiaoWu.Infrastructure.Tools
             {
                 // 并行只是加速，不是正确性依赖：裁决失败按独占处理。
                 return ToolConcurrency.Exclusive;
+            }
+        }
+
+        /// <summary>
+        /// 这次调用是否要求显式批准（不随权限档位放行）。工具自己回答；异常按“不要求”处理，
+        /// 因为工具的风险仍然生效，不能因为接口抛错把所有调用都变成审批。
+        /// </summary>
+        private static bool RequiresExplicitApproval(IAgentTool tool, ToolCall call, ToolContext context)
+        {
+            var explicitApproval = tool as IToolExplicitApproval;
+            if (explicitApproval == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                return explicitApproval.RequiresExplicitApproval(call, context);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
@@ -388,6 +426,9 @@ namespace MiaoWu.Infrastructure.Tools
                     : call.Id,
                 SessionId = context.SessionId,
                 ToolName = tool.Name,
+                ApprovalGroup = (tool as IToolApprovalGroup) == null
+                    ? null
+                    : ((IToolApprovalGroup)tool).ApprovalGroup,
                 Risk = risk,
                 Title = preview != null && !string.IsNullOrWhiteSpace(preview.Title)
                     ? preview.Title

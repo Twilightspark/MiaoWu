@@ -155,11 +155,14 @@ namespace MiaoWu.Tests.Knowledge
             Assert.True(_service.EnsureTemplates() >= 4);
             Assert.True(_service.EnsureTemplates() == 0);
 
-            // 模板由宿主直接落盘，索引页必须同时补齐，否则每次体检都报「不在 index.md 里」。
+            // 模板落在根目录 template\，只存放不索引：不参与页面列表与 index.md。
+            string templatePath = Path.Combine(_dataDirectory, "knowledge", "template", "weekly-report.md");
+            Assert.True(File.Exists(templatePath));
+
             string indexPath = Path.Combine(_dataDirectory, "knowledge", "wiki", "index.md");
             string index = File.ReadAllText(indexPath);
             Assert.Contains("kn_overview_overview", index);
-            Assert.Contains("kn_template_weekly-report", index);
+            Assert.DoesNotContain("kn_template_weekly-report", index);
 
             KnowledgeLintReport report = _service.Lint("all");
             Assert.NotNull(report);
@@ -179,8 +182,61 @@ namespace MiaoWu.Tests.Knowledge
             File.WriteAllText(indexPath, "# 知识索引\n\n> 由编译器维护；请勿手工编辑本文件。\n");
 
             Assert.True(_service.EnsurePageIndex());
-            Assert.Contains("kn_template_weekly-report", File.ReadAllText(indexPath));
+            Assert.Contains("kn_overview_overview", File.ReadAllText(indexPath));
+            Assert.DoesNotContain("kn_template_weekly-report", File.ReadAllText(indexPath));
             Assert.False(_service.EnsurePageIndex());
+        }
+
+        [Fact]
+        public void ScansRootEntitiesAndQueriesButNotTemplates()
+        {
+            _service.EnsureTemplates();
+            string root = Path.Combine(_dataDirectory, "knowledge");
+            Directory.CreateDirectory(Path.Combine(root, "entities"));
+            Directory.CreateDirectory(Path.Combine(root, "queries"));
+
+            var entity = new KnowledgePage
+            {
+                Id = "kn_entity_acme",
+                RawType = "entity",
+                Type = KnowledgePageType.Entity,
+                Title = "Acme",
+                Summary = "一家公司。",
+                RawStatus = "stable",
+                Status = KnowledgePageStatus.Stable,
+                Review = KnowledgeReviewState.Approved,
+                Created = DateTimeOffset.Now,
+                Updated = DateTimeOffset.Now,
+                RelativePath = "entities\\acme.md",
+                Body = "## 是什么\n公司。\n## 关键事实\n…\n## 关系\n…\n## 来源\n（来源：raw/2026/12/x.md）"
+            };
+            entity.Sources.Add("raw/2026/12/x.md");
+            File.WriteAllText(Path.Combine(root, "entities", "acme.md"), KnowledgeFrontMatter.Compose(entity));
+
+            var query = new KnowledgePage
+            {
+                Id = "kn_query_how",
+                RawType = "query",
+                Type = KnowledgePageType.Query,
+                Title = "怎么用",
+                Summary = "问答。",
+                RawStatus = "stable",
+                Status = KnowledgePageStatus.Stable,
+                Review = KnowledgeReviewState.Approved,
+                Created = DateTimeOffset.Now,
+                Updated = DateTimeOffset.Now,
+                RelativePath = "queries\\how.md",
+                Body = "## 问题\n怎么用？\n## 回答\n……\n## 引用\n…\n## 生成时间\n2026-12-09"
+            };
+            File.WriteAllText(Path.Combine(root, "queries", "how.md"), KnowledgeFrontMatter.Compose(query));
+
+            // 服务有页面缓存：直接落盘的文件要先重建索引才可读（手改文件后重启应用同理）。
+            _service.RebuildIndex();
+            IReadOnlyList<KnowledgePageSummary> pages = _service.List(new KnowledgeQuery { Limit = 50 });
+
+            Assert.Contains(pages, p => p.Id == "kn_entity_acme");
+            Assert.Contains(pages, p => p.Id == "kn_query_how");
+            Assert.DoesNotContain(pages, p => p.Type == KnowledgePageType.Template);
         }
 
         [Fact]
@@ -188,16 +244,16 @@ namespace MiaoWu.Tests.Knowledge
         {
             _service.EnsureTemplates();
 
-            // 把索引换回空壳：5 条页面各产生一条 KL-06 警告。
+            // 把索引换回空壳：概览页产生一条 KL-06 警告。
             string indexPath = Path.Combine(_dataDirectory, "knowledge", "wiki", "index.md");
             File.WriteAllText(indexPath, "# 知识索引\n");
 
             KnowledgeLintReport report = _service.Lint("all");
-            Assert.Equal(5, report.WarningCount);
+            Assert.Equal(1, report.WarningCount);
 
             KnowledgeStats before = _service.GetStats();
             Assert.True(before.HasUnresolvedLint);
-            Assert.Equal(5, before.UnresolvedLintFindings);
+            Assert.Equal(1, before.UnresolvedLintFindings);
             Assert.Equal(0, before.IgnoredLintFindings);
 
             for (int i = 0; i < report.Findings.Count; i++)
@@ -208,7 +264,7 @@ namespace MiaoWu.Tests.Knowledge
             KnowledgeStats after = _service.GetStats();
             Assert.False(after.HasUnresolvedLint);
             Assert.Equal(0, after.UnresolvedLintFindings);
-            Assert.Equal(5, after.IgnoredLintFindings);
+            Assert.Equal(1, after.IgnoredLintFindings);
 
             // 重启（新建服务实例）后忽略项仍然生效。
             var restarted = new KnowledgeService(new KnowledgeServiceOptions
@@ -220,7 +276,7 @@ namespace MiaoWu.Tests.Knowledge
                 Log = null
             });
 
-            Assert.Equal(5, restarted.GetIgnoredLintKeys().Count);
+            Assert.Single(restarted.GetIgnoredLintKeys());
             Assert.False(restarted.GetStats().HasUnresolvedLint);
             Assert.Empty(restarted.Lint("all").Findings);
         }

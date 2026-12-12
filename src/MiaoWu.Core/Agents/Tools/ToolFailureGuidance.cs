@@ -92,6 +92,34 @@ namespace MiaoWu.Core.Agents.Tools
                     : "抓取失败；换一个来源，或先用 web_search 找别的地址。";
             }
 
+            if (Same(tool, ToolNames.ReadImage))
+            {
+                if (code == "image_unsupported_model")
+                {
+                    return "当前模型不支持图片输入；请让用户切换到支持图片的模型，不要反复调用 read_image。";
+                }
+
+                if (code == "image_unsupported_format")
+                {
+                    return "read_image 只接受 PNG / JPEG / GIF / BMP / TIFF；先用 pwsh 或绘图工具转成 PNG，或换一张图。";
+                }
+
+                if (code == "image_too_large")
+                {
+                    return "图片超过 24 MB / 2400 万像素；先缩小尺寸或降低质量再读，不要原样重试。";
+                }
+
+                if (code == "image_decode_failed" || code == "image_empty")
+                {
+                    return "文件解不出图片内容；确认它是完整图片，或换一张 / 重新导出。";
+                }
+            }
+
+            if (code == "binary_file")
+            {
+                return "二进制文件不要用 read；图片改用 read_image，其他二进制文件换用合适的工具。";
+            }
+
             if (code == "not_found")
             {
                 return "路径不存在；先用 glob 或 read 上级目录确认实际路径，再重试。";

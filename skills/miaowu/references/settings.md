@@ -88,7 +88,7 @@
 | `agent.knowledge.enabled` | bool | `true` | true / false | 无界面入口（`settings_set`） |
 | `agent.knowledge.archiveAnswers` | bool | `true` | true / false | 通用 → 知识库（回答归档） |
 | `agent.knowledge.archiveAnswers` | bool | `true` | true / false | 通用 → 知识库（回答归档） |
-| `agent.knowledge.maxPages` | int | `5000` | 100–100000 | 知识设置（高级） |
+| `agent.knowledge.maxPages` | int | `5000` | 100–100000 | 无界面入口（`settings_set`） |
 | `agent.knowledge.root` | string | 空 | **只读** | 通用 → 知识库 → 知识位置 |
 
 - `enabled=false`：知识页入口隐藏、知识工具返回 `knowledge_unavailable`；**文件保留**。
@@ -108,6 +108,27 @@
 - `ui.pet.scale` 是显示倍率，1.0 ≈ 200 px 高。工具接受 0.25–3，但设置页与运行时把有效值
   夹在 0.6–1.6；传给工具的值越界不会报错，会被夹取。给用户报「像素」时按
   `scale × 200` 说，例如 `1.0` → `200 px`。
+
+### 2.5 电脑操作
+
+| JSON 键 | 类型 | 默认 | 范围 | 设置页位置 |
+|---|---|---|---|---|
+| `agent.computerUse.enabled` | bool | `false` | true / false | 电脑操作（自动操作）**只读** |
+| `agent.computerUse.inputMode` | enum | `background` | background / allow-foreground | 电脑操作（输入模式：后台操作 / 前台操作） |
+| `agent.computerUse.screenshotLongEdge` | int | `1280` | 480–2000 | 电脑操作（截图质量） |
+| `agent.computerUse.retentionHours` | int | `24` | 0–168 | 电脑操作（截图保留） |
+| `agent.computerUse.includeScreenshotByDefault` | bool | `true` | true / false | 电脑操作 |
+| `agent.computerUse.maxActionsPerTurn` | int | `20` | 0–200 | 无界面入口（`settings_set`） |
+
+- `enabled` **不能由 `settings_set` 打开**（`settings_denied`）。唯一激活入口是
+  设置 → 代理 → 电脑操作：打开时释放用户级 `computer-use` 技能并注入 4 个工具，关闭时撤销。
+  这个技能不在能力市场展示。
+- `inputMode=background` 只投递后台合成消息；`allow-foreground` 允许模型显式请求前台
+  真实键鼠（仍受会话确认约束）。`ask-foreground` 是旧配置值，按前台操作处理，设置页不再提供。
+- 应用级持久授权在 `%USERPROFILE%\.miaowu\computer-use\apps.json`，按进程名聚合；
+  设置页「已允许的应用」可以撤销，撤销只影响后续调用。
+- 全局停止快捷键 `agent.computerUse.stopHotkey` 默认 `Ctrl+Alt+Shift+Q`，与胶囊「停止」、
+  托盘「停止电脑操作」等价。
 
 ---
 

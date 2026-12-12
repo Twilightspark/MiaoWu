@@ -130,11 +130,13 @@ namespace MiaoWu.Tests.Knowledge
         }
 
         [Fact]
-        public void RelativeWikiPathFollowsTypeFolder()
+        public void RelativePagePathUsesRootFolders()
         {
-            Assert.Equal("wiki\\concepts\\a.md", KnowledgeSlug.RelativeWikiPath(KnowledgePageType.Concept, "a"));
-            Assert.Equal("wiki\\overview.md", KnowledgeSlug.RelativeWikiPath(KnowledgePageType.Overview, "overview"));
-            Assert.Equal("wiki\\templates\\weekly.md", KnowledgeSlug.RelativeWikiPath(KnowledgePageType.Template, "weekly"));
+            Assert.Equal("wiki\\a.md", KnowledgeSlug.RelativePagePath(KnowledgePageType.Concept, "a"));
+            Assert.Equal("wiki\\overview.md", KnowledgeSlug.RelativePagePath(KnowledgePageType.Overview, "overview"));
+            Assert.Equal("wiki\\weekly.md", KnowledgeSlug.RelativePagePath(KnowledgePageType.Template, "weekly"));
+            Assert.Equal("entities\\acme.md", KnowledgeSlug.RelativePagePath(KnowledgePageType.Entity, "acme"));
+            Assert.Equal("queries\\how-to.md", KnowledgeSlug.RelativePagePath(KnowledgePageType.Query, "how-to"));
         }
     }
 

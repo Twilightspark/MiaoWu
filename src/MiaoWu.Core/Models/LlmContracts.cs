@@ -61,7 +61,8 @@ namespace MiaoWu.Core.Models
             foreach (LlmContent content in Content)
             {
                 if (content != null
-                    && string.Equals(content.Type, "text", StringComparison.Ordinal))
+                    && (string.Equals(content.Type, "text", StringComparison.Ordinal)
+                        || string.Equals(content.Type, "toolResult", StringComparison.Ordinal)))
                 {
                     builder.Append(content.Text);
                 }

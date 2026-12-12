@@ -30,6 +30,15 @@
   <data name="ToggleRightPaneExpand" xml:space="preserve">
     <value>展开右栏</value>
   </data>
+  <data name="CloseRightPane" xml:space="preserve">
+    <value>关闭右侧栏</value>
+  </data>
+  <data name="ToggleRightPaneFullScreen" xml:space="preserve">
+    <value>全屏</value>
+  </data>
+  <data name="ToggleRightPaneExitFullScreen" xml:space="preserve">
+    <value>退出全屏</value>
+  </data>
   <data name="Workspace" xml:space="preserve">
     <value>工作区</value>
   </data>
@@ -117,36 +126,6 @@
   <data name="PersonalKnowledgeHint" xml:space="preserve">
     <value>个人知识：跨会话、跨工作区的长期事实库</value>
   </data>
-  <data name="KnowledgeSearchHint" xml:space="preserve">
-    <value>搜索标题、摘要或全文</value>
-  </data>
-  <data name="KnowledgeImport" xml:space="preserve">
-    <value>导入</value>
-  </data>
-  <data name="KnowledgeOrganize" xml:space="preserve">
-    <value>整理</value>
-  </data>
-  <data name="KnowledgeLint" xml:space="preserve">
-    <value>体检</value>
-  </data>
-  <data name="KnowledgeCloseTooltip" xml:space="preserve">
-    <value>关闭个人知识</value>
-  </data>
-  <data name="KnowledgeActions" xml:space="preserve">
-    <value>个人知识操作</value>
-  </data>
-  <data name="KnowledgeTemplates" xml:space="preserve">
-    <value>从模板生成</value>
-  </data>
-  <data name="KnowledgeImportTitle" xml:space="preserve">
-    <value>导入来源</value>
-  </data>
-  <data name="KnowledgeSettingsMenu" xml:space="preserve">
-    <value>知识设置</value>
-  </data>
-  <data name="KnowledgeOpenFolder" xml:space="preserve">
-    <value>打开知识库文件夹</value>
-  </data>
   <data name="KnowledgeChangeRoot" xml:space="preserve">
     <value>更改</value>
   </data>
@@ -164,18 +143,6 @@
   </data>
   <data name="KnowledgeArchive" xml:space="preserve">
     <value>从会话归档</value>
-  </data>
-  <data name="KnowledgeFilterAutomation" xml:space="preserve">
-    <value>知识页筛选</value>
-  </data>
-  <data name="KnowledgeTabsAutomation" xml:space="preserve">
-    <value>知识详情页签</value>
-  </data>
-  <data name="KnowledgeLintReport" xml:space="preserve">
-    <value>体检报告</value>
-  </data>
-  <data name="KnowledgeSearch" xml:space="preserve">
-    <value>搜索</value>
   </data>
   <data name="ScheduledTasksHint" xml:space="preserve">
     <value>定时任务：按计划把消息投递到会话</value>
@@ -414,8 +381,17 @@
   <data name="DocumentScrollAutomation" xml:space="preserve">
     <value>文档正文</value>
   </data>
-  <data name="RightPaneEmptyAutomation" xml:space="preserve">
-    <value>右栏空白页</value>
+  <data name="StartPageAutomation" xml:space="preserve">
+    <value>右栏开始页</value>
+  </data>
+  <data name="StartPageTitle" xml:space="preserve">
+    <value>工作台</value>
+  </data>
+  <data name="StartTabTitle" xml:space="preserve">
+    <value>开始</value>
+  </data>
+  <data name="OpenStartTooltip" xml:space="preserve">
+    <value>开始页</value>
   </data>
   <data name="RightPaneOpenFiles" xml:space="preserve">
     <value>查看文件</value>
@@ -435,14 +411,50 @@
   <data name="RightPaneOpenVersionsHint" xml:space="preserve">
     <value>查看工作区的版本记录</value>
   </data>
-  <data name="RightPaneStartTitle" xml:space="preserve">
-    <value>工作台</value>
-  </data>
   <data name="RightPaneStartIntro" xml:space="preserve">
-    <value>把当前工作区的文件、命令与历史摊在同一张桌上。</value>
+    <value>把工作区的文件、命令、历史与知识摊在同一张桌上。</value>
   </data>
   <data name="RightPaneNoWorkspace" xml:space="preserve">
     <value>请先在左栏选择或新建一个工作区。</value>
+  </data>
+  <data name="RightPaneOpenGraph" xml:space="preserve">
+    <value>知识图谱</value>
+  </data>
+  <data name="RightPaneOpenGraphHint" xml:space="preserve">
+    <value>把知识库页面与内链画成一张图</value>
+  </data>
+  <data name="KnowledgeGraphTitle" xml:space="preserve">
+    <value>知识图谱</value>
+  </data>
+  <data name="KnowledgeGraphMetaFormat" xml:space="preserve">
+    <value>{0} 个页面 · {1} 条连接 · {2} 个未解析 · {3} 个孤立页</value>
+  </data>
+  <data name="KnowledgeGraphEmpty" xml:space="preserve">
+    <value>知识库还没有可展示的页面。先用知识工具导入或新建页面。</value>
+  </data>
+  <data name="KnowledgeGraphUnavailable" xml:space="preserve">
+    <value>知识库当前不可用。请在「设置 → 通用 → 知识库」检查开关与知识位置。</value>
+  </data>
+  <data name="KnowledgeGraphErrorFormat" xml:space="preserve">
+    <value>读取知识图谱失败：{0}</value>
+  </data>
+  <data name="KnowledgeGraphHint" xml:space="preserve">
+    <value>滚轮缩放 · 拖动空白处平移 · 点击节点打开页面</value>
+  </data>
+  <data name="KnowledgeGraphAutomation" xml:space="preserve">
+    <value>知识库连接图</value>
+  </data>
+  <data name="KnowledgeGraphRefresh" xml:space="preserve">
+    <value>刷新图谱</value>
+  </data>
+  <data name="KnowledgeGraphTrimmedFormat" xml:space="preserve">
+    <value>仅显示连接最多的 {0} 个页面，另有 {1} 个未显示。</value>
+  </data>
+  <data name="KnowledgeGraphMissingLegend" xml:space="preserve">
+    <value>空心虚线节点是还没建页面的内链目标</value>
+  </data>
+  <data name="KnowledgeGraphMissingType" xml:space="preserve">
+    <value>未解析</value>
   </data>
   <data name="FileBrowserTitle" xml:space="preserve">
     <value>文件</value>
@@ -458,6 +470,21 @@
   </data>
   <data name="FileBrowserAutomation" xml:space="preserve">
     <value>工作区文件</value>
+  </data>
+  <data name="OpenWithDefault" xml:space="preserve">
+    <value>（默认）</value>
+  </data>
+  <data name="OpenWithReveal" xml:space="preserve">
+    <value>显示文件位置</value>
+  </data>
+  <data name="OpenWithMenu" xml:space="preserve">
+    <value>选择打开方式</value>
+  </data>
+  <data name="OpenWithUse" xml:space="preserve">
+    <value>用 {0} 打开</value>
+  </data>
+  <data name="OpenWithFailed" xml:space="preserve">
+    <value>打开失败，请确认文件仍然存在，或换一种打开方式。</value>
   </data>
   <data name="TerminalTitle" xml:space="preserve">
     <value>终端</value>

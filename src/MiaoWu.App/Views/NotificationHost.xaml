@@ -194,6 +194,22 @@
                                             Command="{Binding DenyCommand}" />
                                 </StackPanel>
 
+                                <!-- 电脑操作会话确认：独立于工具审批，只有允许本会话 / 拒绝。 -->
+                                <StackPanel Grid.Row="2"
+                                            Margin="22,8,0,0"
+                                            Orientation="Horizontal"
+                                            Visibility="{Binding ShowComputerConsentActions, Converter={StaticResource BoolToVisibility}}">
+                                    <Button Content="允许本会话"
+                                            Style="{StaticResource Button.Primary}"
+                                            Command="{Binding AllowComputerConsentCommand}"
+                                            AutomationProperties.Name="允许本会话操作桌面" />
+                                    <Button Margin="6,0,0,0"
+                                            Content="拒绝"
+                                            Style="{StaticResource Button.Ghost}"
+                                            Command="{Binding DenyComputerConsentCommand}"
+                                            AutomationProperties.Name="拒绝本会话操作桌面" />
+                                </StackPanel>
+
                                 <!-- 提问：选项即动作（多选时先切换选中、再点“确认”）；选项下面是
                                      始终可用的手动输入，选项覆盖不了答案时直接写一句提交。 -->
                                 <StackPanel Grid.Row="2"

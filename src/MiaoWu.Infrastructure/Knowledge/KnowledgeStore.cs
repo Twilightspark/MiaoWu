@@ -142,9 +142,10 @@ namespace MiaoWu.Infrastructure.Knowledge
         /// <summary>单个页面文件的字节上限（docs/01 §15）。</summary>
         public const int MaxPageBytes = 64 * 1024;
 
-        private static readonly string[] WikiFolders =
+        /// <summary>页面目录：wiki 内允许任意嵌套；实体与问答各有固定根目录。</summary>
+        private static readonly string[] PageFolders =
         {
-            "sources", "entities", "concepts", "comparisons", "syntheses", "queries", "templates"
+            KnowledgeSlug.WikiFolder, KnowledgeSlug.EntitiesFolder, KnowledgeSlug.QueriesFolder
         };
 
         private readonly object _gate = new object();
@@ -180,6 +181,24 @@ namespace MiaoWu.Infrastructure.Knowledge
         public string RawPath
         {
             get { return Path.Combine(RootPath, "raw"); }
+        }
+
+        /// <summary>根目录下的实体页目录（与 wiki 互链）。</summary>
+        public string EntitiesPath
+        {
+            get { return Path.Combine(RootPath, KnowledgeSlug.EntitiesFolder); }
+        }
+
+        /// <summary>根目录下的问答页目录。</summary>
+        public string QueriesPath
+        {
+            get { return Path.Combine(RootPath, KnowledgeSlug.QueriesFolder); }
+        }
+
+        /// <summary>根目录下的用户模板目录：只存放、不扫描、不索引。</summary>
+        public string TemplatePath
+        {
+            get { return Path.Combine(RootPath, KnowledgeSlug.TemplateFolder); }
         }
 
         public string StatePath
@@ -235,11 +254,12 @@ namespace MiaoWu.Infrastructure.Knowledge
                 {
                     Directory.CreateDirectory(RootPath);
                     Directory.CreateDirectory(WikiPath);
-                    for (int i = 0; i < WikiFolders.Length; i++)
+                    for (int i = 0; i < PageFolders.Length; i++)
                     {
-                        Directory.CreateDirectory(Path.Combine(WikiPath, WikiFolders[i]));
+                        Directory.CreateDirectory(Path.Combine(RootPath, PageFolders[i]));
                     }
 
+                    Directory.CreateDirectory(TemplatePath);
                     Directory.CreateDirectory(RawPath);
                     Directory.CreateDirectory(Path.Combine(StatePath, "jobs"));
                     Directory.CreateDirectory(Path.Combine(StatePath, "lint"));
@@ -373,27 +393,32 @@ namespace MiaoWu.Infrastructure.Knowledge
         }
 
         /// <summary>
-        /// 扫描 <c>wiki</c> 下全部知识页。索引、日志与语义体检报告（<c>lint-*.md</c>）不是页面，
+        /// 扫描 <c>wiki</c>（允许任意嵌套）、<c>entities</c>、<c>queries</c> 下的全部知识页；
+        /// <c>template</c> 只存放不扫描。索引、日志与语义体检报告（<c>lint-*.md</c>）不是页面，
         /// 一律跳过；坏页不抛出，返回带 <see cref="KnowledgePage.FrontMatterError"/> 的对象。
         /// </summary>
         public List<KnowledgePage> ScanPages()
         {
             var pages = new List<KnowledgePage>();
-            if (!Directory.Exists(WikiPath))
-            {
-                return pages;
-            }
 
-            IEnumerable<string> files;
-            try
+            var files = new List<string>();
+            string[] roots = { WikiPath, EntitiesPath, QueriesPath };
+            foreach (string root in roots)
             {
-                files = Directory.EnumerateFiles(WikiPath, "*.md", SearchOption.AllDirectories);
-            }
-            catch (Exception exception) when (
-                exception is IOException || exception is UnauthorizedAccessException)
-            {
-                Log("扫描页面失败：" + exception.Message);
-                return pages;
+                if (!Directory.Exists(root))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    files.AddRange(Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories));
+                }
+                catch (Exception exception) when (
+                    exception is IOException || exception is UnauthorizedAccessException)
+                {
+                    Log("扫描页面失败（" + root + "）：" + exception.Message);
+                }
             }
 
             foreach (string file in files)
@@ -604,70 +629,6 @@ namespace MiaoWu.Infrastructure.Knowledge
             return now.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         }
 
-        /// <summary>
-        /// 删除只由页面 UI 触发：把文件移进 <c>.trash\&lt;stamp&gt;\</c>。工具不暴露删除。
-        /// </summary>
-        public bool MoveToTrash(string pageId, out string detail)
-        {
-            detail = null;
-            if (string.IsNullOrWhiteSpace(pageId))
-            {
-                detail = "页面 id 为空。";
-                return false;
-            }
-
-            KnowledgePage page = null;
-            foreach (KnowledgePage candidate in ScanPages())
-            {
-                if (string.Equals(candidate.Id, pageId.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    page = candidate;
-                    break;
-                }
-            }
-
-            if (page == null || string.IsNullOrWhiteSpace(page.RelativePath))
-            {
-                detail = "找不到页面：" + pageId;
-                return false;
-            }
-
-            PathSandboxResult resolved = Resolve(page.RelativePath, PathAccessKind.File, false);
-            if (!resolved.IsAllowed)
-            {
-                detail = resolved.Detail;
-                return false;
-            }
-
-            try
-            {
-                string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-                string directory = Path.Combine(TrashPath, stamp);
-                Directory.CreateDirectory(directory);
-                string target = Path.Combine(directory, Path.GetFileName(resolved.NormalizedPath));
-                int suffix = 1;
-                while (File.Exists(target))
-                {
-                    target = Path.Combine(
-                        directory,
-                        Path.GetFileNameWithoutExtension(resolved.NormalizedPath)
-                        + "-" + suffix.ToString(CultureInfo.InvariantCulture)
-                        + Path.GetExtension(resolved.NormalizedPath));
-                    suffix++;
-                }
-
-                File.Move(resolved.NormalizedPath, target);
-                detail = "已移到回收站：" + target;
-                return true;
-            }
-            catch (Exception exception) when (
-                exception is IOException || exception is UnauthorizedAccessException)
-            {
-                detail = "移到回收站失败：" + exception.Message;
-                return false;
-            }
-        }
-
         /// <summary>列出 raw 下的全部文件（相对知识根、反斜杠）。</summary>
         public List<string> EnumerateRawFiles()
         {
@@ -863,12 +824,6 @@ namespace MiaoWu.Infrastructure.Knowledge
 
             root["ignore"] = items;
             WriteText(".state\\lint-ignore.json", JsonWriter.WriteIndented(root) + "\n", false);
-        }
-
-        /// <summary>读回一次编译任务记录；不存在返回空串。</summary>
-        public string ReadJob(string jobId)
-        {
-            return ReadTextOrEmpty(".state\\jobs\\" + SafeFileName(jobId) + ".json");
         }
 
         /// <summary>写编译任务记录（断点 / 用量）。</summary>

@@ -118,10 +118,10 @@ namespace MiaoWu.Tests.Agents
 
             await SendAsync(session, "改一下");
             await WaitUntilAsync(
-                () => sink.Events.OfType<TurnChangesReadyEvent>().Any(),
+                () => sink.Snapshot().OfType<TurnChangesReadyEvent>().Any(),
                 "没有发布改动事件。");
 
-            TurnChangesReadyEvent ready = sink.Events.OfType<TurnChangesReadyEvent>().LastOrDefault();
+            TurnChangesReadyEvent ready = sink.Snapshot().OfType<TurnChangesReadyEvent>().LastOrDefault();
             Assert.NotNull(ready);
             Assert.Equal(1, ready.Changes.Turn);
 
@@ -147,7 +147,7 @@ namespace MiaoWu.Tests.Agents
 
             await SendAsync(session, "看一下");
 
-            Assert.DoesNotContain(sink.Events, e => e is TurnChangesReadyEvent);
+            Assert.DoesNotContain(sink.Snapshot(), e => e is TurnChangesReadyEvent);
             Assert.Empty(session.Snapshot().TurnChanges);
         }
 
@@ -263,6 +263,18 @@ namespace MiaoWu.Tests.Agents
                 lock (Events)
                 {
                     Events.Add(evt);
+                }
+            }
+
+            /// <summary>
+            /// 事件由会话线程追加；测试线程要枚举时先拿一份副本，否则会撞上
+            /// “集合已修改”的竞态（全量测试并行时更容易触发）。
+            /// </summary>
+            public IReadOnlyList<AgentEvent> Snapshot()
+            {
+                lock (Events)
+                {
+                    return Events.ToArray();
                 }
             }
         }

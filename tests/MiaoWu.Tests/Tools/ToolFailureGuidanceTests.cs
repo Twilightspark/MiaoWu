@@ -34,6 +34,24 @@ namespace MiaoWu.Tests.Tools
             string missingPath = ToolFailureGuidance.For(Failure("read", "not_found", "路径不存在：a.txt"), 1);
             Assert.Contains("glob", missingPath);
 
+            string binary = ToolFailureGuidance.For(Failure("read", "binary_file", "二进制文件。"), 1);
+            Assert.Contains("read_image", binary);
+
+            string imageModel = ToolFailureGuidance.For(
+                Failure(ToolNames.ReadImage, "image_unsupported_model", "模型不支持图片。"),
+                1);
+            Assert.Contains("支持图片的模型", imageModel);
+
+            string imageFormat = ToolFailureGuidance.For(
+                Failure(ToolNames.ReadImage, "image_unsupported_format", "不支持的格式。"),
+                1);
+            Assert.Contains("PNG", imageFormat);
+
+            string imageSize = ToolFailureGuidance.For(
+                Failure(ToolNames.ReadImage, "image_too_large", "图片太大。"),
+                1);
+            Assert.Contains("缩小", imageSize);
+
             string denied = ToolFailureGuidance.For(
                 ToolResult.Failure(Call("write"), ToolResultStatus.Denied, "approval_denied", "用户拒绝。"),
                 1);

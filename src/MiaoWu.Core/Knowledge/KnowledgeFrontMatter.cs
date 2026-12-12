@@ -75,24 +75,6 @@ namespace MiaoWu.Core.Knowledge
             Lists.Remove(key);
         }
 
-        public void SetList(string key, IEnumerable<string> values)
-        {
-            var list = new List<string>();
-            if (values != null)
-            {
-                foreach (string value in values)
-                {
-                    if (!string.IsNullOrWhiteSpace(value))
-                    {
-                        list.Add(value.Trim());
-                    }
-                }
-            }
-
-            Lists[key] = list;
-            Scalars.Remove(key);
-        }
-
         /// <summary>解析整份页面文本。分会失败时仍尽量返回可用信息并把原因写进 <see cref="Errors"/>。</summary>
         public static KnowledgeFrontMatter Parse(string text)
         {

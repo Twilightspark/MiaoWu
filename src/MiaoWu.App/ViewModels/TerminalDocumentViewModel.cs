@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -31,12 +33,15 @@ namespace MiaoWu.App.ViewModels
         private readonly Func<PermissionMode> _permissionProvider;
         private readonly string _fallbackSessionId;
         private readonly Dispatcher _dispatcher;
+        private readonly List<string> _history = new List<string>();
 
         private CancellationTokenSource _runCancellation;
         private string _commandText = string.Empty;
         private string _statusText = Strings.TerminalReady;
-        private string _workspaceText = string.Empty;
-        private string _permissionText = string.Empty;
+        private string _promptText = "PS>";
+        private string _promptToolTip = "PS>";
+        private int _historyIndex;
+        private string _historyDraft = string.Empty;
         private bool _isRunning;
 
         public TerminalDocumentViewModel(
@@ -126,24 +131,55 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        public string WorkspaceText
+        /// <summary>命令行提示符，形如 <c>PS C:\work&gt;</c>；长路径压成 <c>D:\…\workspace</c>，完整路径在 tooltip。</summary>
+        public string PromptText
         {
-            get { return _workspaceText; }
-            private set { SetProperty(ref _workspaceText, value); }
+            get { return _promptText; }
+            private set { SetProperty(ref _promptText, value); }
         }
 
-        public string PermissionText
+        public string PromptToolTip
         {
-            get { return _permissionText; }
-            private set { SetProperty(ref _permissionText, value); }
+            get { return _promptToolTip; }
+            private set { SetProperty(ref _promptToolTip, value); }
         }
 
-        public string InputHint
+        /// <summary>↑ / ↓ 在本次页签的命令历史里移动；历史只留在内存。</summary>
+        public void PreviousCommand()
         {
-            get { return Strings.TerminalInputHint; }
+            if (_history.Count == 0)
+            {
+                return;
+            }
+
+            if (_historyIndex >= _history.Count)
+            {
+                _historyDraft = CommandText;
+                _historyIndex = _history.Count;
+            }
+
+            if (_historyIndex > 0)
+            {
+                _historyIndex--;
+                CommandText = _history[_historyIndex];
+            }
         }
 
-        /// <summary>页签重新选中时刷新工作区 / 权限提示；权限可能刚被输入框切过。</summary>
+        /// <summary>↓ 回到较新的历史；越过最新一条时恢复输入到一半的草稿。</summary>
+        public void NextCommand()
+        {
+            if (_history.Count == 0 || _historyIndex >= _history.Count)
+            {
+                return;
+            }
+
+            _historyIndex++;
+            CommandText = _historyIndex >= _history.Count
+                ? _historyDraft
+                : _history[_historyIndex];
+        }
+
+        /// <summary>页签重新选中时刷新提示符里的工作区路径。</summary>
         public override void OnActivated()
         {
             ResetHeader();
@@ -165,8 +201,30 @@ namespace MiaoWu.App.ViewModels
             }
 
             string command = CommandText.Trim();
+            Remember(command);
             CommandText = string.Empty;
             _ = RunAsync(command);
+        }
+
+        private void Remember(string command)
+        {
+            if (string.IsNullOrWhiteSpace(command))
+            {
+                return;
+            }
+
+            if (_history.Count == 0
+                || !string.Equals(_history[_history.Count - 1], command, StringComparison.Ordinal))
+            {
+                _history.Add(command);
+                if (_history.Count > 50)
+                {
+                    _history.RemoveAt(0);
+                }
+            }
+
+            _historyIndex = _history.Count;
+            _historyDraft = string.Empty;
         }
 
         private async Task RunAsync(string command)
@@ -178,7 +236,7 @@ namespace MiaoWu.App.ViewModels
                 return;
             }
 
-            Append("> " + command, TerminalLineKind.Command);
+            Append(PromptText + " " + command, TerminalLineKind.Command);
             IsRunning = true;
             _runCancellation = new CancellationTokenSource();
 
@@ -194,9 +252,6 @@ namespace MiaoWu.App.ViewModels
                 PermissionMode mode = _permissionProvider == null
                     ? PermissionMode.WorkspaceWrite
                     : PermissionPolicy.Normalize(_permissionProvider());
-                PermissionText = mode == PermissionMode.FullAccess
-                    ? Strings.TerminalFullAccessHint
-                    : Strings.TerminalSandboxedHint;
 
                 var call = new ToolCall
                 {
@@ -333,7 +388,7 @@ namespace MiaoWu.App.ViewModels
 
                 if (line.StartsWith("PowerShell · ", StringComparison.Ordinal))
                 {
-                    Append(line.Substring("PowerShell · ".Length), TerminalLineKind.Meta);
+                    // 调度器的执行环境摘要只给工具卡用；终端里保持命令 / 输出 / 提示符三段。
                     continue;
                 }
 
@@ -379,14 +434,35 @@ namespace MiaoWu.App.ViewModels
         private void ResetHeader()
         {
             Workspace workspace = CurrentWorkspace();
-            WorkspaceText = workspace == null ? Strings.TerminalNoWorkspace : workspace.Name;
+            if (workspace == null || string.IsNullOrWhiteSpace(workspace.Path))
+            {
+                PromptText = "PS>";
+                PromptToolTip = "PS>";
+                return;
+            }
 
-            PermissionMode mode = _permissionProvider == null
-                ? PermissionMode.WorkspaceWrite
-                : PermissionPolicy.Normalize(_permissionProvider());
-            PermissionText = mode == PermissionMode.FullAccess
-                ? Strings.TerminalFullAccessHint
-                : Strings.TerminalSandboxedHint;
+            PromptText = "PS " + CompactPath(workspace.Path) + ">";
+            PromptToolTip = "PS " + workspace.Path + ">";
+        }
+
+        /// <summary>提示符里只保留盘符与最后一级目录，避免长工作区路径把命令行挤出屏幕。</summary>
+        private static string CompactPath(string path)
+        {
+            string trimmed = (path ?? string.Empty).TrimEnd('\\', '/');
+            if (trimmed.Length <= 36)
+            {
+                return trimmed;
+            }
+
+            string root = Path.GetPathRoot(trimmed) ?? string.Empty;
+            string leaf = Path.GetFileName(trimmed);
+            if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(leaf))
+            {
+                return trimmed.Length <= 48 ? trimmed : trimmed.Substring(0, 47) + "…";
+            }
+
+            string compact = root + "…\\" + leaf;
+            return compact.Length <= 48 ? compact : trimmed.Substring(0, 47) + "…";
         }
 
         private Workspace CurrentWorkspace()

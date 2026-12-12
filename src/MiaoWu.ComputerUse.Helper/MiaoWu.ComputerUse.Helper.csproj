@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>MiaoWu.ComputerUse.Helper</RootNamespace>
+    <AssemblyName>MiaoWu.ComputerUse.Helper</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 不锁位数：x86 系统上以 32 位运行，x64 上以 64 位运行；helper 与主进程位数一致。 -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Win7 SP1 自带的 UIA 3.0 托管封装；都是 .NET Framework 程序集，不引入 NuGet。 -->
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
+    <Reference Include="Accessibility" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 复用 Core 的模型与 Infrastructure 的手写 JSON（与主进程同一套序列化）。 -->
+    <ProjectReference Include="..\MiaoWu.Core\MiaoWu.Core.csproj" />
+    <ProjectReference Include="..\MiaoWu.Infrastructure\MiaoWu.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

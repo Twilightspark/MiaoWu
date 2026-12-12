@@ -8,6 +8,7 @@ using MiaoWu.App.Mvvm;
 using MiaoWu.App.Resources;
 using MiaoWu.App.Services;
 using MiaoWu.Core.Abstractions;
+using MiaoWu.Core.Knowledge;
 using MiaoWu.Core.Sessions;
 using MiaoWu.Core.Workspaces;
 
@@ -32,10 +33,10 @@ namespace MiaoWu.App.ViewModels
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private WorkspaceItemViewModel _activeWorkspace;
+        private readonly WorkspaceItemViewModel _knowledge;
         private string _inlineError;
         private bool _isSchedulesOpen;
         private bool _isMarketOpen;
-        private bool _isKnowledgeOpen;
         private bool _isKnowledgeEnabled = true;
         private bool _hasKnowledgeAttention;
 
@@ -49,7 +50,8 @@ namespace MiaoWu.App.ViewModels
             IDialogService dialogs,
             WorkspaceCollection collection,
             DateTime now,
-            UpdateCoordinator updates = null)
+            UpdateCoordinator updates = null,
+            Workspace knowledgeWorkspace = null)
         {
             _sessionCatalog = sessionCatalog ?? throw new ArgumentNullException(nameof(sessionCatalog));
             _fileCatalog = fileCatalog ?? throw new ArgumentNullException(nameof(fileCatalog));
@@ -82,6 +84,20 @@ namespace MiaoWu.App.ViewModels
                 AttachWorkspaceItem(item);
                 item.LoadSessionCount();
                 _workspaces.Add(item);
+            }
+
+            // 知识库是固定入口：不进工作区列表、不写 workspaces.json，
+            // 但复用工作区的会话 / 文件两套行与中右栏绑定。文件视图只看 wiki 目录内部
+            // （entities / queries / raw / template / .state 等都不进左栏）。
+            if (knowledgeWorkspace != null)
+            {
+                _knowledge = new WorkspaceItemViewModel(
+                    this,
+                    knowledgeWorkspace,
+                    _sessionCatalog,
+                    _fileCatalog,
+                    Path.Combine(knowledgeWorkspace.Path, KnowledgeSlug.WikiFolder));
+                AttachWorkspaceItem(_knowledge);
             }
 
             WorkspaceItemViewModel target = _workspaces.FirstOrDefault(
@@ -129,7 +145,7 @@ namespace MiaoWu.App.ViewModels
         /// <summary>用户点击“定时任务”。由主壳打开整页任务页。</summary>
         public event EventHandler ScheduledTasksRequested;
 
-        /// <summary>用户点击“个人知识”。由主壳打开整页知识页。</summary>
+        /// <summary>用户点击“个人知识”。由主壳展开知识库上下文（会话 / 文件树）。</summary>
         public event EventHandler PersonalKnowledgeRequested;
 
         /// <summary>活动工作区的选中会话变化（含首次加载与新建后选中）。</summary>
@@ -182,6 +198,11 @@ namespace MiaoWu.App.ViewModels
             {
                 item.RefreshSessionActivity();
             }
+
+            if (_knowledge != null)
+            {
+                _knowledge.RefreshSessionActivity();
+            }
         }
 
         public ObservableCollection<WorkspaceItemViewModel> Workspaces
@@ -221,10 +242,92 @@ namespace MiaoWu.App.ViewModels
             get { return _isMarketOpen; }
         }
 
-        /// <summary>个人知识整页是否打开；左栏入口据此显示选中态。</summary>
+        /// <summary>个人知识入口展开的固定行（不进工作区列表）。</summary>
+        public WorkspaceItemViewModel Knowledge
+        {
+            get { return _knowledge; }
+        }
+
+        /// <summary>知识库当前是否是活动上下文（中右栏随之绑定知识库工作区）。</summary>
+        public bool IsKnowledgeActive
+        {
+            get { return _knowledge != null && ReferenceEquals(_activeWorkspace, _knowledge); }
+        }
+
+        /// <summary>个人知识入口是否处于选中态。</summary>
         public bool IsKnowledgeOpen
         {
-            get { return _isKnowledgeOpen; }
+            get { return IsKnowledgeActive; }
+        }
+
+        /// <summary>展开知识库上下文：收起全部工作区，中右栏复用会话与文档面板。</summary>
+        public void ActivateKnowledge()
+        {
+            if (_knowledge == null)
+            {
+                return;
+            }
+
+            WorkspacePolicy.ExpandOnly(_workspaces.Select(w => w.Model), null);
+            foreach (WorkspaceItemViewModel item in _workspaces)
+            {
+                item.RefreshExpansion();
+            }
+
+            _knowledge.Model.IsExpanded = true;
+            _knowledge.RefreshExpansion();
+            _activeWorkspace = _knowledge;
+            try
+            {
+                // 知识根同时是工作区：第一次展开就把 .miaowu 的保留目录建出来。
+                _sessionCatalog.EnsureWorkspace(_knowledge.Model);
+            }
+            catch (Exception)
+            {
+                // 只读盘 / 权限不足时退回“空会话”，错误由内联错误条承担。
+            }
+
+            _knowledge.EnsureSessionsLoaded();
+            if (_knowledge.IsFilesView)
+            {
+                _knowledge.EnsureTreeLoaded();
+            }
+
+            InlineError = null;
+            OnPropertyChanged(nameof(ActiveWorkspace));
+            OnPropertyChanged(nameof(HasActiveWorkspace));
+            OnPropertyChanged(nameof(ActiveSessionId));
+            OnPropertyChanged(nameof(CanCreateSession));
+            OnPropertyChanged(nameof(IsKnowledgeActive));
+            OnPropertyChanged(nameof(IsKnowledgeOpen));
+            RaiseStateChanged();
+            RaiseSessionSelectionChanged();
+        }
+
+        /// <summary>收起知识库上下文并把活动上下文清空（回到未选工作区）。</summary>
+        public void CollapseKnowledge()
+        {
+            if (_knowledge == null)
+            {
+                return;
+            }
+
+            _knowledge.Model.IsExpanded = false;
+            _knowledge.RefreshExpansion();
+            if (ReferenceEquals(_activeWorkspace, _knowledge))
+            {
+                _activeWorkspace = null;
+            }
+
+            InlineError = null;
+            OnPropertyChanged(nameof(ActiveWorkspace));
+            OnPropertyChanged(nameof(HasActiveWorkspace));
+            OnPropertyChanged(nameof(ActiveSessionId));
+            OnPropertyChanged(nameof(CanCreateSession));
+            OnPropertyChanged(nameof(IsKnowledgeActive));
+            OnPropertyChanged(nameof(IsKnowledgeOpen));
+            RaiseStateChanged();
+            RaiseSessionSelectionChanged();
         }
 
         /// <summary>有未处理体检结果时，个人知识入口图标右侧显示 6px 琥珀点。</summary>
@@ -250,8 +353,8 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(IsKnowledgeEnabled));
         }
 
-        /// <summary>主壳在页面切换后同步三个整页入口的选中态。</summary>
-        public void SetPageStates(bool schedulesOpen, bool marketOpen, bool knowledgeOpen)
+        /// <summary>主壳在页面切换后同步两个整页入口的选中态。</summary>
+        public void SetPageStates(bool schedulesOpen, bool marketOpen)
         {
             if (_isSchedulesOpen != schedulesOpen)
             {
@@ -264,15 +367,9 @@ namespace MiaoWu.App.ViewModels
                 _isMarketOpen = marketOpen;
                 OnPropertyChanged(nameof(IsMarketOpen));
             }
-
-            if (_isKnowledgeOpen != knowledgeOpen)
-            {
-                _isKnowledgeOpen = knowledgeOpen;
-                OnPropertyChanged(nameof(IsKnowledgeOpen));
-            }
         }
 
-        /// <summary>主壳在知识页加载 / 体检后同步未处理发现的提醒点。</summary>
+        /// <summary>主壳读到体检摘要后同步未处理发现的提醒点。</summary>
         public void SetKnowledgeAttention(bool hasAttention)
         {
             if (_hasKnowledgeAttention == hasAttention)
@@ -395,9 +492,22 @@ namespace MiaoWu.App.ViewModels
         /// <summary>手风琴：展开指定工作区，其余收起；已展开的保持不动。</summary>
         public void ActivateWorkspace(WorkspaceItemViewModel workspace)
         {
+            if (ReferenceEquals(workspace, _knowledge))
+            {
+                ActivateKnowledge();
+                return;
+            }
+
             if (workspace == null || !_workspaces.Contains(workspace))
             {
                 return;
+            }
+
+            // 切回普通工作区时把知识库展开项收起来，背景选中态跟着消失。
+            if (_knowledge != null && _knowledge.Model.IsExpanded)
+            {
+                _knowledge.Model.IsExpanded = false;
+                _knowledge.RefreshExpansion();
             }
 
             WorkspacePolicy.ExpandOnly(_workspaces.Select(w => w.Model), workspace.Id);
@@ -419,19 +529,30 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(HasActiveWorkspace));
             OnPropertyChanged(nameof(ActiveSessionId));
             OnPropertyChanged(nameof(CanCreateSession));
+            OnPropertyChanged(nameof(IsKnowledgeActive));
+            OnPropertyChanged(nameof(IsKnowledgeOpen));
             RaiseStateChanged();
             RaiseSessionSelectionChanged();
         }
 
         /// <summary>
-        /// 取消工作区选中：收起全部工作区、清掉活动工作区与会话选中。
-        /// 能力市场是全局页面（不与当前工作区绑定），打开它时用这个把左栏恢复成“未选工作区”。
+        /// 取消工作区选中：收起全部工作区与知识库、清掉活动工作区与会话选中。
+        /// 能力市场 / 定时任务这类全局页面打开时用这个把左栏恢复成“未选工作区”。
         /// </summary>
         public void ClearActiveWorkspace()
         {
-            if (_activeWorkspace == null && !_workspaces.Any(item => item.Model.IsExpanded))
+            bool knowledgeExpanded = _knowledge != null && _knowledge.Model.IsExpanded;
+            if (_activeWorkspace == null
+                && !knowledgeExpanded
+                && !_workspaces.Any(item => item.Model.IsExpanded))
             {
                 return;
+            }
+
+            if (knowledgeExpanded)
+            {
+                _knowledge.Model.IsExpanded = false;
+                _knowledge.RefreshExpansion();
             }
 
             WorkspacePolicy.ExpandOnly(_workspaces.Select(w => w.Model), null);
@@ -446,6 +567,8 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(HasActiveWorkspace));
             OnPropertyChanged(nameof(ActiveSessionId));
             OnPropertyChanged(nameof(CanCreateSession));
+            OnPropertyChanged(nameof(IsKnowledgeActive));
+            OnPropertyChanged(nameof(IsKnowledgeOpen));
             RaiseStateChanged();
             RaiseSessionSelectionChanged();
         }
@@ -453,6 +576,20 @@ namespace MiaoWu.App.ViewModels
         /// <summary>单击工作区行：已展开的收起，其余展开（保持手风琴单选）。</summary>
         public void ToggleWorkspace(WorkspaceItemViewModel workspace)
         {
+            if (ReferenceEquals(workspace, _knowledge))
+            {
+                if (IsKnowledgeActive && _knowledge.Model.IsExpanded)
+                {
+                    CollapseKnowledge();
+                }
+                else
+                {
+                    ActivateKnowledge();
+                }
+
+                return;
+            }
+
             if (workspace == null || !_workspaces.Contains(workspace))
             {
                 return;
@@ -510,7 +647,8 @@ namespace MiaoWu.App.ViewModels
         /// <summary>在指定工作区新建会话：先激活该工作区，再走统一的 NewSessionRequested。</summary>
         public void NewSessionFor(WorkspaceItemViewModel workspace)
         {
-            if (workspace == null || !_workspaces.Contains(workspace))
+            if (!ReferenceEquals(workspace, _knowledge)
+                && (workspace == null || !_workspaces.Contains(workspace)))
             {
                 return;
             }

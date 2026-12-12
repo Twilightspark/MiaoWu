@@ -88,6 +88,7 @@ namespace MiaoWu.Core.Settings
             Context = new ContextSettings();
             Knowledge = new KnowledgeSettings();
             Subagents = new SubagentSettings();
+            ComputerUse = new MiaoWu.Core.ComputerUse.ComputerUseSettings();
             SkillsEnabled = true;
             ContextFilesEnabled = true;
             AutoTitle = true;
@@ -162,6 +163,9 @@ namespace MiaoWu.Core.Settings
         /// <summary>子智能体：开关、深度、容量、通知文案语言与单次任务正文上限。</summary>
         public SubagentSettings Subagents { get; set; }
 
+        /// <summary>电脑操作：全局开关、输入模式、截图质量与保留策略（docs/01 §17）。</summary>
+        public MiaoWu.Core.ComputerUse.ComputerUseSettings ComputerUse { get; set; }
+
         public bool SkillsEnabled { get; set; }
 
         public List<string> SkillPaths { get; set; }
@@ -235,6 +239,9 @@ namespace MiaoWu.Core.Settings
                 Context = Context == null ? new ContextSettings() : Context.Clone(),
                 Knowledge = Knowledge == null ? new KnowledgeSettings() : Knowledge.Clone(),
                 Subagents = Subagents == null ? new SubagentSettings() : Subagents.Clone(),
+                ComputerUse = ComputerUse == null
+                    ? new MiaoWu.Core.ComputerUse.ComputerUseSettings()
+                    : ComputerUse.Clone(),
                 SkillsEnabled = SkillsEnabled,
                 SkillPaths = SkillPaths == null ? null : new List<string>(SkillPaths),
                 ContextFilesEnabled = ContextFilesEnabled,
@@ -286,6 +293,7 @@ namespace MiaoWu.Core.Settings
             value.Context = ContextSettings.Normalize(value.Context);
             value.Knowledge = KnowledgeSettings.Normalize(value.Knowledge);
             value.Subagents = SubagentSettings.Normalize(value.Subagents);
+            value.ComputerUse = MiaoWu.Core.ComputerUse.ComputerUseSettings.Normalize(value.ComputerUse);
 
             if (value.SkillPaths == null)
             {

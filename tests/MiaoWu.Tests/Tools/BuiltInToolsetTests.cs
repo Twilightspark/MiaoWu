@@ -75,8 +75,9 @@ namespace MiaoWu.Tests.Tools
                 names.Add(tools[i].Name);
             }
 
-            Assert.Equal(19, names.Count);
+            Assert.Equal(20, names.Count);
             Assert.Contains(ToolNames.Read, names);
+            Assert.Contains(ToolNames.ReadImage, names);
             Assert.Contains(ToolNames.Write, names);
             Assert.Contains(ToolNames.Edit, names);
             Assert.Contains(ToolNames.Glob, names);
@@ -155,12 +156,13 @@ namespace MiaoWu.Tests.Tools
             var provider = new BuiltInToolDefinitionProvider(_registry);
             IReadOnlyList<ToolDefinition> definitions = provider.GetDefinitions();
 
-            Assert.Equal(19, definitions.Count);
+            Assert.Equal(20, definitions.Count);
             for (int i = 0; i < definitions.Count; i++)
             {
                 ToolDefinition definition = definitions[i];
                 // DSH 的宿主面/网络/目标/提问工具名带下划线，其余模型工具名不带。
                 if (definition.Name != ToolNames.WorkingDirectory
+                    && definition.Name != ToolNames.ReadImage
                     && definition.Name != ToolNames.WebFetch
                     && definition.Name != ToolNames.WebSearch
                     && definition.Name != ToolNames.CreateGoal
@@ -177,6 +179,11 @@ namespace MiaoWu.Tests.Tools
             }
 
             Assert.Contains(definitions, d => d.Name == ToolNames.Read && d.ParametersJson.Contains("\"offset\""));
+            Assert.Contains(
+                definitions,
+                d => d.Name == ToolNames.ReadImage
+                    && d.ParametersJson.Contains("\"required\":[\"path\"]")
+                    && d.ParametersJson.Contains("PNG"));
             Assert.Contains(definitions, d => d.Name == ToolNames.Grep && d.ParametersJson.Contains("\"pattern\""));
             Assert.Contains(definitions, d => d.Name == ToolNames.Glob && d.ParametersJson.Contains("\"limit\""));
             Assert.Contains(definitions, d => d.Name == ToolNames.Edit && d.ParametersJson.Contains("\"old_string\""));

@@ -15,6 +15,7 @@ namespace MiaoWu.App.Services
         private readonly ToolStripMenuItem _showItem;
         private readonly ToolStripMenuItem _newSessionItem;
         private readonly ToolStripMenuItem _petItem;
+        private readonly ToolStripMenuItem _stopComputerUseItem;
 
         /// <summary>
         /// 最近一条气泡的点击动作。不在 BalloonTipClosed 里清：新气泡顶掉旧气泡时，
@@ -60,6 +61,12 @@ namespace MiaoWu.App.Services
             };
             menu.Items.Add(_petItem);
 
+            // 电脑操作：关闭时禁用；停止与胶囊 / Ctrl+Alt+Shift+Q 等价。
+            _stopComputerUseItem = new ToolStripMenuItem("停止电脑操作");
+            _stopComputerUseItem.Enabled = false;
+            _stopComputerUseItem.Click += (sender, args) => Raise(StopComputerUseRequested);
+            menu.Items.Add(_stopComputerUseItem);
+
             menu.Items.Add(new ToolStripSeparator());
 
             var updateItem = new ToolStripMenuItem("检查更新");
@@ -90,6 +97,8 @@ namespace MiaoWu.App.Services
         public event EventHandler CheckUpdateRequested;
 
         public event EventHandler PetToggleRequested;
+
+        public event EventHandler StopComputerUseRequested;
 
         public event EventHandler ExitRequested;
 
@@ -134,6 +143,23 @@ namespace MiaoWu.App.Services
             try
             {
                 _petItem.Checked = enabled;
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>电脑操作关闭时把「停止电脑操作」置灰。</summary>
+        public void UpdateComputerUseEnabled(bool enabled)
+        {
+            if (_disposed || _stopComputerUseItem == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _stopComputerUseItem.Enabled = enabled;
             }
             catch (Exception)
             {

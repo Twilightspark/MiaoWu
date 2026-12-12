@@ -618,7 +618,7 @@ namespace MiaoWu.Infrastructure.Knowledge
             KnowledgePage sourcePage = book.FindById(sourceId);
             if (sourcePage == null)
             {
-                sourcePage = book.FindByPath(KnowledgeSlug.RelativeWikiPath(KnowledgePageType.Source, sha8));
+                sourcePage = book.FindByPath(KnowledgeSlug.RelativePagePath(KnowledgePageType.Source, sha8));
             }
 
             if (sourcePage == null)
@@ -633,7 +633,7 @@ namespace MiaoWu.Infrastructure.Knowledge
                     Review = KnowledgeReviewState.Approved,
                     Created = now,
                     Updated = now,
-                    RelativePath = KnowledgeSlug.RelativeWikiPath(KnowledgePageType.Source, sha8)
+                    RelativePath = KnowledgeSlug.RelativePagePath(KnowledgePageType.Source, sha8)
                 };
                 sourcePage.Tags.AddRange(rawTags);
                 sourcePage.Sources.Add(rawPath);
@@ -852,7 +852,7 @@ namespace MiaoWu.Infrastructure.Knowledge
                 Review = KnowledgeReviewState.Approved,
                 Created = now,
                 Updated = now,
-                RelativePath = KnowledgeSlug.RelativeWikiPath(type, slug)
+                RelativePath = KnowledgeSlug.RelativePagePath(type, slug)
             };
 
             page.Sources.Add(rawPath);

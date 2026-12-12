@@ -13,6 +13,7 @@ namespace MiaoWu.Core.Agents.Tools
         public static readonly IReadOnlyList<string> ReadOnlyToolNames = new[]
         {
             ToolNames.Read,
+            ToolNames.ReadImage,
             ToolNames.Glob,
             ToolNames.Grep,
             ToolNames.WebFetch,
@@ -29,7 +30,8 @@ namespace MiaoWu.Core.Agents.Tools
             ToolNames.KnowledgeRead,
             ToolNames.KnowledgeList,
             ToolNames.KnowledgeLint,
-            ToolNames.SettingsGet
+            ToolNames.SettingsGet,
+            ToolNames.ComputerState
         };
 
         /// <summary>计划模式下过滤工具声明；关闭时原样返回。</summary>

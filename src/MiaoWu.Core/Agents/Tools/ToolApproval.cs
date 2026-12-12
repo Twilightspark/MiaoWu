@@ -40,6 +40,12 @@ namespace MiaoWu.Core.Agents.Tools
 
         public string ToolName { get; set; }
 
+        /// <summary>
+        /// 会话授权的分组名（可为空）。多个工具共享一条“本次会话允许”时用它取代
+        /// <see cref="ToolName"/> 参与授权键。
+        /// </summary>
+        public string ApprovalGroup { get; set; }
+
         public ToolRisk Risk { get; set; }
 
         /// <summary>通知标题：通常是动作名（“写入文件”）；命令类工具可以用模型生成的一句话描述。</summary>
@@ -134,7 +140,7 @@ namespace MiaoWu.Core.Agents.Tools
 
         public ToolApprovalStatus Status { get; }
 
-        /// <summary>true 表示命中本会话已有的“始终允许”，没有弹通知。</summary>
+        /// <summary>true 表示命中本会话已有的“本会话允许”，没有弹通知。</summary>
         public bool ApprovedBySessionGrant { get; }
 
         public ToolApprovalTicket Ticket { get; }
@@ -150,12 +156,15 @@ namespace MiaoWu.Core.Agents.Tools
         }
     }
 
-    /// <summary>本会话内的一次“始终允许”。只对同一工具 + 同一 ScopeKey 生效。</summary>
+    /// <summary>本会话内的一次“本会话允许”。只对同一工具（或审批分组）+ 同一 ScopeKey 生效。</summary>
     public sealed class ToolApprovalGrant
     {
         public string SessionId { get; set; }
 
         public string ToolName { get; set; }
+
+        /// <summary>共享审批分组；为空时按 <see cref="ToolName"/> 匹配。</summary>
+        public string ApprovalGroup { get; set; }
 
         public string ScopeKey { get; set; }
 
@@ -237,7 +246,12 @@ namespace MiaoWu.Core.Agents.Tools
             lock (_gate)
             {
                 if (request.CanApproveForSession
-                    && FindGrantLocked(request.SessionId, request.ToolName, request.ScopeKey) != null)
+                    && FindGrantLocked(
+                        request.SessionId,
+                        string.IsNullOrWhiteSpace(request.ApprovalGroup)
+                            ? request.ToolName
+                            : request.ApprovalGroup,
+                        request.ScopeKey) != null)
                 {
                     var grantedTicket = new ToolApprovalTicket(request)
                     {
@@ -304,7 +318,7 @@ namespace MiaoWu.Core.Agents.Tools
                     if (effective == ToolApprovalOutcome.ApproveForSession
                         && !ticket.Request.CanApproveForSession)
                     {
-                        // 命令类工具不提供“始终允许”，静默降级为一次。
+                        // 命令类工具不提供“本会话允许”，静默降级为一次。
                         effective = ToolApprovalOutcome.ApproveOnce;
                     }
 
@@ -317,6 +331,7 @@ namespace MiaoWu.Core.Agents.Tools
                         {
                             SessionId = ticket.Request.SessionId,
                             ToolName = ticket.Request.ToolName,
+                            ApprovalGroup = ticket.Request.ApprovalGroup,
                             ScopeKey = NormalizeScopeKey(ticket.Request.ScopeKey),
                             GrantedAt = DateTimeOffset.UtcNow
                         };
@@ -497,7 +512,10 @@ namespace MiaoWu.Core.Agents.Tools
 
         private static string BuildGrantKey(ToolApprovalGrant grant)
         {
-            return BuildGrantKey(grant.SessionId, grant.ToolName, grant.ScopeKey);
+            return BuildGrantKey(
+                grant.SessionId,
+                string.IsNullOrWhiteSpace(grant.ApprovalGroup) ? grant.ToolName : grant.ApprovalGroup,
+                grant.ScopeKey);
         }
 
         private static string BuildGrantKey(string sessionId, string toolName, string scopeKey)

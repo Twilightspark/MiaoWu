@@ -288,6 +288,57 @@ namespace MiaoWu.Infrastructure.Tools
             return value.AsBoolean(fallback);
         }
 
+        /// <summary>读取可选数字（整数或小数）；缺省返回 null，类型不对抛参数异常。</summary>
+        public double? GetOptionalDouble(string name)
+        {
+            JsonValue value = _root.Get(name);
+            if (value == null || value.IsNull)
+            {
+                return null;
+            }
+
+            if (value.Kind != JsonKind.Number)
+            {
+                throw new ToolArgumentException(
+                    "invalid_arguments",
+                    "参数 " + name + " 必须是数字。");
+            }
+
+            return value.AsDouble(0);
+        }
+
+        /// <summary>读取可选的字符串数组；非字符串项直接忽略。</summary>
+        public List<string> GetOptionalStringArray(string name)
+        {
+            JsonValue value = _root.Get(name);
+            if (value == null || value.IsNull)
+            {
+                return null;
+            }
+
+            if (value.Kind != JsonKind.Array)
+            {
+                throw new ToolArgumentException(
+                    "invalid_arguments",
+                    "参数 " + name + " 必须是数组。");
+            }
+
+            var list = new List<string>(value.Items.Count);
+            foreach (JsonValue item in value.Items)
+            {
+                if (item != null && item.Kind == JsonKind.String)
+                {
+                    string text = item.AsString(null);
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        list.Add(text);
+                    }
+                }
+            }
+
+            return list;
+        }
+
         private static string Shorten(string text)
         {
             if (string.IsNullOrEmpty(text))

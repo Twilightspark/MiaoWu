@@ -14,6 +14,8 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <!-- 文件删除到回收站；Microsoft.VisualBasic 属于 .NET Framework 自带程序集。 -->
     <Reference Include="Microsoft.VisualBasic" />
+    <!-- read_image 用 GDI+ 解码 / 缩放图片；System.Drawing 属于 .NET Framework 自带程序集。 -->
+    <Reference Include="System.Drawing" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,6 +44,14 @@
     </EmbeddedResource>
     <EmbeddedResource Include="..\..\skills\miaowu\references\*.md">
       <LogicalName>MiaoWu.Presets.miaowu.references.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+
+    <!-- 电脑操作技能：工具说明、安全边界与常见流程；随应用默认激活到用户级。 -->
+    <EmbeddedResource Include="..\..\skills\computer-use\SKILL.md">
+      <LogicalName>MiaoWu.Presets.computer-use.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\skills\computer-use\references\*.md">
+      <LogicalName>MiaoWu.Presets.computer-use.references.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
 
     <!-- 通用写作 / 办公预设：内置但默认关闭（DefaultActive=false），只进技能池，

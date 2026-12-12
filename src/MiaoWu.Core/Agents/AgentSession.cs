@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -2485,9 +2487,12 @@ namespace MiaoWu.Core.Agents
             }
 
             bool hasDialogue = false;
+            HashSet<AgentContentBlock> elidedImages = ToolImageHistoryPolicy.SelectElided(
+                history,
+                ToolImageHistoryPolicy.MaxImagesPerGroup);
             for (int i = start; i < history.Count; i++)
             {
-                LlmMessage message = ToLlmMessage(history[i]);
+                LlmMessage message = ToLlmMessage(history[i], elidedImages);
                 if (message != null)
                 {
                     request.Messages.Add(message);
@@ -2863,7 +2868,9 @@ namespace MiaoWu.Core.Agents
             }
         }
 
-        private static LlmMessage ToLlmMessage(AgentMessage message)
+        private static LlmMessage ToLlmMessage(
+            AgentMessage message,
+            HashSet<AgentContentBlock> elidedImages)
         {
             if (message == null || message.Blocks == null || message.Blocks.Count == 0)
             {
@@ -2957,6 +2964,7 @@ namespace MiaoWu.Core.Agents
                         ToolName = message.ToolName
                     };
 
+                    bool elidedAny = false;
                     foreach (AgentContentBlock block in message.Blocks)
                     {
                         if (block != null && string.Equals(block.Type, "toolResult", StringComparison.Ordinal))
@@ -2972,8 +2980,46 @@ namespace MiaoWu.Core.Agents
                                 content += "\n\n[结果已截断]";
                             }
 
-                            llm.Content.Add(new LlmContent { Type = "text", Text = content });
+                            llm.Content.Add(new LlmContent { Type = "toolResult", Text = content });
                         }
+                        else if (block != null && string.Equals(block.Type, "toolImage", StringComparison.Ordinal))
+                        {
+                            if (elidedImages != null && elidedImages.Contains(block))
+                            {
+                                elidedAny = true;
+                                continue;
+                            }
+
+                            string data = ReadImageBase64(block.ImagePath);
+                            if (data == null)
+                            {
+                                llm.Content.Add(new LlmContent
+                                {
+                                    Type = "text",
+                                    Text = "[图片缓存已清理或不可读，本轮没有图片：" + (block.Caption ?? "工具图片") + "]"
+                                });
+                            }
+                            else
+                            {
+                                llm.Content.Add(new LlmContent
+                                {
+                                    Type = "image",
+                                    MimeType = block.MimeType ?? "image/jpeg",
+                                    Data = data
+                                });
+                            }
+                        }
+                    }
+
+                    if (elidedAny)
+                    {
+                        llm.Content.Add(new LlmContent
+                        {
+                            Type = "text",
+                            Text = "[较早的图片已裁剪：同一张图 / 同一窗口只保留最近 "
+                                + ToolImageHistoryPolicy.MaxImagesPerGroup.ToString(CultureInfo.InvariantCulture)
+                                + " 张，需要时重新读取。]"
+                        });
                     }
 
                     return llm.Content.Count == 0
@@ -2982,13 +3028,59 @@ namespace MiaoWu.Core.Agents
                             Role = "tool",
                             ToolCallId = message.ToolCallId,
                             ToolName = message.ToolName,
-                            Content = { new LlmContent { Type = "text", Text = "(空结果)" } }
+                            Content = { new LlmContent { Type = "toolResult", Text = "(空结果)" } }
                         }
                         : llm;
                 }
 
                 default:
                     return null;
+            }
+        }
+
+        /// <summary>
+        /// 把截图缓存读成 base64；文件缺失、超过 4 MB 或非图片时返回 null。
+        /// 只用于请求装配，绝不写回 JSONL。
+        /// </summary>
+        private static string ReadImageBase64(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length <= 0 || info.Length > 4 * 1024 * 1024)
+                {
+                    return null;
+                }
+
+                return Convert.ToBase64String(File.ReadAllBytes(path));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>当前模型是否声明支持图片；注册表缺失 / 解析失败时按“支持”处理，避免误丢截图。</summary>
+        private bool ModelSupportsImages()
+        {
+            try
+            {
+                if (_services.Models == null)
+                {
+                    return true;
+                }
+
+                ModelDescriptor model = _services.Models.Resolve(_providerId, _modelId);
+                return model == null || model.SupportsImages;
+            }
+            catch (Exception)
+            {
+                return true;
             }
         }
 
@@ -3385,14 +3477,45 @@ namespace MiaoWu.Core.Agents
                         + "（" + (result == null ? "?" : result.ErrorCode ?? "unknown") + "）");
             }
 
+            string toolContent = BuildToolContentForModel(result, consecutiveFailures);
+            bool modelSupportsImages = ModelSupportsImages();
+            if (result.Images != null && result.Images.Count > 0 && !modelSupportsImages)
+            {
+                toolContent += "\n[当前模型不支持图片：图片只保存在缓存里，模型只看到上面这段文字。]";
+            }
+
             AgentMessage toolMessage = AgentMessage.CreateToolResult(
                 NewId("m"),
                 call.Id,
                 call.Name,
-                BuildToolContentForModel(result, consecutiveFailures),
+                toolContent,
                 !result.IsSuccess,
                 result.Truncated,
                 result.FullOutputPath);
+
+            // 图片只存路径 / 哈希 / 尺寸；Data 留空，装配请求时才读盘转 base64。
+            if (result.Images != null && modelSupportsImages)
+            {
+                foreach (ToolImage image in result.Images)
+                {
+                    if (image == null || string.IsNullOrWhiteSpace(image.CachePath))
+                    {
+                        continue;
+                    }
+
+                    toolMessage.Blocks.Add(new AgentContentBlock
+                    {
+                        Type = "toolImage",
+                        MimeType = image.MimeType ?? "image/jpeg",
+                        ImagePath = image.CachePath,
+                        ImageSha256 = image.Sha256,
+                        ImageWidth = image.Width,
+                        ImageHeight = image.Height,
+                        Caption = image.Caption,
+                        ImageGroup = image.GroupKey
+                    });
+                }
+            }
 
             lock (_gate)
             {
@@ -3649,6 +3772,7 @@ namespace MiaoWu.Core.Agents
                 Goals = _options.Goals,
                 Subagents = _options.Subagents,
                 IsDelegatedChild = _options.IsDelegatedChild,
+                ModelSupportsImages = ModelSupportsImages,
                 CallId = call == null ? null : call.Id,
                 Now = Now
             };

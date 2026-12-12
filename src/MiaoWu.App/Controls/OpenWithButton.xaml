@@ -1,0 +1,81 @@
+<UserControl x:Class="MiaoWu.App.Controls.OpenWithButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             x:Name="Root"
+             Focusable="False"
+             Background="Transparent"
+             Visibility="Collapsed"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+
+    <!-- DSH 式分体按钮：左侧主按钮用默认程序打开，右侧窄箭头展开应用菜单。
+         高 24，发丝边、6 圆角；主按钮只放 14 的应用图标，箭头 10。 -->
+    <Border x:Name="Split"
+            Height="24"
+            Background="Transparent"
+            BorderBrush="{DynamicResource Brush.HairlineStrong}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource Radius.Button}"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="MainButton"
+                    Grid.Column="0"
+                    Width="26"
+                    Height="22"
+                    MinHeight="0"
+                    Padding="0"
+                    Style="{StaticResource Button.Base}"
+                    Click="OnMainClick"
+                    Focusable="True">
+                <Grid Width="14" Height="14">
+                    <Image x:Name="AppIcon"
+                           Width="14"
+                           Height="14"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Path x:Name="FallbackIcon"
+                          Width="14"
+                          Height="14"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.File}"
+                          Fill="{DynamicResource Brush.Text3}"
+                          Visibility="Collapsed" />
+                </Grid>
+            </Button>
+
+            <Border x:Name="Divider"
+                    Grid.Column="1"
+                    Width="1"
+                    Background="{DynamicResource Brush.Hairline}"
+                    SnapsToDevicePixels="True" />
+
+            <Button x:Name="ChevronButton"
+                    Grid.Column="2"
+                    Width="18"
+                    Height="22"
+                    MinHeight="0"
+                    Padding="0"
+                    Style="{StaticResource Button.Base}"
+                    Click="OnChevronClick"
+                    Focusable="True">
+                <Path Width="10"
+                      Height="10"
+                      Style="{StaticResource Icon}"
+                      Data="{StaticResource Ico.ChevronDown}"
+                      Fill="{DynamicResource Brush.Text3}" />
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>

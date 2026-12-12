@@ -104,6 +104,7 @@ namespace MiaoWu.Infrastructure.Storage
                 value.Language = UiLanguage.Normalize(GetString(ui, "language"));
                 value.Material = GetString(ui, "material");
                 value.Pet = ReadPet(ui.Get("pet"));
+                value.Editor = ReadEditor(ui.Get("editor"));
 
                 JsonValue tabs = ui.Get("tabs");
                 if (tabs != null && tabs.Kind == JsonKind.Array)
@@ -165,6 +166,19 @@ namespace MiaoWu.Infrastructure.Storage
             }
 
             return UiSettingsPolicy.NormalizePet(value);
+        }
+
+        /// <summary>读取 ui.editor；整段缺失时自动保存保持关闭。</summary>
+        private static EditorSettings ReadEditor(JsonValue node)
+        {
+            var value = new EditorSettings();
+            if (node == null || node.Kind != JsonKind.Object)
+            {
+                return value;
+            }
+
+            value.AutoSave = GetBool(node, "autoSave", false);
+            return value;
         }
 
         /// <summary>
@@ -381,6 +395,47 @@ namespace MiaoWu.Infrastructure.Storage
                     settings.MaxPromptChars);
             }
 
+            JsonValue computerUse = node.Get("computerUse");
+            if (computerUse != null && computerUse.Kind == JsonKind.Object)
+            {
+                MiaoWu.Core.ComputerUse.ComputerUseSettings settings = value.ComputerUse;
+                settings.Enabled = GetBool(computerUse, "enabled", settings.Enabled);
+                settings.InputMode = GetString(computerUse, "inputMode") ?? settings.InputMode;
+                settings.ScreenshotLongEdge = GetInt(
+                    computerUse,
+                    "screenshotLongEdge",
+                    settings.ScreenshotLongEdge);
+                settings.RetentionHours = GetInt(
+                    computerUse,
+                    "retentionHours",
+                    settings.RetentionHours);
+                settings.IncludeScreenshotByDefault = GetBool(
+                    computerUse,
+                    "includeScreenshotByDefault",
+                    settings.IncludeScreenshotByDefault);
+                settings.StopHotkey = GetString(computerUse, "stopHotkey") ?? settings.StopHotkey;
+                settings.MaxElements = GetInt(computerUse, "maxElements", settings.MaxElements);
+                settings.MaxDepth = GetInt(computerUse, "maxDepth", settings.MaxDepth);
+                settings.MaxActionsPerTurn = GetInt(
+                    computerUse,
+                    "maxActionsPerTurn",
+                    settings.MaxActionsPerTurn);
+
+                JsonValue blocked = computerUse.Get("blockedApps");
+                if (blocked != null && blocked.Kind == JsonKind.Array)
+                {
+                    settings.ExtraBlockedApps.Clear();
+                    foreach (JsonValue item in blocked.Items)
+                    {
+                        if (item != null && item.Kind == JsonKind.String
+                            && !string.IsNullOrWhiteSpace(item.AsString()))
+                        {
+                            settings.ExtraBlockedApps.Add(item.AsString());
+                        }
+                    }
+                }
+            }
+
             JsonValue skillPaths = node.Get("skillPaths");
             if (skillPaths != null && skillPaths.Kind == JsonKind.Array)
             {
@@ -516,6 +571,11 @@ namespace MiaoWu.Infrastructure.Storage
             petNode["packs"] = petPacks;
             ui["pet"] = petNode;
 
+            EditorSettings editor = value.Editor ?? new EditorSettings();
+            var editorNode = JsonValue.NewObject();
+            editorNode["autoSave"] = JsonValue.From(editor.AutoSave);
+            ui["editor"] = editorNode;
+
             JsonValue agent = root.Get("agent");
             if (agent == null || agent.Kind != JsonKind.Object)
             {
@@ -627,6 +687,34 @@ namespace MiaoWu.Infrastructure.Storage
                 subagentValue.NoticeLocale ?? SubagentSettings.LocaleChinese);
             subagents["maxPromptChars"] = JsonValue.From(subagentValue.MaxPromptChars);
             agent["subagents"] = subagents;
+
+            MiaoWu.Core.ComputerUse.ComputerUseSettings computerUseValue =
+                MiaoWu.Core.ComputerUse.ComputerUseSettings.Normalize(agentValue.ComputerUse);
+            JsonValue computerUse = JsonValue.NewObject();
+            computerUse["enabled"] = JsonValue.From(computerUseValue.Enabled);
+            computerUse["inputMode"] = JsonValue.From(computerUseValue.InputMode ?? string.Empty);
+            computerUse["screenshotLongEdge"] = JsonValue.From(computerUseValue.ScreenshotLongEdge);
+            computerUse["retentionHours"] = JsonValue.From(computerUseValue.RetentionHours);
+            computerUse["includeScreenshotByDefault"] = JsonValue.From(
+                computerUseValue.IncludeScreenshotByDefault);
+            computerUse["stopHotkey"] = JsonValue.From(computerUseValue.StopHotkey ?? string.Empty);
+            computerUse["maxElements"] = JsonValue.From(computerUseValue.MaxElements);
+            computerUse["maxDepth"] = JsonValue.From(computerUseValue.MaxDepth);
+            computerUse["maxActionsPerTurn"] = JsonValue.From(computerUseValue.MaxActionsPerTurn);
+            var computerUseBlocked = JsonValue.NewArray();
+            if (computerUseValue.ExtraBlockedApps != null)
+            {
+                foreach (string app in computerUseValue.ExtraBlockedApps)
+                {
+                    if (!string.IsNullOrWhiteSpace(app))
+                    {
+                        computerUseBlocked.Add(JsonValue.From(app));
+                    }
+                }
+            }
+
+            computerUse["blockedApps"] = computerUseBlocked;
+            agent["computerUse"] = computerUse;
 
             var skillPaths = JsonValue.NewArray();
             if (agentValue.SkillPaths != null)

@@ -19,6 +19,8 @@ namespace MiaoWu.App.Services
         private static readonly object Sync = new object();
         private static readonly Dictionary<string, ImageSource> Cache =
             new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, ImageSource> ExecutableCache =
+            new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
 
         public static ImageSource Load(string path)
         {
@@ -47,6 +49,31 @@ namespace MiaoWu.App.Services
 
                 ImageSource icon = Extract(path);
                 Cache[key] = icon;
+                return icon;
+            }
+        }
+
+        /// <summary>
+        /// 取可执行文件的图标（打开方式菜单用）。按完整路径缓存；
+        /// App Execution Alias（如 wt.exe）取不到时返回 null，由界面退回内置几何。
+        /// </summary>
+        public static ImageSource LoadExecutable(string executablePath)
+        {
+            if (string.IsNullOrWhiteSpace(executablePath))
+            {
+                return null;
+            }
+
+            lock (Sync)
+            {
+                ImageSource cached;
+                if (ExecutableCache.TryGetValue(executablePath, out cached))
+                {
+                    return cached;
+                }
+
+                ImageSource icon = Extract(executablePath);
+                ExecutableCache[executablePath] = icon;
                 return icon;
             }
         }

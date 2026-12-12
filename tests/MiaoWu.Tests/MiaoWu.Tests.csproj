@@ -20,6 +20,8 @@
     <!-- 动作包测试要现场打一个 zip，并验证解压时的路径越界拦截。 -->
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <!-- read_image 测试现场生成 PNG / JPEG；System.Drawing 属于 .NET Framework 自带程序集。 -->
+    <Reference Include="System.Drawing" />
   </ItemGroup>
 
   <ItemGroup>

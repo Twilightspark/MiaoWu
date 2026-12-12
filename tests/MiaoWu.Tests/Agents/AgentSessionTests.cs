@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -915,9 +916,20 @@ namespace MiaoWu.Tests.Agents
             _api.EnqueueText("收到。");
 
             var hub = new AgentActivityHub();
+            var delivered = new TaskCompletionSource<object>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var trail = new ConcurrentQueue<string>();
+
+            // 第一个观察者必崩：会话循环必须吞掉它，并且不影响后面的观察者。
             hub.Activity += evt => throw new InvalidOperationException("观察者崩了");
-            var tail = new List<AgentEvent>();
-            hub.Activity += evt => tail.Add(evt);
+            hub.Activity += evt =>
+            {
+                trail.Enqueue(evt == null ? "null" : evt.GetType().Name);
+                if (evt is RunCompletedEvent)
+                {
+                    delivered.TrySetResult(null);
+                }
+            };
 
             IAgentSession session = await CreateSessionAsync("s_activity_bad", activitySink: hub);
             AgentRun run = await session.SendAsync(
@@ -925,7 +937,12 @@ namespace MiaoWu.Tests.Agents
             await WaitAsync(run.Completion);
             await WaitIdleAsync(session);
 
-            Assert.Contains(tail, e => e is RunCompletedEvent);
+            // 旁路投递发生在会话循环线程上，与测试线程的继续是两条线：等显式信号，
+            // 不赌 RunCompleted 先到（满负载下这里曾经偶发拿到还没投递的空 tail）。
+            Task arrived = await Task.WhenAny(delivered.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.True(
+                ReferenceEquals(arrived, delivered.Task),
+                "旁路观察者没有收到 RunCompleted：[" + string.Join(", ", trail) + "]");
             Assert.Equal(0, CountSubscribers(session));
         }
 

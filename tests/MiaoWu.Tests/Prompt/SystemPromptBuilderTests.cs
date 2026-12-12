@@ -30,6 +30,15 @@ namespace MiaoWu.Tests.Prompt
             Assert.Contains("<skills>", prompt);
             Assert.Contains("<hard-constraints>", prompt);
 
+            // 回答里的富内容围栏（图表 / 文件索引 / 图片）是稳定能力说明，必须常驻稳定前缀。
+            Assert.Contains("<rich-content>", prompt);
+            Assert.Contains("```chart", prompt);
+            Assert.Contains("```files", prompt);
+            Assert.Contains("```image", prompt);
+            // 大数据走数据文件引用，避免把整张表塞进回答。
+            Assert.Contains("\"data\":", prompt);
+            Assert.Contains("等距抽样", prompt);
+
             // 会切换的运行时事实一个都不能回到稳定前缀里。
             Assert.DoesNotContain("<state>", prompt);
             Assert.DoesNotContain("<plan-mode>", prompt);

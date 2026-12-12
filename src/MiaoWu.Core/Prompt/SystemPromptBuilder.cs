@@ -122,6 +122,7 @@ namespace MiaoWu.Core.Prompt
 
             AppendSkillCatalog(builder, blocks == null ? null : blocks.SkillCatalog);
             AppendMiaoWuGuideline(builder);
+            AppendRichContentGuide(builder);
             AppendHardConstraints(builder, blocks == null ? null : blocks.HardConstraints);
             AppendSummary(builder, blocks == null ? null : blocks.Summary);
             return builder.ToString().TrimEnd();
@@ -160,6 +161,36 @@ namespace MiaoWu.Core.Prompt
         {
             builder.AppendLine();
             builder.AppendLine(MiaoWuSkillGuideline);
+        }
+
+        /// <summary>
+        /// 回答里的富内容块：chart / files / image 三种围栏渲染成图表、文件索引与图片。
+        /// 与技能目录同级放在稳定前缀里，模型不必猜格式；写错时原地退回错误卡与原文。
+        /// </summary>
+        private static void AppendRichContentGuide(StringBuilder builder)
+        {
+            builder.AppendLine();
+            builder.AppendLine("<rich-content>");
+            builder.AppendLine("回答里可以用围栏代码块放富内容（语言名 chart / files / image），它们会渲染成图表、文件索引和图片，不是代码。");
+            builder.AppendLine("- chart：数据可以内联，也可以指向工作区里的数据文件。内联：折线 / 柱状用 labels 与 series（每项 {name, values}，values 与 labels 等长）；饼图用 items（每项 {label, value}）。可选 title、unit。labels 最多 12 个、系列最多 6 条、饼图切片最多 12 个。例如：");
+            builder.AppendLine("```chart");
+            builder.AppendLine("{\"type\":\"bar\",\"title\":\"近三日对话量\",\"unit\":\"次\",\"labels\":[\"12-08\",\"12-09\",\"12-10\"],\"series\":[{\"name\":\"对话\",\"values\":[12,18,9]}]}");
+            builder.AppendLine("```");
+            builder.AppendLine("  数据量大时不要内联、也不要把整张大表写进回答：用 pwsh 或现有脚本把数据导出成 CSV（UTF-8、首行表头、第一列分类、其余数值列），或用工作区里已有的数据文件，再用 data 引用，图表块里只留几行 JSON。数据文件可以是 CSV / TSV / JSON 对象数组，最多 2 MB；折线最多 240 点、柱状最多 60 根、饼图最多 12 项，超出会等距抽样或合并成“其他”：");
+            builder.AppendLine("```chart");
+            builder.AppendLine("{\"type\":\"bar\",\"title\":\"近一年每日对话量\",\"data\":\"reports/daily.csv\",\"x\":\"date\",\"y\":[\"chats\",\"tools\"]}");
+            builder.AppendLine("```");
+            builder.AppendLine("  饼图引用数据文件：{\"type\":\"pie\",\"data\":\"reports/share.csv\",\"label\":\"name\",\"value\":\"count\"}。几十行以内仍建议内联。");
+            builder.AppendLine("- files：文件索引，path 是工作区相对路径，最多 50 行，点行在右栏打开。例如：");
+            builder.AppendLine("```files");
+            builder.AppendLine("{\"title\":\"改动文件\",\"items\":[{\"path\":\"src/MiaoWu.App/App.xaml\",\"note\":\"启动装配\"}]}");
+            builder.AppendLine("```");
+            builder.AppendLine("- image：工作区内的图片（png / jpg / jpeg / gif / bmp / webp），最多 10 MB；单独成行的 `![说明](相对路径)` 也会渲染成图片卡。例如：");
+            builder.AppendLine("```image");
+            builder.AppendLine("{\"path\":\"docs/diagram.png\",\"caption\":\"架构示意\"}");
+            builder.AppendLine("```");
+            builder.AppendLine("只在确实有数据或文件要展示时使用；一两行文字不要硬套图表。JSON 写错会显示错误卡并保留原文。");
+            builder.AppendLine("</rich-content>");
         }
 
         /// <summary>硬约束逐字保留：摘要可能被模型转述，这里再放一份，作为双保险。</summary>

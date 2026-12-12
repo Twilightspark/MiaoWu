@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:conv="clr-namespace:MiaoWu.App.Converters"
+             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
              xmlns:res="clr-namespace:MiaoWu.App.Resources"
              xmlns:skills="clr-namespace:MiaoWu.Core.Skills;assembly=MiaoWu.Core"
              mc:Ignorable="d"
@@ -597,88 +598,76 @@
                                                   Style="{StaticResource ScrollViewer.Overlay}"
                                                   PreviewMouseWheel="OnInnerScrollPreviewMouseWheel">
                                         <TextBox Style="{StaticResource MarketDescriptionText}"
-                                                 Text="{Binding Detail.Description, Mode=OneWay}"
-                                                 AutomationProperties.Name="技能概述" />
-                                    </ScrollViewer>
+                                                Text="{Binding Detail.Description, Mode=OneWay}"
+                                                AutomationProperties.Name="技能概述" />
+                                   </ScrollViewer>
                                 </Border>
 
-                                <!-- 包含文件：全部列出来，超过 6 行由列表自己滚动。右侧显示系统默认
-                                     打开该文件的应用图标（取不到就用通用文件图标），点行即用默认应用打开。 -->
-                                <StackPanel Visibility="{Binding Detail.HasFiles, Converter={StaticResource BoolToVisibility}}">
+                                 <!-- 包含文件：全部列出来，超过 6 行由列表自己滚动。行尾是 DSH 式
+                                     打开方式分体按钮：主按钮用默认应用打开，箭头展开已安装的
+                                     编辑器 / 资源管理器；行左侧仍可整行点击默认打开。 -->
+                                 <StackPanel Visibility="{Binding Detail.HasFiles, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock Text="包含文件" Style="{StaticResource MarketSectionLabel}" />
                                     <Border Style="{StaticResource MarketCard}">
                                         <ScrollViewer MaxHeight="{StaticResource Metric.Market.FileList.MaxHeight}"
-                                                      Style="{StaticResource ScrollViewer.Overlay}"
-                                                      PreviewMouseWheel="OnInnerScrollPreviewMouseWheel">
-                                            <ItemsControl ItemsSource="{Binding Detail.Files}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Button Height="{StaticResource Metric.Market.FileRow.Height}"
-                                                                Padding="14,0"
-                                                                HorizontalContentAlignment="Stretch"
-                                                                Style="{StaticResource Button.Ghost}"
-                                                                Command="{Binding DataContext.Detail.OpenFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}"
-                                                                ToolTip="用默认应用打开"
-                                                                AutomationProperties.Name="{Binding RelativePath}">
-                                                            <Grid>
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                    <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                </Grid.ColumnDefinitions>
-                                                                <Path Style="{StaticResource Icon}"
-                                                                      Data="{StaticResource Ico.File}"
-                                                                      Fill="{DynamicResource Brush.Text3}" />
-                                                                <TextBlock Grid.Column="1"
-                                                                           Margin="8,0,8,0"
-                                                                           VerticalAlignment="Center"
-                                                                           Text="{Binding RelativePath}"
-                                                                           Style="{StaticResource Text.ListRow}"
-                                                                           Foreground="{DynamicResource Brush.Text2}"
-                                                                           TextTrimming="CharacterEllipsis" />
-                                                                <TextBlock Grid.Column="2"
-                                                                           VerticalAlignment="Center"
-                                                                           Text="{Binding SizeText}"
-                                                                           Style="{StaticResource Text.Meta}" />
-                                                                <Border Grid.Column="3"
-                                                                        Width="{StaticResource Metric.Market.FileApp.Size}"
-                                                                        Height="{StaticResource Metric.Market.FileApp.Size}"
-                                                                        Margin="8,0,0,0"
-                                                                        VerticalAlignment="Center"
-                                                                        Background="{DynamicResource Brush.PaperSunken}"
-                                                                        CornerRadius="{StaticResource Radius.Button}"
-                                                                        SnapsToDevicePixels="True">
-                                                                    <Grid>
-                                                                        <Image x:Name="AppIcon"
-                                                                               Width="{StaticResource Metric.Market.FileApp.Icon}"
-                                                                               Height="{StaticResource Metric.Market.FileApp.Icon}"
-                                                                               HorizontalAlignment="Center"
-                                                                               VerticalAlignment="Center"
-                                                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                                                               Source="{Binding IconSource}" />
-                                                                        <Path x:Name="AppIconFallback"
-                                                                              Style="{StaticResource Icon}"
-                                                                              Data="{StaticResource Ico.File}"
-                                                                              Fill="{DynamicResource Brush.Text3}"
-                                                                              Visibility="Collapsed" />
-                                                                    </Grid>
-                                                                </Border>
-                                                            </Grid>
-                                                        </Button>
-                                                        <DataTemplate.Triggers>
-                                                            <DataTrigger Binding="{Binding IconSource}" Value="{x:Null}">
-                                                                <Setter TargetName="AppIcon" Property="Visibility" Value="Collapsed" />
-                                                                <Setter TargetName="AppIconFallback" Property="Visibility" Value="Visible" />
-                                                            </DataTrigger>
-                                                        </DataTemplate.Triggers>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </Border>
-                                </StackPanel>
+                                                       Style="{StaticResource ScrollViewer.Overlay}"
+                                                       PreviewMouseWheel="OnInnerScrollPreviewMouseWheel">
+                                             <ItemsControl ItemsSource="{Binding Detail.Files}">
+                                                 <ItemsControl.ItemTemplate>
+                                                     <DataTemplate>
+                                                         <Grid Height="{StaticResource Metric.Market.FileRow.Height}">
+                                                             <Grid.ColumnDefinitions>
+                                                                 <ColumnDefinition Width="Auto" />
+                                                                 <ColumnDefinition Width="*" />
+                                                                 <ColumnDefinition Width="Auto" />
+                                                                 <ColumnDefinition Width="Auto" />
+                                                             </Grid.ColumnDefinitions>
+
+                                                             <Button Grid.Column="0"
+                                                                     Grid.ColumnSpan="3"
+                                                                     Height="{StaticResource Metric.Market.FileRow.Height}"
+                                                                     Padding="14,0"
+                                                                     HorizontalContentAlignment="Stretch"
+                                                                     Style="{StaticResource Button.Ghost}"
+                                                                     Command="{Binding DataContext.Detail.OpenFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                     CommandParameter="{Binding}"
+                                                                     ToolTip="用默认应用打开"
+                                                                     AutomationProperties.Name="{Binding RelativePath}">
+                                                                 <Grid>
+                                                                     <Grid.ColumnDefinitions>
+                                                                         <ColumnDefinition Width="Auto" />
+                                                                         <ColumnDefinition Width="*" />
+                                                                         <ColumnDefinition Width="Auto" />
+                                                                     </Grid.ColumnDefinitions>
+                                                                     <Path Style="{StaticResource Icon}"
+                                                                           Data="{StaticResource Ico.File}"
+                                                                           Fill="{DynamicResource Brush.Text3}" />
+                                                                     <TextBlock Grid.Column="1"
+                                                                                Margin="8,0,8,0"
+                                                                                VerticalAlignment="Center"
+                                                                                Text="{Binding RelativePath}"
+                                                                                Style="{StaticResource Text.ListRow}"
+                                                                                Foreground="{DynamicResource Brush.Text2}"
+                                                                                TextTrimming="CharacterEllipsis" />
+                                                                     <TextBlock Grid.Column="2"
+                                                                                VerticalAlignment="Center"
+                                                                                Text="{Binding SizeText}"
+                                                                                Style="{StaticResource Text.Meta}" />
+                                                                 </Grid>
+                                                             </Button>
+
+                                                             <controls:OpenWithButton Grid.Column="3"
+                                                                                      Margin="8,0,10,0"
+                                                                                      VerticalAlignment="Center"
+                                                                                      TargetPath="{Binding FullPath}"
+                                                                                      IsDirectory="False" />
+                                                         </Grid>
+                                                     </DataTemplate>
+                                                 </ItemsControl.ItemTemplate>
+                                             </ItemsControl>
+                                         </ScrollViewer>
+                                     </Border>
+                                 </StackPanel>
 
                                 <StackPanel Margin="0,14,0,0"
                                             Visibility="{Binding Detail.HasDiagnostics, Converter={StaticResource BoolToVisibility}}">
@@ -724,7 +713,7 @@
                                     AutomationProperties.Name="{x:Static res:Strings.MarketOpenFolder}"
                                     KeyboardNavigation.TabIndex="20">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Path Style="{StaticResource Icon}"
+                                    <Path Style="{StaticResource Icon.FolderLabel}"
                                           Data="{StaticResource Ico.Folder}"
                                           Fill="{DynamicResource Brush.OnAccent}" />
                                     <TextBlock Margin="8,0,0,0"

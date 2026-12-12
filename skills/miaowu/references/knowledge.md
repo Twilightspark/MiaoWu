@@ -14,18 +14,15 @@
 ## 1. 目录布局
 
 ```text
-<知识根>\
-├─ wiki\
+<知识根>\                      # 同时是一个工作区（含 .miaowu\ 会话与索引）
+├─ wiki\                       # 全部知识页：md，可任意嵌套子文件夹
 │  ├─ index.md                 # 人类目录（编译器维护）
 │  ├─ log.md                   # 只追加操作日志
 │  ├─ overview.md              # 顶层综述（唯一一页）
-│  ├─ sources\<slug>.md
-│  ├─ entities\<slug>.md
-│  ├─ concepts\<slug>.md
-│  ├─ comparisons\<slug>.md
-│  ├─ syntheses\<slug>.md
-│  ├─ queries\<slug>.md
-│  └─ templates\<slug>.md
+│  └─ <自定义子目录>\<slug>.md  # 位置自由，类型只认 frontmatter
+├─ entities\                   # 实体页：md + frontmatter，与 wiki 页互链
+├─ queries\                    # 有价值的问答页
+├─ template\                   # 用户模板（md / txt / docx / xlsx / pptx），只存放不索引
 ├─ raw\
 │  ├─ 2026\12\<sha8>-<slug>.md # 不可变原文
 │  └─ assets\<sha8>.<ext>
@@ -37,34 +34,34 @@
 │  ├─ jobs\<jobId>.json        # 编译断点
 │  ├─ lint\latest.json         # 最近一次体检报告
 │  └─ lint-ignore.json         # 被忽略的「页面id|KL-xx」
-├─ .trash\                     # 删除回收站（30 天）
+├─ .trash\                     # 回收站目录（工具不写；保留目录契约）
 └─ knowledge.json              # 库标识、schemaVersion
 ```
 
 `.state` 是派生数据，删掉会重建；**不要**手工编辑（会与内存索引不一致）。
+`template\` 不参与扫描、检索与体检——它只是给人看的文件模板库。
+`entities\` 与 `queries\` 会被扫描成页面，和 `wiki\` 里的页共用同一份 id、链接与检索。
 默认位置 `%USERPROFILE%\.miaowu\knowledge`；`agent.knowledge.root` 为空即默认。
 
 ---
 
 ## 2. 页面类型
 
-7 类知识页 + 1 类模板。类型决定目录、必备段落与体检规则。
+7 类知识页 + 1 类模板。**类型只认 frontmatter 的 `type`，不靠目录**：`wiki\` 内可任意嵌套子文件夹，
+只有实体页默认进根下的 `entities\`、问答页默认进 `queries\`（位置只是约定，KL-16 只给提示）。
 
-| 类型 | 目录 | 用途 | 必备二级标题 |
+| 类型 | 默认位置 | 用途 | 必备二级标题 |
 |---|---|---|---|
-| `overview` | 根 | 顶层综述（全库唯一） | 概览、主题地图、最近变化 |
-| `source` | `sources/` | 一份来源的摘要与要点 | 摘要、要点、引用、影响页面 |
-| `entity` | `entities/` | 人 / 组织 / 产品 / 地点 | 是什么、关键事实、关系、来源 |
-| `concept` | `concepts/` | 概念 / 方法 / 技术 | 定义、要点、争议与冲突、相关、来源 |
-| `comparison` | `comparisons/` | 两个及以上对象对比 | 对比表、结论、适用条件、来源 |
-| `synthesis` | `syntheses/` | 跨来源综合、周报、专题 | 结论、论据、反例、未决问题、来源 |
-| `query` | `queries/` | 回存的问答 | 问题、回答、引用、生成时间 |
-| `template` | `templates/` | 周报 / 月报 / 会议纪要 / 复盘 | 适用场景、写作要求、结构 |
+| `overview` | `wiki\overview.md` | 顶层综述（全库唯一） | 概览、主题地图、最近变化 |
+| `source` | `wiki\<slug>.md` | 一份来源的摘要与要点 | 摘要、要点、引用、影响页面 |
+| `entity` | `entities\<slug>.md` | 人 / 组织 / 产品 / 地点 | 是什么、关键事实、关系、来源 |
+| `concept` | `wiki\<slug>.md` | 概念 / 方法 / 技术 | 定义、要点、争议与冲突、相关、来源 |
+| `comparison` | `wiki\<slug>.md` | 两个及以上对象对比 | 对比表、结论、适用条件、来源 |
+| `synthesis` | `wiki\<slug>.md` | 跨来源综合、周报、专题 | 结论、论据、反例、未决问题、来源 |
+| `query` | `queries\<slug>.md` | 回存的问答 | 问题、回答、引用、生成时间 |
+| `template` | `template\<slug>.md` | 周报 / 月报 / 会议纪要 / 复盘 | 适用场景、写作要求、结构 |
 
-用户手写段落固定三个：`## 笔记`、`## 我的看法`、`## 待办`。
-编译与 `knowledge_write` 的 `replaceSection` **永远不覆盖**它们。
-
-模板不参与矛盾 / 缺页 / 孤儿检查，默认不进 `overview` 与 `related`；只做模板变量体检（KL-21）。
+模板目录**不参与扫描、检索与体检**；它是给人直接取用的文件模板（md / txt / docx / xlsx / pptx 都行）。
 
 ---
 
@@ -220,7 +217,7 @@ related: [kn_entity_transformer]
 
 ## 9. 确定性体检的 21 条
 
-宿主毫秒级检查，不调模型；报告写 `.state\lint\latest.json`，页面与工具共用同一服务。
+宿主毫秒级检查，不调模型；报告写 `.state\lint\latest.json`，工具与左栏提醒点共用同一份服务。
 
 | 码 | 检查 |
 |---|---|
@@ -239,7 +236,7 @@ related: [kn_entity_transformer]
 | KL-13 | 过期：`updated` 早于阈值 |
 | KL-14 | `status: stale` 但仍有页面链接它 |
 | KL-15 | 编码：不是严格 UTF-8 |
-| KL-16 | 目录：页面放错类型目录 |
+| KL-16 | 位置建议：实体页不在 `entities\`、问答页不在 `queries\`（提示级，不阻塞） |
 | KL-17 | 用户段落（笔记 / 我的看法 / 待办）被覆盖或缺失标记 |
 | KL-18 | 自链：页面链接自己 |
 | KL-19 | `related` 不对称 / 指向自己 / 指向 archived |
@@ -249,17 +246,19 @@ related: [kn_entity_transformer]
 处理原则：
 
 - 先修 KL-01/02/03（结构），再修 KL-04/05/06（链接与索引），最后处理语义类。
-- 忽略某条：写 `.state\lint-ignore.json`（`页面id|KL-xx`），**不要**为了让报告变绿删页面。
+- 已忽略的条目持久化在 `.state\lint-ignore.json`（`页面id|KL-xx`），由用户维护，工具不提供忽略动作；
+  **不要**为了让报告变绿删页面。
 - 报告只是报告：语义检查结论写 `wiki\lint-<date>.md`，不自动改页。
 
 ---
 
 ## 10. 模板与周报
 
-- 模板是 `type: template` 的页面，放 `wiki\templates\`；内置周报 / 月报 / 会议纪要 / 复盘
-  首次使用时复制（`EnsureTemplates`），之后归用户所有。
-- `knowledge_list(type=template)` 找模板 → `knowledge_read` 取正文与 `variables`。
-- 「从模板生成」是一个普通会话轮次：读模板、按变量填内容、`write` 到工作区
+- 模板放在 `template\`（md / txt / docx / xlsx / pptx，只存放、不扫描、不索引）；内置周报 / 月报 /
+  会议纪要 / 复盘在用户首次展开「个人知识」时复制（`EnsureTemplates`），之后归用户所有。
+- 取模板正文：知识根就是工作区，用 `read` 直接读 `template\<name>`；`knowledge_list(type=template)` /
+  `knowledge_read` 只覆盖 `wiki\` 里 `type: template` 的页面，看不到 `template\` 下的文件。
+- 按模板生成内容是一个普通会话轮次：读模板、按变量填内容、`write` 到工作区
   `reports\<date>-<name>.md`；需要归档时再 `knowledge_write` 写成 `synthesis`。
 - 模板不参与语义冲突检查，只做 KL-21。
 
@@ -272,9 +271,9 @@ related: [kn_entity_transformer]
 
 - `knowledge_write` / `knowledge_compile` 写入前由宿主备份旧版到全局
   `backups\knowledge\...`，默认保留 20 版（`agent.knowledge.historyVersions`）。
-- 页面「历史」按路径列版本并可回滚。
-- 删除只由知识页 UI 执行，移到 `.trash`，30 天后清理；工具不提供删除。
-- raw 删除默认禁止；页面仍引用时先处理引用。
+- 旧版按路径备份在全局 `backups\knowledge\...`，可回滚；界面没有单独的「历史」入口。
+- 工具不提供删除页：要删由用户在文件管理器里删（知识根就是工作区），宿主不拦；raw 删除默认禁止，
+  页面仍引用时先处理引用。
 - 迁移知识位置**只能走设置页**（复制 → 校验文件数与字节 → 整体改名 → 切配置 → 重建索引，
   失败回滚）。`settings_set` 对 `agent.knowledge.root` 返回 `settings_denied`。
 

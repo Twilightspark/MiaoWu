@@ -10,6 +10,7 @@ namespace MiaoWu.Tests.Tools
     {
         [Theory]
         [InlineData(ToolNames.Read, "读取文件")]
+        [InlineData(ToolNames.ReadImage, "查看图片")]
         [InlineData(ToolNames.Pwsh, "执行命令")]
         [InlineData(ToolNames.WebSearch, "搜索网页")]
         [InlineData(ToolNames.ScheduleCreate, "新建定时任务")]
@@ -23,6 +24,8 @@ namespace MiaoWu.Tests.Tools
         {
             Assert.Equal("README.md",
                 ToolPresentationBuilder.ProjectCall(ToolNames.Read, "{\"path\":\"README.md\"}").Summary);
+            Assert.Equal("docs/shot.png",
+                ToolPresentationBuilder.ProjectCall(ToolNames.ReadImage, "{\"path\":\"docs/shot.png\"}").Summary);
             Assert.Equal("miao wu",
                 ToolPresentationBuilder.ProjectCall(ToolNames.WebSearch, "{\"query\":\"miao wu\",\"max_results\":3}").Summary);
             Assert.Equal("pattern · src",
@@ -71,6 +74,18 @@ namespace MiaoWu.Tests.Tools
             Assert.Equal("已读取 3 行", ToolPresentationBuilder.ProjectResult(
                 ToolNames.Read,
                 ToolResult.Success(new ToolCall { Id = "c", Name = ToolNames.Read }, "a\nb\nc", null, true, false)));
+
+            Assert.Equal("已查看图片", ToolPresentationBuilder.ProjectResult(
+                ToolNames.ReadImage,
+                ToolResult.Success(new ToolCall { Id = "c", Name = ToolNames.ReadImage }, "图片：a.png", null, true, false)));
+
+            Assert.Equal("图片过大", ToolPresentationBuilder.ProjectResult(
+                ToolNames.ReadImage,
+                ToolResult.Failure(
+                    new ToolCall { Id = "c", Name = ToolNames.ReadImage },
+                    ToolResultStatus.Failed,
+                    "image_too_large",
+                    "太大")));
 
             Assert.Equal("退出码 2", ToolPresentationBuilder.ProjectResult(
                 ToolNames.Pwsh,

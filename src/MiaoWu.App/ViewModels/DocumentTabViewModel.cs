@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using MiaoWu.App.Mvvm;
 using MiaoWu.App.Resources;
 using MiaoWu.Core.Documents;
@@ -53,6 +55,18 @@ namespace MiaoWu.App.ViewModels
             get { return Model.IsFileTab; }
         }
 
+        /// <summary>开始页标签：没有关闭按钮，选中任何真实页面时自动收起。</summary>
+        public bool IsStart
+        {
+            get { return Kind == DocumentTabKind.Start; }
+        }
+
+        /// <summary>开始页不是内容页，不给关闭按钮；Ctrl+W 也不作用于它。</summary>
+        public bool ShowCloseButton
+        {
+            get { return !IsStart; }
+        }
+
         /// <summary>文件 / diff / 命令输出：沿用中栏文档操作栏与查找条。</summary>
         public bool IsDocumentTab
         {
@@ -70,13 +84,49 @@ namespace MiaoWu.App.ViewModels
             get { return !IsDocumentTab; }
         }
 
-        /// <summary>功能页标题短，124 宽即可；文档标签仍用 168 保留文件名。</summary>
-        public double TabWidth
+        public string ToolTip { get; private set; }
+
+        /// <summary>上次读取时文件的最后写入时间（UTC），与 <see cref="LastLength"/> 一起判断磁盘变化。</summary>
+        public DateTime LastWriteUtc { get; private set; }
+
+        public long LastLength { get; private set; }
+
+        public bool HasFileStamp { get; private set; }
+
+        /// <summary>在开始读取前记录磁盘戳；读不到就保持“没有戳”，定时检查会跳过这个标签。</summary>
+        public void CaptureFileStamp()
         {
-            get { return IsDocumentTab ? TabStripPolicy.TabWidth : 124; }
+            if (!IsFileTab || string.IsNullOrEmpty(FilePath))
+            {
+                return;
+            }
+
+            try
+            {
+                var info = new FileInfo(FilePath);
+                if (!info.Exists)
+                {
+                    HasFileStamp = false;
+                    return;
+                }
+
+                LastWriteUtc = info.LastWriteTimeUtc;
+                LastLength = info.Length;
+                HasFileStamp = true;
+            }
+            catch (Exception)
+            {
+                HasFileStamp = false;
+            }
         }
 
-        public string ToolTip { get; private set; }
+        /// <summary>编辑器保存成功后同步标签的磁盘戳，下一轮检查就不会把这次保存当成“外部修改”重载。</summary>
+        public void UpdateFileStamp(DateTime lastWriteUtc, long length)
+        {
+            LastWriteUtc = lastWriteUtc;
+            LastLength = length;
+            HasFileStamp = true;
+        }
 
         public DocumentContentViewModel Content
         {

@@ -3,12 +3,16 @@ using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MiaoWu.App.ViewModels;
 
 namespace MiaoWu.App.Views
 {
-    /// <summary>终端面板：Enter 运行、输出追加后自动滚到末尾、选中页签时把焦点放回输入框。</summary>
+    /// <summary>
+    /// 终端面板：提示符直接嵌在输出流末尾，Enter 运行、↑/↓ 翻历史、
+    /// Ctrl+C 停止、Ctrl+L 清空；输出追加后只在视口贴底时跟随滚到末尾。
+    /// </summary>
     public partial class TerminalPanelView : UserControl
     {
         private TerminalDocumentViewModel _viewModel;
@@ -24,6 +28,7 @@ namespace MiaoWu.App.Views
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            FocusPrompt();
             ScrollToEnd();
         }
 
@@ -47,33 +52,79 @@ namespace MiaoWu.App.Views
 
         private void OnLinesChanged(object sender, NotifyCollectionChangedEventArgs e)
         {
-            ScrollToEnd();
+            if (OutputScroll == null)
+            {
+                return;
+            }
+
+            bool nearBottom = OutputScroll.VerticalOffset >= OutputScroll.ScrollableHeight - 24;
+            if (nearBottom)
+            {
+                ScrollToEnd();
+            }
         }
 
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (IsVisible)
             {
-                Dispatcher.BeginInvoke(
-                    new Action(() =>
-                    {
-                        if (CommandBox != null && CommandBox.IsEnabled)
-                        {
-                            Keyboard.Focus(CommandBox);
-                        }
-                    }),
-                    DispatcherPriority.Input);
+                FocusPrompt();
             }
         }
 
-        private void OnCommandKeyDown(object sender, KeyEventArgs e)
+        private void OnSurfaceClick(object sender, MouseButtonEventArgs e)
         {
-            if (e.Key != Key.Enter || _viewModel == null)
+            DependencyObject source = e.OriginalSource as DependencyObject;
+            if (source != null
+                && (FindAncestor<TextBox>(source) != null || FindAncestor<Button>(source) != null))
             {
                 return;
             }
 
-            if (e.KeyboardDevice.Modifiers == ModifierKeys.Shift)
+            FocusPrompt();
+        }
+
+        private void OnCommandKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_viewModel == null)
+            {
+                return;
+            }
+
+            if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                _viewModel.ClearCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.C
+                && Keyboard.Modifiers == ModifierKeys.Control
+                && _viewModel.IsRunning
+                && CommandBox.SelectionLength == 0)
+            {
+                _viewModel.StopCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Up)
+            {
+                _viewModel.PreviousCommand();
+                CommandBox.CaretIndex = CommandBox.Text.Length;
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Down)
+            {
+                _viewModel.NextCommand();
+                CommandBox.CaretIndex = CommandBox.Text.Length;
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key != Key.Enter)
             {
                 return;
             }
@@ -81,9 +132,28 @@ namespace MiaoWu.App.Views
             if (_viewModel.RunCommand.CanExecute(null))
             {
                 _viewModel.RunCommand.Execute(null);
+                ScrollToEnd();
             }
 
             e.Handled = true;
+        }
+
+        private void FocusPrompt()
+        {
+            if (CommandBox == null)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    if (CommandBox.IsEnabled)
+                    {
+                        Keyboard.Focus(CommandBox);
+                    }
+                }),
+                DispatcherPriority.Input);
         }
 
         private void ScrollToEnd()
@@ -96,6 +166,24 @@ namespace MiaoWu.App.Views
             Dispatcher.BeginInvoke(
                 new Action(() => OutputScroll.ScrollToEnd()),
                 DispatcherPriority.Background);
+        }
+
+        private static T FindAncestor<T>(DependencyObject node) where T : DependencyObject
+        {
+            while (node != null)
+            {
+                T match = node as T;
+                if (match != null)
+                {
+                    return match;
+                }
+
+                node = node is Visual || node is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(node)
+                    : LogicalTreeHelper.GetParent(node);
+            }
+
+            return null;
         }
     }
 }

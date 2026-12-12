@@ -33,6 +33,31 @@
   <ItemGroup>
     <ProjectReference Include="..\MiaoWu.Core\MiaoWu.Core.csproj" />
     <ProjectReference Include="..\MiaoWu.Infrastructure\MiaoWu.Infrastructure.csproj" />
+    <!-- 电脑操作的桌面 helper：只作为构建顺序依赖，不引用程序集；exe 由下面的 Target 复制。 -->
+    <ProjectReference Include="..\MiaoWu.ComputerUse.Helper\MiaoWu.ComputerUse.Helper.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <Target Name="CopyComputerUseHelper" AfterTargets="Build">
+    <ItemGroup>
+      <_ComputerUseHelper Include="..\MiaoWu.ComputerUse.Helper\bin\$(Configuration)\net48\MiaoWu.ComputerUse.Helper.exe" />
+      <_ComputerUseHelper Include="..\MiaoWu.ComputerUse.Helper\bin\$(Configuration)\net48\MiaoWu.ComputerUse.Helper.exe.config" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ComputerUseHelper)"
+          DestinationFolder="$(OutputPath)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('..\MiaoWu.ComputerUse.Helper\bin\$(Configuration)\net48\MiaoWu.ComputerUse.Helper.exe')" />
+  </Target>
+
+  <Target Name="CopyComputerUseHelperOnPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <_ComputerUseHelperPublish Include="..\MiaoWu.ComputerUse.Helper\bin\$(Configuration)\net48\MiaoWu.ComputerUse.Helper.exe" />
+      <_ComputerUseHelperPublish Include="..\MiaoWu.ComputerUse.Helper\bin\$(Configuration)\net48\MiaoWu.ComputerUse.Helper.exe.config" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ComputerUseHelperPublish)"
+          DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('..\MiaoWu.ComputerUse.Helper\bin\$(Configuration)\net48\MiaoWu.ComputerUse.Helper.exe')" />
+  </Target>
 
 </Project>

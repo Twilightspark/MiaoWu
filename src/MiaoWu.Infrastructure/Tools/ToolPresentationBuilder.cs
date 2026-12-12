@@ -39,6 +39,7 @@ namespace MiaoWu.Infrastructure.Tools
                 switch (name)
                 {
                     case ToolNames.Read:
+                    case ToolNames.ReadImage:
                     case ToolNames.Write:
                     case ToolNames.Edit:
                         summary = Read(root, "path");
@@ -102,6 +103,28 @@ namespace MiaoWu.Infrastructure.Tools
                     case ToolNames.WorkingDirectory:
                         summary = Read(root, "path");
                         break;
+                    case ToolNames.ComputerState:
+                        summary = Read(root, "window_id");
+                        if (string.IsNullOrWhiteSpace(summary))
+                        {
+                            summary = Read(root, "full_screen") == "true" ? "整个屏幕" : "列出窗口";
+                        }
+
+                        break;
+                    case ToolNames.ComputerAct:
+                        summary = Join(Read(root, "action"), Read(root, "element_id"));
+                        if (string.IsNullOrWhiteSpace(summary))
+                        {
+                            summary = Read(root, "action");
+                        }
+
+                        break;
+                    case ToolNames.ComputerApp:
+                        summary = Join(Read(root, "action"), Read(root, "app"));
+                        break;
+                    case ToolNames.ComputerEnd:
+                        summary = "结束电脑操作";
+                        break;
                 }
             }
 
@@ -141,6 +164,8 @@ namespace MiaoWu.Infrastructure.Tools
             {
                 case ToolNames.Read:
                     return "已读取 " + LineCount(content) + " 行";
+                case ToolNames.ReadImage:
+                    return "已查看图片";
                 case ToolNames.Write:
                     return "已写入 " + LineCount(content) + " 行";
                 case ToolNames.Edit:
@@ -176,6 +201,14 @@ namespace MiaoWu.Infrastructure.Tools
                     return content.IndexOf("blocked", StringComparison.OrdinalIgnoreCase) >= 0
                         ? "目标已阻塞"
                         : "目标已更新";
+                case ToolNames.ComputerState:
+                    return content.IndexOf("快照：", StringComparison.Ordinal) >= 0 ? "已观察窗口" : "已列出窗口";
+                case ToolNames.ComputerAct:
+                    return "已投递";
+                case ToolNames.ComputerApp:
+                    return "已切换应用";
+                case ToolNames.ComputerEnd:
+                    return "已结束";
                 default:
                     return "完成";
             }
@@ -191,6 +224,7 @@ namespace MiaoWu.Infrastructure.Tools
             {
                 case ToolNames.WebFetch:
                 case ToolNames.WebSearch:
+                case ToolNames.ComputerState:
                     return true;
                 default:
                     return false;
@@ -203,6 +237,7 @@ namespace MiaoWu.Infrastructure.Tools
             switch ((toolName ?? string.Empty).Trim())
             {
                 case ToolNames.Read: return "读取文件";
+                case ToolNames.ReadImage: return "查看图片";
                 case ToolNames.Write: return "写入文件";
                 case ToolNames.Edit: return "编辑文件";
                 case ToolNames.Glob: return "查找文件";
@@ -234,6 +269,10 @@ namespace MiaoWu.Infrastructure.Tools
                 case ToolNames.KnowledgeLint: return "检查知识";
                 case ToolNames.SettingsGet: return "读取设置";
                 case ToolNames.SettingsSet: return "修改设置";
+                case ToolNames.ComputerState: return "观察桌面";
+                case ToolNames.ComputerAct: return "操作窗口";
+                case ToolNames.ComputerApp: return "启动应用";
+                case ToolNames.ComputerEnd: return "结束电脑操作";
                 default: return string.IsNullOrWhiteSpace(toolName) ? "工具调用" : toolName;
             }
         }
@@ -247,8 +286,10 @@ namespace MiaoWu.Infrastructure.Tools
             switch ((toolName ?? string.Empty).Trim())
             {
                 case ToolNames.Read:
+                case ToolNames.ReadImage:
                 case ToolNames.WebFetch:
                 case ToolNames.WorkingDirectory:
+                case ToolNames.ComputerState:
                     return "Ico.Browse";
                 case ToolNames.Grep:
                 case ToolNames.Glob:
@@ -282,8 +323,10 @@ namespace MiaoWu.Infrastructure.Tools
             switch ((toolName ?? string.Empty).Trim())
             {
                 case ToolNames.Read:
+                case ToolNames.ReadImage:
                 case ToolNames.KnowledgeRead:
                 case ToolNames.SettingsGet:
+                case ToolNames.ComputerState:
                     return ToolCategory.Read;
                 case ToolNames.Grep:
                 case ToolNames.Glob:
@@ -322,6 +365,28 @@ namespace MiaoWu.Infrastructure.Tools
                 case "schedule_not_found": return "找不到任务";
                 case "job_not_found": return "找不到后台任务";
                 case "cancelled": return "已取消";
+                case "cu_disabled": return "电脑操作未启用";
+                case "cu_window_gone": return "窗口已关闭";
+                case "cu_stale_snapshot":
+                case "cu_stale_element": return "快照已过期";
+                case "cu_secure_desktop": return "安全桌面";
+                case "cu_session_locked": return "已锁屏";
+                case "cu_uipi_blocked": return "目标权限更高";
+                case "cu_blocked_app": return "应用被禁用";
+                case "cu_capture_denied": return "无法截图";
+                case "cu_background_ignored": return "后台消息可能无效";
+                case "cu_foreground_denied": return "前台切换失败";
+                case "cu_helper_missing":
+                case "cu_helper_lost": return "helper 不可用";
+                case "cu_timeout": return "电脑操作超时";
+                case "cu_password_blocked": return "密码框禁止输入";
+                case "image_unsupported_model": return "当前模型不支持图片";
+                case "image_unsupported_format": return "不支持的图片格式";
+                case "image_too_large": return "图片过大";
+                case "image_decode_failed": return "图片无法解码";
+                case "image_empty": return "图片是空文件";
+                case "image_read_failed": return "图片读取失败";
+                case "image_cache_failed": return "图片缓存写入失败";
                 default: return code;
             }
         }

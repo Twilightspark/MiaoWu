@@ -181,7 +181,7 @@ namespace MiaoWu.Infrastructure.Tools
                     call,
                     ToolResultStatus.Failed,
                     "binary_file",
-                    "文件包含二进制内容，read 只读取文本。");
+                    "文件包含二进制内容，read 只读取文本。图片请用 read_image 查看；其他二进制文件不要读。");
             }
 
             Utf8TextInfo original = Utf8Text.Read(bytes);

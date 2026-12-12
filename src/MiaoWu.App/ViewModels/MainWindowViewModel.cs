@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -14,6 +17,7 @@ using MiaoWu.Core.Abstractions;
 using MiaoWu.Core.Agents;
 using MiaoWu.Core.Agents.Tools;
 using MiaoWu.Core.Conversations;
+using MiaoWu.Core.ComputerUse;
 using MiaoWu.Core.Documents;
 using MiaoWu.Core.Layout;
 using MiaoWu.Core.Markdown;
@@ -76,6 +80,7 @@ namespace MiaoWu.App.ViewModels
         private double _layoutWidth = 1440;
         private double _rightExpandedWidth = 580;
         private bool _isRightPaneCollapsed;
+        private bool _isRightPaneFullScreen;
         private bool _isMaximized;
         private bool _isOnboarding;
         private bool _hasPendingApproval;
@@ -193,6 +198,10 @@ namespace MiaoWu.App.ViewModels
             // 确认浮层先于左栏创建：左栏的删除文件确认也走同一份浮层。
             ConfirmPrompt = confirmPrompt ?? new ConfirmPromptViewModel();
 
+            // 知识库是固定入口，也是一块“隐式工作区”：会话与文件树都落在知识根下，
+            // 不进 workspaces.json，只在这里建一个 Workspace 模型给左栏与中右栏复用。
+            Workspace knowledgeWorkspace = CreateKnowledgeWorkspace(services);
+
             Left = new LeftPaneViewModel(
                 sessionCatalog,
                 fileCatalog,
@@ -203,7 +212,8 @@ namespace MiaoWu.App.ViewModels
                 dialogs,
                 collection,
                 now(),
-                _updates);
+                _updates,
+                knowledgeWorkspace);
 
             Canvas = new CanvasViewModel(
                 previewService,
@@ -218,7 +228,10 @@ namespace MiaoWu.App.ViewModels
                 () => Conversation == null ? null : Conversation.SessionId,
                 () => Conversation == null ? PermissionMode.WorkspaceWrite : Conversation.SelectedPermissionMode,
                 (title, message, confirmText, cancelText, destructive) =>
-                    ConfirmPrompt.Confirm(title, message, confirmText, cancelText, destructive));
+                    ConfirmPrompt.Confirm(title, message, confirmText, cancelText, destructive),
+                _services == null ? null : _services.TextFiles,
+                _services == null ? null : _services.OfficePreviews,
+                () => _services != null && _services.Settings.Ui.Editor.AutoSave);
 
             Overlay = new OverlayViewModel();
             ClosePrompt = new ClosePromptViewModel();
@@ -230,6 +243,8 @@ namespace MiaoWu.App.ViewModels
             Left.SessionActivityProvider = GetSessionActivity;
 
             ToggleRightPaneCommand = new RelayCommand(ToggleRightPane);
+            ToggleRightPaneFullScreenCommand = new RelayCommand(ToggleRightPaneFullScreen);
+            CollapseRightPaneCommand = new RelayCommand(CollapseRightPane);
             OpenSettingsCommand = new RelayCommand(ShowSettings);
             CloseSettingsCommand = new RelayCommand(CloseSettings);
             NewSessionCommand = new RelayCommand(RequestNewSession);
@@ -250,7 +265,6 @@ namespace MiaoWu.App.ViewModels
             Left.FileRenamed += OnLeftFileRenamed;
             Left.FileDeleted += OnLeftFileDeleted;
             Canvas.StateChanged += OnChildStateChanged;
-            Canvas.AddToConversationRequested += OnAddToConversationRequested;
             Canvas.FileOpened += OnCanvasFileOpened;
             Canvas.FileClosed += OnCanvasFileClosed;
 
@@ -274,6 +288,7 @@ namespace MiaoWu.App.ViewModels
                     now);
 
                 Settings = new SettingsViewModel(services, _updates, dialogs, folderPicker);
+                ComputerUse = new ComputerUseViewModel(services, StopComputerUse, ResumeComputerUse);
                 Onboarding = new OnboardingViewModel(services, folderPicker);
                 Onboarding.Completed += OnOnboardingCompleted;
                 Onboarding.CloseRequested += OnOnboardingCloseRequested;
@@ -317,29 +332,14 @@ namespace MiaoWu.App.ViewModels
                     folder => Process.Start("explorer.exe", "\"" + folder + "\""),
                     ShowToast);
 
-                Knowledge = new KnowledgeViewModel(
-                    services.Knowledge,
-                    folderPicker,
-                    clipboard,
-                    () => ToggleKnowledge(),
-                    StartKnowledgeSessionAsync,
-                    (title, message, confirmText, cancelText, destructive) =>
-                        ConfirmPrompt.Confirm(title, message, confirmText, cancelText, destructive),
-                    filePicker,
-                    ShowKnowledgeSettings,
-                    path => Process.Start("explorer.exe", "\"" + path + "\""));
-
-                // 启动时读一次统计，左栏入口的琥珀点不必等用户打开知识页。
-                Knowledge.RefreshStats();
-
                 Conversation.SessionListChanged += OnConversationSessionListChanged;
                 Schedules.PropertyChanged += OnPagePropertyChanged;
                 Market.PropertyChanged += OnPagePropertyChanged;
-                Knowledge.PropertyChanged += OnPagePropertyChanged;
                 Conversation.SettingsRequested += (sender, args) => ShowSettings();
                 Conversation.SessionPinRequested += OnConversationSessionPinRequested;
                 Conversation.SessionArchiveRequested += OnConversationSessionArchiveRequested;
                 Conversation.TurnChangesOpenRequested += OnConversationTurnChangesOpen;
+                Conversation.FileOpenRequested += OnConversationFileOpenRequested;
                 Conversation.SubagentOpenRequested += OnSubagentOpenRequested;
                 Conversation.SubagentParentOpenRequested += OnSubagentOpenRequested;
                 services.SubagentEventReceived += OnSubagentEventReceived;
@@ -348,6 +348,9 @@ namespace MiaoWu.App.ViewModels
                 services.Runtime.SessionChanged += OnRuntimeSessionChanged;
                 services.Approvals.Changed += OnApprovalChanged;
                 services.Questions.Changed += OnQuestionChanged;
+                services.ComputerUse.ConsentChanged += OnComputerConsentChanged;
+                services.ComputerUseSettingsChanged += OnComputerUseSettingsChanged;
+                Conversation.PropertyChanged += OnConversationPropertyChangedForComputerUse;
                 // 旁路观察整轮开始 / 结束：左栏状态点靠它判定“已完成 / 出错或停止”。
                 services.Activities.Activity += OnAgentActivity;
                 services.KnowledgeSettingsChanged += OnKnowledgeSettingsChanged;
@@ -376,13 +379,16 @@ namespace MiaoWu.App.ViewModels
             OnPropertyChanged(nameof(ConfirmPrompt));
             OnPropertyChanged(nameof(Conversation));
             OnPropertyChanged(nameof(Settings));
+            OnPropertyChanged(nameof(ComputerUse));
             OnPropertyChanged(nameof(Schedules));
             OnPropertyChanged(nameof(Market));
-            OnPropertyChanged(nameof(Knowledge));
             OnPropertyChanged(nameof(Onboarding));
             OnPropertyChanged(nameof(IsOnboarding));
             OnPropertyChanged(nameof(Notifications));
             SyncPageStates();
+
+            // 启动时读一次体检摘要，左栏入口的琥珀点不必等用户展开知识库。
+            RefreshKnowledgeAttention();
         }
 
         /// <summary>左栏、中栏或窗口状态变化时触发，由 MainWindow 做防抖保存。</summary>
@@ -421,23 +427,22 @@ namespace MiaoWu.App.ViewModels
 
         public SettingsViewModel Settings { get; }
 
+        /// <summary>电脑操作的顶部胶囊、用户接管与虚拟光标。</summary>
+        public ComputerUseViewModel ComputerUse { get; }
+
         /// <summary>定时任务页面：左栏入口打开，占满中/右两张面板的原位置。</summary>
         public SchedulesViewModel Schedules { get; }
 
         /// <summary>能力市场页面：左栏入口打开，与定时任务页同一宿主位置。</summary>
         public MarketViewModel Market { get; }
 
-        /// <summary>个人知识页面：与定时任务 / 能力市场互斥，占满中/右两张面板。</summary>
-        public KnowledgeViewModel Knowledge { get; }
-
-        /// <summary>定时任务、能力市场或个人知识任一页面打开；中/右栏原内容整体让位。</summary>
+        /// <summary>定时任务或能力市场页面打开；中/右栏原内容整体让位。</summary>
         public bool IsPageOpen
         {
             get
             {
                 return (Schedules != null && Schedules.IsOpen)
-                    || (Market != null && Market.IsOpen)
-                    || (Knowledge != null && Knowledge.IsOpen);
+                    || (Market != null && Market.IsOpen);
             }
         }
 
@@ -461,6 +466,12 @@ namespace MiaoWu.App.ViewModels
         public ObservableCollection<ToastViewModel> Toasts { get; }
 
         public RelayCommand ToggleRightPaneCommand { get; }
+
+        /// <summary>右栏全屏 / 退出全屏：全屏时中栏整列收起，右栏占满中右两块位置。</summary>
+        public RelayCommand ToggleRightPaneFullScreenCommand { get; }
+
+        /// <summary>关闭右侧栏：右栏头部那枚按钮用；全屏时先退出全屏再收起。</summary>
+        public RelayCommand CollapseRightPaneCommand { get; }
 
         public RelayCommand OpenSettingsCommand { get; }
 
@@ -486,7 +497,15 @@ namespace MiaoWu.App.ViewModels
         public bool HasPendingApproval
         {
             get { return _hasPendingApproval; }
-            set { SetProperty(ref _hasPendingApproval, value); }
+            set
+            {
+                if (SetProperty(ref _hasPendingApproval, value) && value)
+                {
+                    // 审批 / 提问弹窗覆盖在输入卡上，而全屏时中栏整列收起：
+                    // 新弹窗一出现就退回普通三栏，别让用户面对一个看不见的阻塞提示。
+                    IsRightPaneFullScreen = false;
+                }
+            }
         }
 
         public bool IsExiting
@@ -550,8 +569,39 @@ namespace MiaoWu.App.ViewModels
             {
                 if (SetProperty(ref _isRightPaneCollapsed, value))
                 {
+                    // 收起右栏就回到普通三栏：全屏态不能跨过收起保留下来，
+                    // 否则下次展开会直接占满中右两块、看不到中栏。
+                    if (value && _isRightPaneFullScreen)
+                    {
+                        _isRightPaneFullScreen = false;
+                    }
+
+                    // 展开右栏时没有任何标签就先打开开始页；已有标签（含重启恢复的文件页）保持原选中。
+                    if (!value && Canvas != null)
+                    {
+                        Canvas.OpenStartIfEmpty();
+                    }
+
                     ApplyLayout(_layoutWidth);
-                    OnPropertyChanged(nameof(ToggleRightPaneToolTip));
+                    RaiseRightPaneModeChanged();
+                    RaiseStateChanged();
+                }
+            }
+        }
+
+        /// <summary>
+        /// 右栏全屏：中栏整列收起，右栏占满中右两块位置；右栏头部按钮在同一位置显示退出全屏。
+        /// 只在右栏展开时成立，收起右栏会把它复位。
+        /// </summary>
+        public bool IsRightPaneFullScreen
+        {
+            get { return _isRightPaneFullScreen; }
+            set
+            {
+                bool next = value && !_isRightPaneCollapsed;
+                if (SetProperty(ref _isRightPaneFullScreen, next))
+                {
+                    RaiseRightPaneModeChanged();
                     RaiseStateChanged();
                 }
             }
@@ -565,6 +615,64 @@ namespace MiaoWu.App.ViewModels
                     ? Strings.ToggleRightPaneExpand
                     : Strings.ToggleRightPaneCollapse;
             }
+        }
+
+        /// <summary>全屏按钮的提示：全屏时变成“退出全屏”。</summary>
+        public string ToggleRightPaneFullScreenToolTip
+        {
+            get
+            {
+                return _isRightPaneFullScreen
+                    ? Strings.ToggleRightPaneExitFullScreen
+                    : Strings.ToggleRightPaneFullScreen;
+            }
+        }
+
+        /// <summary>
+        /// 中栏收起时右栏要吃掉中、右两块位置：中栏整列归零、右栏改成星号列。
+        /// 这些值直接喂给 ShellView 的三个 ColumnDefinition。
+        /// </summary>
+        public GridLength MiddleColumnWidth
+        {
+            get
+            {
+                return _isRightPaneFullScreen
+                    ? new GridLength(0)
+                    : new GridLength(1, GridUnitType.Star);
+            }
+        }
+
+        /// <summary>中 / 右之间的分隔条列；全屏时归零，把宽度让给右栏。</summary>
+        public GridLength SplitterColumnWidth
+        {
+            get
+            {
+                return _isRightPaneFullScreen
+                    ? new GridLength(0)
+                    : new GridLength(_layoutPolicy.SplitterWidth);
+            }
+        }
+
+        public GridLength RightColumnWidth
+        {
+            get
+            {
+                return _isRightPaneFullScreen
+                    ? new GridLength(1, GridUnitType.Star)
+                    : GridLength.Auto;
+            }
+        }
+
+        /// <summary>中栏头部的折叠按钮只在右栏收起时出现：展开后的关闭入口在右栏头部。</summary>
+        public bool IsRightPaneToggleVisible
+        {
+            get { return _isRightPaneCollapsed; }
+        }
+
+        /// <summary>中 / 右之间的分隔条：右栏收起或全屏时都不该出现。</summary>
+        public bool IsRightSplitterVisible
+        {
+            get { return !_isRightPaneCollapsed && !_isRightPaneFullScreen; }
         }
 
         /// <summary>左栏固定宽度，不提供拖动；中栏宽度由窗口宽度与右栏宽度的差额决定。</summary>
@@ -781,11 +889,6 @@ namespace MiaoWu.App.ViewModels
                 Schedules.Close();
             }
 
-            if (Knowledge != null && Knowledge.IsOpen)
-            {
-                Knowledge.Close();
-            }
-
             CloseSettings();
             Overlay.Close();
 
@@ -815,34 +918,63 @@ namespace MiaoWu.App.ViewModels
                 Market.Close();
             }
 
-            if (Knowledge != null && Knowledge.IsOpen)
-            {
-                Knowledge.Close();
-            }
-
             CloseSettings();
             Overlay.Close();
+            Left.ClearActiveWorkspace();
             Schedules.Open();
         }
 
-        /// <summary>左栏「个人知识」入口：三个整页入口互斥，不另外开窗口。</summary>
-        public void ToggleKnowledge()
+        /// <summary>
+        /// 知识库的隐式工作区：路径取知识根（不可用时退回数据目录下的 knowledge），
+        /// 不写 workspaces.json；会话与文件树都按普通工作区的方式落在该目录下。
+        /// </summary>
+        private static Workspace CreateKnowledgeWorkspace(AppServices services)
         {
-            if (Knowledge == null)
+            if (services == null || services.Paths == null)
             {
-                Overlay.Show("个人知识不可用", "当前进程没有装载知识服务，无法打开个人知识页面。");
-                return;
+                return null;
             }
 
-            if (!_services.Settings.Agent.Knowledge.Enabled)
+            string root = null;
+            try
+            {
+                var info = services.Knowledge == null ? null : services.Knowledge.GetInfo();
+                root = info == null ? null : info.Root;
+            }
+            catch (Exception)
+            {
+                root = null;
+            }
+
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                root = Path.Combine(services.Paths.DataDirectory, "knowledge");
+            }
+
+            return Workspace.Create("knowledge", Strings.PersonalKnowledge, root, int.MinValue);
+        }
+
+        /// <summary>
+        /// 左栏「个人知识」入口：展开知识库上下文（会话 / wiki 文件树），
+        /// 中右栏继续用同一套问答与文档面板；再次点击收起。
+        /// </summary>
+        public void ToggleKnowledge()
+        {
+            if (_services == null || !_services.Settings.Agent.Knowledge.Enabled)
             {
                 Overlay.Show("个人知识已关闭", "在 设置 → 通用 → 个人知识 里启用后再打开。");
                 return;
             }
 
-            if (Knowledge.IsOpen)
+            if (Left.Knowledge == null)
             {
-                Knowledge.Close();
+                Overlay.Show("个人知识不可用", "当前进程没有可用的知识库路径。");
+                return;
+            }
+
+            if (Left.IsKnowledgeActive)
+            {
+                Left.CollapseKnowledge();
                 return;
             }
 
@@ -858,63 +990,40 @@ namespace MiaoWu.App.ViewModels
 
             CloseSettings();
             Overlay.Close();
-            Knowledge.Open();
-        }
 
-        /// <summary>页面「⋯ → 知识设置」：打开设置浮层并停在通用页。</summary>
-        private void ShowKnowledgeSettings()
-        {
-            if (Settings == null)
+            // 取消普通工作区的选中：知识库作为独立上下文接管中右栏。
+            WorkspacePolicy.ExpandOnly(Left.Workspaces.Select(w => w.Model), null);
+            foreach (WorkspaceItemViewModel item in Left.Workspaces)
             {
-                Overlay.Show(Strings.SettingsPendingTitle, Strings.SettingsPendingBody);
-                return;
+                item.RefreshExpansion();
             }
 
-            for (int i = 0; i < Settings.Pages.Count; i++)
-            {
-                if (Settings.Pages[i].Page == SettingsPage.General)
-                {
-                    Settings.SelectedPage = Settings.Pages[i];
-                    break;
-                }
-            }
+            // 首次展开时补齐内置模板与 wiki 索引页：知识库没有整页后，这里是唯一会碰
+            // 模板库的入口（同名模板已存在就不覆盖，用户改过的内容归用户）。
+            SeedKnowledgeTemplates();
 
-            ShowSettings();
+            Left.ActivateKnowledge();
+            RefreshKnowledgeAttention();
         }
 
         /// <summary>
-        /// 知识页的「整理 / 归档 / 语义检查 / 从模板生成」都走这里：复用当前会话或新建一个，
-        /// 把 prompt 当普通用户消息投递，工具调用与审批照常可见。
+        /// 释放内置模板到 <c>template\</c> 并顺带对齐 <c>wiki/index.md</c>。
+        /// 失败只记日志式吞掉：模板与索引都是锦上添花，不该挡住左栏展开。
         /// </summary>
-        private async System.Threading.Tasks.Task StartKnowledgeSessionAsync(string prompt)
+        private void SeedKnowledgeTemplates()
         {
-            if (Conversation == null || string.IsNullOrWhiteSpace(prompt))
+            if (_services == null || _services.Knowledge == null)
             {
                 return;
             }
 
             try
             {
-                if (!Conversation.HasSession)
-                {
-                    await Conversation.NewSessionAsync();
-                }
-
-                if (Conversation == null)
-                {
-                    return;
-                }
-
-                Conversation.Draft = prompt;
-                await Conversation.SendAsync();
-                if (Conversation.HasSession)
-                {
-                    Left.SelectSession(Conversation.SessionId);
-                }
+                _services.Knowledge.EnsureTemplates();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Overlay.Show("启动整理会话失败", ex.Message);
+                // 知识根不可写（只读盘 / 无权限）时保持安静，文件树照常展开。
             }
         }
 
@@ -1056,6 +1165,13 @@ namespace MiaoWu.App.ViewModels
                 _services.Runtime.SessionChanged -= OnRuntimeSessionChanged;
                 _services.Approvals.Changed -= OnApprovalChanged;
                 _services.Questions.Changed -= OnQuestionChanged;
+                _services.ComputerUse.ConsentChanged -= OnComputerConsentChanged;
+                _services.ComputerUseSettingsChanged -= OnComputerUseSettingsChanged;
+                if (Conversation != null)
+                {
+                    Conversation.PropertyChanged -= OnConversationPropertyChangedForComputerUse;
+                }
+
                 _services.Activities.Activity -= OnAgentActivity;
                 _services.KnowledgeSettingsChanged -= OnKnowledgeSettingsChanged;
             }
@@ -1071,16 +1187,15 @@ namespace MiaoWu.App.ViewModels
                 Settings.Detach();
             }
 
+            if (ComputerUse != null)
+            {
+                ComputerUse.Dispose();
+            }
+
             if (Market != null)
             {
                 Market.PropertyChanged -= OnPagePropertyChanged;
                 Market.Dispose();
-            }
-
-            if (Knowledge != null)
-            {
-                Knowledge.PropertyChanged -= OnPagePropertyChanged;
-                Knowledge.Dispose();
             }
 
             if (Conversation != null)
@@ -1088,6 +1203,7 @@ namespace MiaoWu.App.ViewModels
                 Conversation.SessionPinRequested -= OnConversationSessionPinRequested;
                 Conversation.SessionArchiveRequested -= OnConversationSessionArchiveRequested;
                 Conversation.TurnChangesOpenRequested -= OnConversationTurnChangesOpen;
+                Conversation.FileOpenRequested -= OnConversationFileOpenRequested;
                 Conversation.Dispose();
             }
 
@@ -1119,9 +1235,10 @@ namespace MiaoWu.App.ViewModels
             ui.IsRightPaneCollapsed = _isRightPaneCollapsed;
 
             WorkspaceItemViewModel active = Left.ActiveWorkspace;
-            ui.ActiveWorkspaceId = active == null ? null : active.Id;
-            ui.ActiveSessionId = active == null ? null : active.Model.SelectedSessionId;
-            ui.ActiveFilePath = active == null ? null : active.Model.SelectedFilePath;
+            bool knowledgeActive = Left.IsKnowledgeActive;
+            ui.ActiveWorkspaceId = active == null || knowledgeActive ? null : active.Id;
+            ui.ActiveSessionId = active == null || knowledgeActive ? null : active.Model.SelectedSessionId;
+            ui.ActiveFilePath = active == null || knowledgeActive ? null : active.Model.SelectedFilePath;
 
             Canvas.Save(ui);
 
@@ -1365,11 +1482,6 @@ namespace MiaoWu.App.ViewModels
             }
         }
 
-        private void OnAddToConversationRequested(object sender, EventArgs e)
-        {
-            Overlay.Show(Strings.AddToConversation, Strings.AddToConversationPendingHint);
-        }
-
         private void OnCanvasFileOpened(object sender, FileOpenedEventArgs e)
         {
             Left.MarkFileOpened(e.FilePath);
@@ -1393,26 +1505,44 @@ namespace MiaoWu.App.ViewModels
                 OnPropertyChanged(nameof(IsPageOpen));
                 SyncPageStates();
             }
-
-            // 体检结果决定左栏入口的琥珀点；页面刷新后由这里同步给左栏。
-            if (e == null || string.Equals(e.PropertyName, nameof(KnowledgeViewModel.HasUnresolvedLint), StringComparison.Ordinal))
-            {
-                SyncKnowledgeAttention();
-            }
         }
 
         private void SyncPageStates()
         {
             Left.SetPageStates(
                 Schedules != null && Schedules.IsOpen,
-                Market != null && Market.IsOpen,
-                Knowledge != null && Knowledge.IsOpen);
-            SyncKnowledgeAttention();
+                Market != null && Market.IsOpen);
         }
 
-        private void SyncKnowledgeAttention()
+        /// <summary>
+        /// 左栏入口的琥珀点：体检还有未处理的错误 / 警告时点亮。知识库不再有整页，
+        /// 所以这里直接读一次统计（页面缓存 + 一份 lint 摘要），由启动、开关切换、
+        /// 每轮结束与展开知识库上下文这几种时机触发，不做定时轮询。
+        /// </summary>
+        private void RefreshKnowledgeAttention()
         {
-            Left.SetKnowledgeAttention(Knowledge != null && Knowledge.HasUnresolvedLint);
+            if (_services == null || _services.Knowledge == null)
+            {
+                Left.SetKnowledgeAttention(false);
+                return;
+            }
+
+            AgentSettings agent = _services.Settings == null ? null : _services.Settings.Agent;
+            if (agent == null || agent.Knowledge == null || !agent.Knowledge.Enabled)
+            {
+                Left.SetKnowledgeAttention(false);
+                return;
+            }
+
+            try
+            {
+                Left.SetKnowledgeAttention(_services.Knowledge.GetStats().HasUnresolvedLint);
+            }
+            catch (Exception)
+            {
+                // 读不到统计时宁可不提醒，也不要一直亮着一个点。
+                Left.SetKnowledgeAttention(false);
+            }
         }
 
         private void OnConversationSessionPinRequested(object sender, EventArgs e)
@@ -1455,6 +1585,24 @@ namespace MiaoWu.App.ViewModels
                     _ = versions.OpenLatestFileDiffAsync(e.RelativePath);
                 }
             }
+        }
+
+        /// <summary>
+        /// 回答里的文件索引 / 图片行点了以后在右栏打开：右栏默认收起，先把折叠打开再开标签。
+        /// </summary>
+        private void OnConversationFileOpenRequested(object sender, FileOpenRequestedEventArgs e)
+        {
+            if (e == null || string.IsNullOrEmpty(e.FilePath))
+            {
+                return;
+            }
+
+            if (IsRightPaneCollapsed)
+            {
+                IsRightPaneCollapsed = false;
+            }
+
+            Canvas.OpenFile(e.FilePath, e.DisplayName);
         }
 
         /// <summary>右侧“更多”菜单与左栏会话菜单共用同一组动作；这里只转发到当前会话行。</summary>
@@ -1520,7 +1668,39 @@ namespace MiaoWu.App.ViewModels
 
         private void ToggleRightPane()
         {
+            // Ctrl+J 与中栏折叠按钮：右栏收起 / 打开。全屏时按一次先退回普通三栏并收起右栏。
             IsRightPaneCollapsed = !IsRightPaneCollapsed;
+        }
+
+        private void ToggleRightPaneFullScreen()
+        {
+            if (IsRightPaneCollapsed)
+            {
+                // 全屏按钮只存在于右栏头部，正常路径不会走到这里；保留兜底，别让隐藏状态下的命令空转。
+                IsRightPaneCollapsed = false;
+                IsRightPaneFullScreen = true;
+                return;
+            }
+
+            IsRightPaneFullScreen = !IsRightPaneFullScreen;
+        }
+
+        private void CollapseRightPane()
+        {
+            // 全屏时关闭右栏 = 先退出全屏、再收起；收起后中栏自然恢复。
+            IsRightPaneCollapsed = true;
+        }
+
+        private void RaiseRightPaneModeChanged()
+        {
+            OnPropertyChanged(nameof(ToggleRightPaneToolTip));
+            OnPropertyChanged(nameof(ToggleRightPaneFullScreenToolTip));
+            OnPropertyChanged(nameof(IsRightPaneFullScreen));
+            OnPropertyChanged(nameof(IsRightPaneToggleVisible));
+            OnPropertyChanged(nameof(IsRightSplitterVisible));
+            OnPropertyChanged(nameof(MiddleColumnWidth));
+            OnPropertyChanged(nameof(SplitterColumnWidth));
+            OnPropertyChanged(nameof(RightColumnWidth));
         }
 
         /// <summary>
@@ -1598,10 +1778,6 @@ namespace MiaoWu.App.ViewModels
                     Market.Close();
                 }
 
-                if (Knowledge != null && Knowledge.IsOpen)
-                {
-                    Knowledge.Close();
-                }
             }
 
             WorkspaceItemViewModel workspace = Left.ActiveWorkspace;
@@ -1796,11 +1972,7 @@ namespace MiaoWu.App.ViewModels
             Left.RefreshSessionActivity();
         }
 
-        /// <summary>
-        /// 旁路观察整轮生命周期：运行中、正常完成、失败或停止。后台会话结束后在左栏留一个状态点，
-        /// 切回该会话即视为已读；正在看的会话不显示（没有要提醒的）。
-        /// </summary>
-        /// <summary>设置页切换「启用个人知识」后同步左栏入口；关闭时收起已打开的知识页。</summary>
+        /// <summary>设置页切换「启用个人知识」后同步左栏入口与提醒点。</summary>
         private void OnKnowledgeSettingsChanged(object sender, EventArgs e)
         {
             if (_services == null)
@@ -1820,12 +1992,18 @@ namespace MiaoWu.App.ViewModels
 
             bool enabled = _services.Settings.Agent.Knowledge.Enabled;
             Left.SetKnowledgeEnabled(enabled);
-            if (!enabled && Knowledge != null && Knowledge.IsOpen)
+            if (!enabled)
             {
-                Knowledge.Close();
+                Left.CollapseKnowledge();
             }
+
+            RefreshKnowledgeAttention();
         }
 
+        /// <summary>
+        /// 旁路观察整轮生命周期：运行中、正常完成、失败或停止。后台会话结束后在左栏留一个状态点，
+        /// 切回该会话即视为已读；正在看的会话不显示（没有要提醒的）。
+        /// </summary>
         private void OnAgentActivity(AgentEvent evt)
         {
             if (evt == null || string.IsNullOrEmpty(evt.SessionId))
@@ -1855,6 +2033,10 @@ namespace MiaoWu.App.ViewModels
                 SetSessionActivity(evt.SessionId, SessionActivityKind.Running);
                 return;
             }
+
+            // 走到这里说明这一轮已经结束；体检只可能在轮次里被工具跑掉，
+            // 顺手对齐左栏琥珀点（读的是页面缓存 + 一份 lint 摘要，很便宜）。
+            RefreshKnowledgeAttention();
 
             if (evt is RunCompletedEvent)
             {
@@ -1956,7 +2138,8 @@ namespace MiaoWu.App.ViewModels
             }
 
             return _services.Approvals.GetPending(sessionId).Count > 0
-                || _services.Questions.GetPending(sessionId).Count > 0;
+                || _services.Questions.GetPending(sessionId).Count > 0
+                || _services.ComputerUse.HasPendingConsent(sessionId);
         }
 
         /// <summary>只把当前会话的弹窗放进可见集合；其他会话的留在总表里等切过去。</summary>
@@ -1992,6 +2175,159 @@ namespace MiaoWu.App.ViewModels
             HasPendingApproval = HasPendingPrompt(Left.ActiveSessionId);
         }
 
+        /// <summary>
+        /// 电脑操作会话确认卡：服务在第一次操作桌面时挂起请求，这里把它作为独立弹窗
+        /// 叠在输入卡上方（不走工具审批票据）。答复后服务继续或让工具返回 cu_no_consent。
+        /// </summary>
+        private void OnComputerConsentChanged(object sender, ComputerUseConsentEventArgs args)
+        {
+            if (args == null)
+            {
+                return;
+            }
+
+            if (Application.Current != null && !Application.Current.Dispatcher.CheckAccess())
+            {
+                Application.Current.Dispatcher.BeginInvoke(
+                    new Action(() => OnComputerConsentChanged(sender, args)));
+                return;
+            }
+
+            if (args.Kind == ComputerUseConsentChangeKind.Requested)
+            {
+                AddNotification(NotificationViewModel.CreateComputerConsent(
+                    args.SessionId,
+                    ResolveComputerConsent));
+                UpdatePendingPromptFlag();
+                RaiseSystemNotice(
+                    "允许本会话操作桌面？",
+                    "电脑操作需要你确认一次；本次会话后续不再逐次询问。",
+                    SystemNotificationKind.Attention,
+                    args.SessionId);
+                return;
+            }
+
+            for (int i = Notifications.Count - 1; i >= 0; i--)
+            {
+                NotificationViewModel notification = Notifications[i];
+                if (notification.IsComputerConsent
+                    && string.Equals(notification.SessionId, args.SessionId, StringComparison.Ordinal))
+                {
+                    RemoveNotification(notification);
+                }
+            }
+
+            UpdatePendingPromptFlag();
+            Left.RefreshSessionActivity();
+        }
+
+        private void ResolveComputerConsent(string sessionId, bool allow)
+        {
+            if (_services == null || _services.ComputerUse == null)
+            {
+                return;
+            }
+
+            _services.ComputerUse.ResolveConsent(sessionId, allow);
+        }
+
+        private void OnComputerUseSettingsChanged(object sender, EventArgs args)
+        {
+            if (Application.Current != null && !Application.Current.Dispatcher.CheckAccess())
+            {
+                Application.Current.Dispatcher.BeginInvoke(
+                    new Action(() => OnComputerUseSettingsChanged(sender, args)));
+                return;
+            }
+
+            if (ComputerUse != null && !_services.Settings.Agent.ComputerUse.Enabled)
+            {
+                ComputerUse.Apply(null);
+            }
+
+            UpdatePendingPromptFlag();
+        }
+
+        private void OnConversationPropertyChangedForComputerUse(object sender, PropertyChangedEventArgs args)
+        {
+            if (ComputerUse == null || Conversation == null)
+            {
+                return;
+            }
+
+            if (string.Equals(args.PropertyName, nameof(ConversationViewModel.IsRunning), StringComparison.Ordinal))
+            {
+                ComputerUse.SetRunActive(Conversation.IsRunning);
+            }
+            else if (string.Equals(args.PropertyName, nameof(ConversationViewModel.SessionId), StringComparison.Ordinal))
+            {
+                // 胶囊是会话级控制：切会话时只显示本会话的桌面操作状态。
+                ComputerUse.SetSession(Conversation.SessionId);
+            }
+        }
+
+        /// <summary>胶囊 / 托盘 / 全局快捷键三处共用的停止：释放桌面输入，再停当前一轮。</summary>
+        public void StopComputerUseFromShell()
+        {
+            StopComputerUse();
+        }
+
+        private void StopComputerUse()
+        {
+            FireAndForget(StopComputerUseAsync());
+        }
+
+        private async Task StopComputerUseAsync()
+        {
+            string sessionId = Conversation != null && Conversation.HasSession
+                ? Conversation.SessionId
+                : Left.ActiveSessionId;
+            if (_services != null && _services.ComputerUse != null)
+            {
+                try
+                {
+                    await _services.ComputerUse.StopAsync(CancellationToken.None).ConfigureAwait(true);
+                }
+                catch (Exception)
+                {
+                }
+
+                // 停止同时收回本会话的确认：模型下次再想操作桌面必须重新征得同意。
+                _services.ComputerUse.ClearSessionConsent(sessionId);
+            }
+
+            if (ComputerUse != null)
+            {
+                ComputerUse.Apply(null);
+            }
+
+            if (Conversation != null && Conversation.IsRunning)
+            {
+                await Conversation.StopAsync().ConfigureAwait(true);
+            }
+        }
+
+        /// <summary>用户接管后的「继续」：清暂停并强制模型重新观察。</summary>
+        private void ResumeComputerUse()
+        {
+            FireAndForget(ResumeComputerUseAsync());
+        }
+
+        private async Task ResumeComputerUseAsync()
+        {
+            if (_services == null || _services.ComputerUse == null)
+            {
+                return;
+            }
+
+            string sessionId = Conversation != null && Conversation.HasSession
+                ? Conversation.SessionId
+                : Left.ActiveSessionId;
+            await _services.ComputerUse
+                .ResumeAsync(sessionId, CancellationToken.None)
+                .ConfigureAwait(true);
+        }
+
         private void OnApprovalChanged(object sender, ToolApprovalEventArgs args)
         {
             if (args == null || args.Ticket == null)
@@ -2019,7 +2355,14 @@ namespace MiaoWu.App.ViewModels
                     request.RequestId,
                     request.CanApproveForSession,
                     request.Diff,
-                    request.CanShowDiff));
+                    request.CanShowDiff,
+                    null,
+                    false,
+                    null,
+                    null,
+                    null,
+                    null,
+                    false));
 
                 // 窗口在后台 / 最小化时，审批不会自己跳到眼前，必须由系统通知叫人。
                 RaiseSystemNotice(
@@ -2252,11 +2595,6 @@ namespace MiaoWu.App.ViewModels
             if (Market != null && Market.IsOpen)
             {
                 Market.Close();
-            }
-
-            if (Knowledge != null && Knowledge.IsOpen)
-            {
-                Knowledge.Close();
             }
 
             Left.SelectSessionAcrossWorkspaces(sessionId);

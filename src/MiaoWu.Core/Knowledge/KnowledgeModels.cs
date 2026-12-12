@@ -527,11 +527,8 @@ namespace MiaoWu.Core.Knowledge
 
         public bool Compile { get; set; }
 
-        /// <summary>工作区根；UI 主动选择的外部文件使用 <see cref="ExternalFiles"/>。</summary>
+        /// <summary>工作区根；<see cref="Path"/> 相对它解析并受工作区沙箱约束。</summary>
         public string WorkspaceRoot { get; set; }
-
-        /// <summary>UI 导入面板里用户主动选择的本地文件（不受工作区沙箱约束）。</summary>
-        public List<string> ExternalFiles { get; set; }
 
         public string Scope { get; set; }
     }

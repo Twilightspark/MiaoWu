@@ -147,23 +147,34 @@ namespace MiaoWu.Core.Knowledge
             return (slug ?? string.Empty) + ".md";
         }
 
-        /// <summary>页面相对 wiki 根的路径（反斜杠）。</summary>
-        public static string RelativeWikiPath(KnowledgePageType type, string slug)
+        /// <summary>
+        /// 页面相对知识根的路径（反斜杠）。实体页进 <c>entities\</c>、问答页进 <c>queries\</c>，
+        /// 其余类型（含概览 / 模板）进 <c>wiki\</c> 根；<c>wiki</c> 内允许任意嵌套子文件夹，
+        /// 页面放在哪一层由用户决定，类型只认 frontmatter 的 <c>type</c>。
+        /// </summary>
+        public static string RelativePagePath(KnowledgePageType type, string slug)
         {
-            string folder = KnowledgePageTypes.Folder(type);
             string name = FileName(slug);
-            if (string.IsNullOrEmpty(folder))
+            switch (type)
             {
-                if (type == KnowledgePageType.Overview)
-                {
-                    return "wiki\\" + name;
-                }
-
-                return "wiki\\" + name;
+                case KnowledgePageType.Entity:
+                    return EntitiesFolder + "\\" + name;
+                case KnowledgePageType.Query:
+                    return QueriesFolder + "\\" + name;
+                default:
+                    return WikiFolder + "\\" + name;
             }
-
-            return "wiki\\" + folder + "\\" + name;
         }
+
+        /// <summary>知识库根下的固定目录名。</summary>
+        public const string WikiFolder = "wiki";
+
+        public const string EntitiesFolder = "entities";
+
+        public const string QueriesFolder = "queries";
+
+        /// <summary>用户模板目录：只存放、不索引（md / txt / docx / xlsx / pptx 都允许）。</summary>
+        public const string TemplateFolder = "template";
 
         /// <summary>从相对路径反推 slug。</summary>
         public static string SlugFromPath(string relativePath)

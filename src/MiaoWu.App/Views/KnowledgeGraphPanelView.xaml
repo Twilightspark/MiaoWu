@@ -1,0 +1,187 @@
+<UserControl x:Class="MiaoWu.App.Views.KnowledgeGraphPanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             xmlns:vm="clr-namespace:MiaoWu.App.ViewModels"
+             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
+             xmlns:knowledge="clr-namespace:MiaoWu.Core.Knowledge;assembly=MiaoWu.Core"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignWidth="560"
+             d:DesignHeight="700"
+             x:Name="GraphRoot"
+             Background="Transparent"
+             Focusable="False"
+             AutomationProperties.AutomationId="KnowledgeGraphPanel">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!-- 图例的一行：色点颜色按页面类型在模板触发器里取主题令牌。 -->
+        <DataTemplate x:Key="GraphLegendRow">
+            <Border Margin="0,0,12,4"
+                    Padding="0,2"
+                    AutomationProperties.Name="{Binding AutomationName}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="8" Height="8" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{DynamicResource Brush.Ink3}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Text3}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Source}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Info}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Entity}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Accent}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Concept}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Ai}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Comparison}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Warning}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Synthesis}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Text2}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Query}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Danger}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Type}" Value="{x:Static knowledge:KnowledgePageType.Overview}">
+                                        <Setter Property="Fill" Value="{DynamicResource Brush.Ink}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Margin="5,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{Binding Label}"
+                               Style="{StaticResource Text.ListRow}"
+                               Foreground="{DynamicResource Brush.Text2}" />
+                    <TextBlock Margin="5,0,0,0"
+                               VerticalAlignment="Center"
+                               Text="{Binding CountText}"
+                               Style="{StaticResource Text.Meta}"
+                               Foreground="{DynamicResource Brush.Text3}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 工具行只留图标：图谱标识 + 刷新。标题与统计不再占一行，完整信息在图 tooltip。 -->
+        <Border Grid.Row="0" Style="{StaticResource Function.Toolbar}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Path Grid.Column="0"
+                      Width="16"
+                      Height="16"
+                      VerticalAlignment="Center"
+                      Style="{StaticResource Icon.Stroke.Exact}"
+                      Stroke="{DynamicResource Brush.Text3}"
+                      Data="{StaticResource Ico.Graph}" />
+
+                <Button Grid.Column="2"
+                        Width="24"
+                        Height="24"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding RefreshCommand}"
+                        ToolTip="{x:Static res:Strings.KnowledgeGraphRefresh}"
+                        AutomationProperties.AutomationId="KnowledgeGraphRefresh"
+                        AutomationProperties.Name="{x:Static res:Strings.KnowledgeGraphRefresh}">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Refresh}"
+                          Fill="{DynamicResource Brush.Text3}" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="1"
+                      Margin="14,8,14,0"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Disabled"
+                      Focusable="False">
+            <ItemsControl ItemsSource="{Binding Legend}"
+                          ItemTemplate="{StaticResource GraphLegendRow}"
+                          AutomationProperties.AutomationId="KnowledgeGraphLegend">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <Border Grid.Row="2"
+                Margin="14,6,14,8"
+                Background="{DynamicResource Brush.PaperSunken}"
+                BorderBrush="{DynamicResource Brush.Hairline}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Card}"
+                SnapsToDevicePixels="True"
+                ClipToBounds="True">
+            <Grid>
+                <controls:KnowledgeGraphView x:Name="GraphCanvas"
+                                             Graph="{Binding}"
+                                             AutomationProperties.AutomationId="KnowledgeGraph"
+                                             AutomationProperties.Name="{Binding AutomationName}" />
+
+                <!-- 节点过多被裁剪时只在图内左上角留一条轻提示，不占页面底栏。 -->
+                <Border Margin="10"
+                        Padding="8,4"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Background="{DynamicResource Brush.WarningSoft}"
+                        CornerRadius="{StaticResource Radius.Button}"
+                        Visibility="{Binding IsTrimmed, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock MaxWidth="360"
+                               Text="{Binding TrimmedText}"
+                               Style="{StaticResource Text.Meta}"
+                               Foreground="{DynamicResource Brush.Warning}"
+                               TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="KnowledgeGraphTrimmed" />
+                </Border>
+
+                <!-- 空库 / 不可用：一行说明，不画骨架屏。 -->
+                <TextBlock MaxWidth="360"
+                           Margin="28"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Text="{Binding EmptyText}"
+                           Style="{StaticResource Text.Empty}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}"
+                           AutomationProperties.AutomationId="KnowledgeGraphEmpty" />
+
+                <TextBlock MaxWidth="380"
+                           Margin="28"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Text="{Binding ErrorText}"
+                           Style="{StaticResource Text.Empty}"
+                           Foreground="{DynamicResource Brush.Danger}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"
+                           AutomationProperties.AutomationId="KnowledgeGraphError" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

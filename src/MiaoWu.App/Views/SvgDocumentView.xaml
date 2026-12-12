@@ -1,0 +1,152 @@
+<UserControl x:Class="MiaoWu.App.Views.SvgDocumentView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:res="clr-namespace:MiaoWu.App.Resources"
+             xmlns:views="clr-namespace:MiaoWu.App.Views"
+             xmlns:controls="clr-namespace:MiaoWu.App.Controls"
+             xmlns:conv="clr-namespace:MiaoWu.App.Converters"
+             mc:Ignorable="d"
+             d:DesignWidth="648"
+             d:DesignHeight="800"
+             x:Name="Root"
+             Focusable="False"
+             Background="Transparent"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="SvgBoolToVisibility" />
+        <conv:InverseBooleanToVisibilityConverter x:Key="SvgInverseBoolToVisibility" />
+    </UserControl.Resources>
+
+    <Grid Margin="{StaticResource Pad.Editor.Outer}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：展示形态（图片 / 源码）+ 编码 + 尺寸 / 告警 + 缩放。 -->
+        <Grid Height="{StaticResource Metric.Editor.ToolbarHeight}" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Border Height="26"
+                    Padding="2,0"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource Brush.Side}"
+                    CornerRadius="{StaticResource Radius.SegmentItem}">
+                <StackPanel Orientation="Horizontal">
+                    <ToggleButton Content="图片"
+                                  IsChecked="{Binding IsImageMode, Mode=OneWay}"
+                                  Command="{Binding ShowImageCommand}"
+                                  Style="{StaticResource ToggleButton.Segment}"
+                                  AutomationProperties.Name="图片查看" />
+                    <ToggleButton Content="源码"
+                                  IsChecked="{Binding IsSourceMode, Mode=OneWay}"
+                                  Command="{Binding ShowSourceCommand}"
+                                  Style="{StaticResource ToggleButton.Segment}"
+                                  AutomationProperties.Name="编辑 SVG 源码" />
+                </StackPanel>
+            </Border>
+
+            <controls:EncodingMenuButton Grid.Column="1"
+                                         Margin="10,0,0,0"
+                                         DataContext="{Binding Editor}" />
+
+            <StackPanel Grid.Column="2"
+                        Margin="12,0"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                <TextBlock Text="{Binding SizeText}"
+                           Style="{StaticResource Text.Meta}" />
+                <TextBlock Margin="10,0,0,0"
+                           Text="{Binding StatusHint}"
+                           Style="{StaticResource Text.Meta}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Margin="10,0,0,0"
+                           Text="{Binding WarningText}"
+                           Style="{StaticResource Text.Meta}"
+                           Foreground="{DynamicResource Brush.Warning}"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="3"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Visibility="{Binding IsImageMode, Converter={StaticResource SvgBoolToVisibility}}">
+                <Button Width="24"
+                        Height="24"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding ZoomOutCommand}"
+                        ToolTip="缩小"
+                        AutomationProperties.Name="缩小">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Minus}"
+                          Fill="{DynamicResource Brush.Text2}" />
+                </Button>
+                <Button Height="24"
+                        Padding="8,0"
+                        Style="{StaticResource Button.Ghost}"
+                        Command="{Binding ResetZoomCommand}"
+                        ToolTip="按原始尺寸显示（100%）"
+                        AutomationProperties.Name="原始尺寸">
+                    <TextBlock Text="{Binding ZoomText}" Style="{StaticResource Text.ListRow}" />
+                </Button>
+                <Button Width="24"
+                        Height="24"
+                        Style="{StaticResource Button.Icon}"
+                        Command="{Binding ZoomInCommand}"
+                        ToolTip="放大"
+                        AutomationProperties.Name="放大">
+                    <Path Style="{StaticResource Icon}"
+                          Data="{StaticResource Ico.Plus}"
+                          Fill="{DynamicResource Brush.Text2}" />
+                </Button>
+                <Button Height="24"
+                        Margin="6,0,0,0"
+                        Padding="8,0"
+                        Style="{StaticResource Button.Ghost}"
+                        Command="{Binding FitCommand}"
+                        Content="适应窗口"
+                        ToolTip="缩放到适应查看窗口"
+                        AutomationProperties.Name="适应窗口" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource Brush.PaperSunken}"
+                BorderBrush="{DynamicResource Brush.Hairline}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Radius.Card}"
+                ClipToBounds="True"
+                Visibility="{Binding IsImageMode, Converter={StaticResource SvgBoolToVisibility}}">
+            <ScrollViewer x:Name="ImageScroller"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          CanContentScroll="False"
+                          Background="Transparent"
+                          PreviewMouseWheel="OnPreviewMouseWheel"
+                          AutomationProperties.AutomationId="SvgScroller"
+                          AutomationProperties.Name="{x:Static res:Strings.DocumentScrollAutomation}">
+                <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16">
+                    <controls:SvgRenderView x:Name="SvgView"
+                                            Width="{Binding ScaledWidth}"
+                                            Height="{Binding ScaledHeight}"
+                                            Zoom="{Binding Zoom}"
+                                            Document="{Binding Svg}" />
+                </Grid>
+            </ScrollViewer>
+        </Border>
+
+        <views:CodeEditorView Grid.Row="1"
+                              DataContext="{Binding Editor}"
+                              ShowToolbar="False"
+                              Visibility="{Binding DataContext.IsSourceMode, ElementName=Root, Converter={StaticResource SvgBoolToVisibility}}" />
+    </Grid>
+</UserControl>

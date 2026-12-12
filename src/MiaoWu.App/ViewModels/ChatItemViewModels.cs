@@ -452,6 +452,7 @@ namespace MiaoWu.App.ViewModels
         private readonly StringBuilder _builder = new StringBuilder();
         private readonly StringBuilder _thinking = new StringBuilder();
         private readonly IClipboardService _clipboard;
+        private readonly IRichContentHost _richContent;
 
         private string _statusText;
         private string _errorText;
@@ -468,11 +469,16 @@ namespace MiaoWu.App.ViewModels
         private bool _isInsideOpenGroup;
         private string _thinkingPreview;
 
-        public AssistantChatItemViewModel(string id, IClipboardService clipboard, DateTimeOffset timestamp)
+        public AssistantChatItemViewModel(
+            string id,
+            IClipboardService clipboard,
+            DateTimeOffset timestamp,
+            IRichContentHost richContent = null)
             : base(timestamp)
         {
             Id = id;
             _clipboard = clipboard;
+            _richContent = richContent;
             Blocks = new ObservableCollection<MarkdownBlockViewModel>();
             CopyCommand = new RelayCommand(CopyText);
             RetryCommand = new RelayCommand(() => RetryRequested?.Invoke(this, EventArgs.Empty));
@@ -822,10 +828,13 @@ namespace MiaoWu.App.ViewModels
             try
             {
                 MarkdownDocument document = MarkdownParser.Parse(text);
+                // 流式期间不解析富内容：围栏没闭合时 JSON 必然残缺，先按代码块显示；
+                // 这一轮结束后的最后一次重建（或回放）才换成图表 / 文件索引 / 图片。
+                IRichContentHost richHost = IsStreaming ? null : _richContent;
                 bool first = true;
                 foreach (MarkdownBlock block in document.Blocks)
                 {
-                    MarkdownBlockViewModel viewModel = MarkdownViewModelFactory.Create(block, _clipboard, first);
+                    MarkdownBlockViewModel viewModel = MarkdownViewModelFactory.Create(block, _clipboard, first, richHost);
                     if (viewModel == null)
                     {
                         continue;
@@ -1025,6 +1034,7 @@ namespace MiaoWu.App.ViewModels
         private string _decisionText;
         private string _backupPath;
         private bool _canUndo;
+        private ImageSource _imagePreview;
 
         public ToolCardViewModel(ToolCall call, DateTimeOffset timestamp)
             : base(timestamp)
@@ -1125,6 +1135,27 @@ namespace MiaoWu.App.ViewModels
         public bool HasOutput
         {
             get { return !string.IsNullOrEmpty(_output); }
+        }
+
+        /// <summary>
+        /// 工具结果里的图片缩略图（read_image / computer_state）。只在展开体里显示；
+        /// 图片按缓存路径延迟读盘，解码宽度控制在 512，避免多张截图把内存撑大。
+        /// </summary>
+        public ImageSource ImagePreview
+        {
+            get { return _imagePreview; }
+            private set
+            {
+                if (SetProperty(ref _imagePreview, value))
+                {
+                    OnPropertyChanged(nameof(HasImagePreview));
+                }
+            }
+        }
+
+        public bool HasImagePreview
+        {
+            get { return _imagePreview != null; }
         }
 
         public string ErrorText
@@ -1257,6 +1288,7 @@ namespace MiaoWu.App.ViewModels
             FullOutputPath = result.FullOutputPath;
             BackupPath = result.BackupPath;
             CanUndo = !string.IsNullOrEmpty(result.BackupPath) && result.IsSuccess;
+            ImagePreview = LoadFirstImagePreview(result.Images);
             Output = ToolFailureGuidance.Strip(result.Content).TrimEnd();
             ErrorText = result.ErrorMessage;
             StatusText = StatusToText(result.Status);
@@ -1295,6 +1327,11 @@ namespace MiaoWu.App.ViewModels
                         IsTruncated = block.Truncated;
                         FullOutputPath = block.FullOutputPath;
                     }
+                    else if (block != null && string.Equals(block.Type, "toolImage", StringComparison.Ordinal))
+                    {
+                        // 回放时图片仍按缓存路径读盘；缓存被清理后预览为空，正文不受影响。
+                        ImagePreview = LoadPreview(block.ImagePath, block.ImageWidth);
+                    }
                 }
             }
         }
@@ -1318,6 +1355,63 @@ namespace MiaoWu.App.ViewModels
             }
             catch (Exception)
             {
+            }
+        }
+
+        private static ImageSource LoadFirstImagePreview(IReadOnlyList<ToolImage> images)
+        {
+            if (images == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < images.Count; i++)
+            {
+                ToolImage image = images[i];
+                if (image != null && !string.IsNullOrWhiteSpace(image.CachePath))
+                {
+                    return LoadPreview(image.CachePath, image.Width);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 从缓存路径读一张缩略图。解码宽度压到 512 且冻结，避免多张图常驻大位图；
+        /// 文件缺失、损坏或不是图片时返回 null（只在工具卡里少一块预览，不影响其它内容）。
+        /// </summary>
+        private static ImageSource LoadPreview(string path, int sourceWidth)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return null;
+                }
+
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                bitmap.UriSource = new Uri(path, UriKind.Absolute);
+                if (sourceWidth > 512)
+                {
+                    bitmap.DecodePixelWidth = 512;
+                }
+
+                bitmap.EndInit();
+                bitmap.Freeze();
+                return bitmap;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 

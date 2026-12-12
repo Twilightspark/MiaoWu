@@ -322,13 +322,20 @@ namespace MiaoWu.Core.Knowledge
                     Add(report, snapshot, Encoding, KnowledgeLintSeverity.Error, page, "页面里出现 U+FFFD 替换字符，可能不是严格 UTF-8。");
                 }
 
-                // KL-16 目录不符。
-                string expectedFolder = KnowledgePageTypes.Folder(page.Type);
-                string actualFolder = FolderOf(page.RelativePath);
-                if (!string.Equals(expectedFolder, actualFolder, StringComparison.OrdinalIgnoreCase))
+                // KL-16 目录建议：实体页放 entities\、问答页放 queries\；wiki\ 内允许任意嵌套，
+                // 其余类型不限制目录。旧库（wiki\entities\... 之类）只给提示，不阻断。
+                string pagePath = NormalizeRelative(page.RelativePath);
+                if (page.Type == KnowledgePageType.Entity
+                    && !IsUnderFolder(pagePath, KnowledgeSlug.EntitiesFolder))
                 {
-                    Add(report, snapshot, WrongDirectory, KnowledgeLintSeverity.Warning, page,
-                        "页面应在 wiki\\" + (expectedFolder.Length == 0 ? "（根）" : expectedFolder) + "，实际在 wiki\\" + (actualFolder.Length == 0 ? "（根）" : actualFolder) + "。");
+                    Add(report, snapshot, WrongDirectory, KnowledgeLintSeverity.Info, page,
+                        "实体页建议放在 entities\\ 下，当前在 " + (page.RelativePath ?? "（未知路径）") + "。");
+                }
+                else if (page.Type == KnowledgePageType.Query
+                    && !IsUnderFolder(pagePath, KnowledgeSlug.QueriesFolder))
+                {
+                    Add(report, snapshot, WrongDirectory, KnowledgeLintSeverity.Info, page,
+                        "问答页建议放在 queries\\ 下，当前在 " + (page.RelativePath ?? "（未知路径）") + "。");
                 }
 
                 // KL-17 用户段落被放到必备段落之前。
@@ -538,21 +545,15 @@ namespace MiaoWu.Core.Knowledge
                 || id.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string FolderOf(string relativePath)
+        private static bool IsUnderFolder(string relativePath, string folder)
         {
-            if (string.IsNullOrWhiteSpace(relativePath))
+            if (string.IsNullOrEmpty(relativePath) || string.IsNullOrEmpty(folder))
             {
-                return string.Empty;
+                return false;
             }
 
-            string path = relativePath.Replace('/', '\\').Trim('\\');
-            if (path.StartsWith("wiki\\", StringComparison.OrdinalIgnoreCase))
-            {
-                path = path.Substring(5);
-            }
-
-            int slash = path.LastIndexOf('\\');
-            return slash < 0 ? string.Empty : path.Substring(0, slash);
+            return relativePath.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(relativePath, folder, StringComparison.OrdinalIgnoreCase);
         }
 
         private static string FirstUserSection(string body)

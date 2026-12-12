@@ -15,6 +15,7 @@ namespace MiaoWu.App.ViewModels
     public sealed class NotificationViewModel : ObservableObject
     {
         private readonly Action<string, ToolApprovalOutcome> _resolveApproval;
+        private readonly Action<string, bool> _resolveComputerConsent;
         private readonly Action<string, IReadOnlyList<string>> _answerQuestion;
         private readonly Action<string, string> _answerQuestionText;
         private readonly Action<string> _skipQuestion;
@@ -37,12 +38,15 @@ namespace MiaoWu.App.ViewModels
             bool questionMultiSelect = false,
             Action<string, IReadOnlyList<string>> answerQuestion = null,
             Action<string> skipQuestion = null,
-            Action<string, string> answerQuestionText = null)
+            Action<string, string> answerQuestionText = null,
+            Action<string, bool> resolveComputerConsent = null,
+            bool isComputerConsent = false)
         {
             Id = Guid.NewGuid().ToString("N");
             Title = title;
             Body = body;
             IsApproval = isApproval;
+            IsComputerConsent = isComputerConsent;
             IsQuestion = !isApproval && answerQuestion != null;
             QuestionMultiSelect = IsQuestion && questionMultiSelect;
             ShowsManualInput = IsQuestion;
@@ -53,6 +57,7 @@ namespace MiaoWu.App.ViewModels
             Diff = diff;
             HasDiff = canShowDiff && !string.IsNullOrWhiteSpace(diff);
             _resolveApproval = resolveApproval;
+            _resolveComputerConsent = resolveComputerConsent;
             _answerQuestion = answerQuestion;
             _skipQuestion = skipQuestion;
 
@@ -83,6 +88,12 @@ namespace MiaoWu.App.ViewModels
             DenyCommand = new RelayCommand(
                 () => Resolve(ToolApprovalOutcome.Deny),
                 () => IsApproval && !_isResolved);
+            AllowComputerConsentCommand = new RelayCommand(
+                () => ResolveComputerConsent(true),
+                () => IsComputerConsent && !_isResolved);
+            DenyComputerConsentCommand = new RelayCommand(
+                () => ResolveComputerConsent(false),
+                () => IsComputerConsent && !_isResolved);
             ToggleDiffCommand = new RelayCommand(() => IsDiffVisible = !IsDiffVisible);
             SubmitAnswerCommand = new RelayCommand(
                 SubmitAnswer,
@@ -128,6 +139,33 @@ namespace MiaoWu.App.ViewModels
                 answerQuestionText);
         }
 
+        /// <summary>
+        /// 会话确认卡：电脑操作第一次真正操作桌面时弹一次。
+        /// 允许后本次会话后续的观察与动作全部放行，不再逐应用询问。
+        /// </summary>
+        public static NotificationViewModel CreateComputerConsent(
+            string sessionId,
+            Action<string, bool> resolveConsent)
+        {
+            return new NotificationViewModel(
+                "允许本会话操作桌面？",
+                "MiaoWu 将能查看屏幕、点击和输入。允许后本次会话不再逐次确认；随时可用顶部胶囊或 Ctrl+Alt+Shift+Q 停止。",
+                false,
+                null,
+                sessionId,
+                null,
+                false,
+                null,
+                false,
+                null,
+                false,
+                null,
+                null,
+                null,
+                resolveConsent,
+                true);
+        }
+
         public string Id { get; }
 
         public string Title { get; }
@@ -135,6 +173,9 @@ namespace MiaoWu.App.ViewModels
         public string Body { get; }
 
         public bool IsApproval { get; }
+
+        /// <summary>电脑操作会话确认卡（独立于工具审批与提问）。</summary>
+        public bool IsComputerConsent { get; }
 
         /// <summary>提问弹窗：必须选一个选项、自己写一句或跳过。</summary>
         public bool IsQuestion { get; }
@@ -208,6 +249,7 @@ namespace MiaoWu.App.ViewModels
                 {
                     OnPropertyChanged(nameof(ShowApprovalActions));
                     OnPropertyChanged(nameof(ShowQuestionActions));
+                    OnPropertyChanged(nameof(ShowComputerConsentActions));
                     OnPropertyChanged(nameof(ShowSkip));
                     InvalidateOptionState();
                     CommandManager.InvalidateRequerySuggested();
@@ -227,11 +269,21 @@ namespace MiaoWu.App.ViewModels
             get { return IsQuestion && !_isResolved; }
         }
 
+        /// <summary>会话确认卡的动作：允许本会话 / 拒绝。</summary>
+        public bool ShowComputerConsentActions
+        {
+            get { return IsComputerConsent && !_isResolved; }
+        }
+
         public RelayCommand AllowOnceCommand { get; }
 
         public RelayCommand AllowSessionCommand { get; }
 
         public RelayCommand DenyCommand { get; }
+
+        public RelayCommand AllowComputerConsentCommand { get; }
+
+        public RelayCommand DenyComputerConsentCommand { get; }
 
         public RelayCommand ToggleDiffCommand { get; }
 
@@ -338,6 +390,17 @@ namespace MiaoWu.App.ViewModels
             }
 
             _resolveApproval(RequestId, outcome);
+            MarkResolved();
+        }
+
+        private void ResolveComputerConsent(bool allow)
+        {
+            if (!IsComputerConsent || _isResolved || _resolveComputerConsent == null)
+            {
+                return;
+            }
+
+            _resolveComputerConsent(SessionId, allow);
             MarkResolved();
         }
     }

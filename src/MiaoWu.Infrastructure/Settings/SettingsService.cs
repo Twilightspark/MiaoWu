@@ -752,7 +752,7 @@ namespace MiaoWu.Infrastructure.Settings
                     "5000",
                     100,
                     100000,
-                    "设置 → 通用 → 知识库（高级 → 知识设置）",
+                    "无界面入口（settings_set）",
                     s => Knowledge(s).MaxPages,
                     (s, value) => Knowledge(s).MaxPages = value),
                 new SettingDescriptor
@@ -767,6 +767,61 @@ namespace MiaoWu.Infrastructure.Settings
                     DeniedHint = "知识库迁移必须走设置页（设置 → 通用 → 知识库 → 知识位置）。",
                     Reader = s => Knowledge(s).Root ?? string.Empty
                 },
+                new SettingDescriptor
+                {
+                    Key = "agent.computerUse.enabled",
+                    Type = "bool",
+                    Default = "false",
+                    Ui = "设置 → 代理 → 电脑操作 → 自动操作",
+                    Writable = false,
+                    RestartRequired = false,
+                    Values = new[] { "true", "false" },
+                    DeniedHint = "电脑操作只能从设置页启用：它会释放用户级技能并注入工具，不接受模型或配置工具打开。",
+                    Reader = s => ComputerUse(s).Enabled ? "true" : "false"
+                },
+                EnumDescriptor(
+                    "agent.computerUse.inputMode",
+                    MiaoWu.Core.ComputerUse.ComputerUseSettings.Background,
+                    "设置 → 代理 → 电脑操作 → 输入模式",
+                    new[]
+                    {
+                        MiaoWu.Core.ComputerUse.ComputerUseSettings.Background,
+                        MiaoWu.Core.ComputerUse.ComputerUseSettings.AskForeground,
+                        MiaoWu.Core.ComputerUse.ComputerUseSettings.AllowForeground
+                    },
+                    s => MiaoWu.Core.ComputerUse.ComputerUseSettings.NormalizeInputMode(
+                        ComputerUse(s).InputMode),
+                    (s, value) => ComputerUse(s).InputMode = value),
+                IntDescriptor(
+                    "agent.computerUse.screenshotLongEdge",
+                    "1280",
+                    480,
+                    2000,
+                    "设置 → 代理 → 电脑操作 → 截图质量",
+                    s => ComputerUse(s).ScreenshotLongEdge,
+                    (s, value) => ComputerUse(s).ScreenshotLongEdge = value),
+                IntDescriptor(
+                    "agent.computerUse.retentionHours",
+                    "24",
+                    0,
+                    168,
+                    "设置 → 代理 → 电脑操作 → 截图保留",
+                    s => ComputerUse(s).RetentionHours,
+                    (s, value) => ComputerUse(s).RetentionHours = value),
+                BoolDescriptor(
+                    "agent.computerUse.includeScreenshotByDefault",
+                    "true",
+                    "设置 → 代理 → 电脑操作",
+                    s => ComputerUse(s).IncludeScreenshotByDefault,
+                    (s, value) => ComputerUse(s).IncludeScreenshotByDefault = value),
+                IntDescriptor(
+                    "agent.computerUse.maxActionsPerTurn",
+                    "20",
+                    0,
+                    200,
+                    "无界面入口（settings_set）",
+                    s => ComputerUse(s).MaxActionsPerTurn,
+                    (s, value) => ComputerUse(s).MaxActionsPerTurn = value),
                 EnumDescriptor(
                     "ui.language",
                     UiLanguage.Chinese,
@@ -833,6 +888,17 @@ namespace MiaoWu.Infrastructure.Settings
             }
 
             return agent.Knowledge;
+        }
+
+        private static MiaoWu.Core.ComputerUse.ComputerUseSettings ComputerUse(AppSettings settings)
+        {
+            AgentSettings agent = Agent(settings);
+            if (agent.ComputerUse == null)
+            {
+                agent.ComputerUse = new MiaoWu.Core.ComputerUse.ComputerUseSettings();
+            }
+
+            return agent.ComputerUse;
         }
 
         private static ContextSettings Context(AppSettings settings)
