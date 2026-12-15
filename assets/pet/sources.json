@@ -1,0 +1,120 @@
+{
+  "//": "桌宠素材来源。随包自带动作只保留必要片段（待机 S1、拖拽 C4、工作状态 W1–W6），其余素材（睡觉、点击反应、额外待机）写进 packs.json 当远程动作包。sources 保留全部视频条目，pack 走同一条烘焙管线；slot 决定运行时用途：idle / sleep / sleep-loop / wake / react / drag / think / work / done / error。躺姿与悬空来源用 standFrom 沿用同机位来源的站姿高度。",
+  "canvas": {
+    "//": "画布是钉死的，不再按片段包围盒推导：远程动作包在另一次构建里烘焙，必须落在同一张画布、同一个锚点上。放不下时 build 会直接失败并给出应填的数值。standHeight = 站姿猫在雪碧图里的像素高度；margin = 画布四边留白。",
+    "width": 440,
+    "height": 340,
+    "anchorX": 202.57,
+    "anchorY": 291.31,
+    "standHeight": 200,
+    "margin": 8
+  },
+  "sources": [
+    { "file": "s1.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "s2a.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "s2b.mp4", "pivot": 0, "standFrom": "s2a.mp4", "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "s3.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "c1.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "keepAbove": 60 } },
+    { "file": "c4.mp4", "pivot": 0, "standFrom": "c1.mp4", "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "keepAbove": 60 } },
+    { "file": "w1.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "keepAbove": 60 } },
+    { "file": "w2.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "w3.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "w4.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "keepAbove": 60, "groundFromY": 560 } },
+    { "file": "w5.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0 } },
+    { "file": "w6.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "keepAbove": 60 } },
+    { "file": "n1.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "n2.mp4", "pivot": 29, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "n3.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "n4.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "n5.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "c2.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "c3.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "c5.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "n6.mp4", "pivot": 0, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } },
+    { "file": "n7.mp4", "pivot": 29, "key": { "backend": "birefnet-general-lite", "dilate": 0, "choke": 0, "scrubGreen": 12, "scrubGreenMin": 100 } }
+  ],
+  "clips": [
+    {
+      "id": "idle",
+      "slot": "idle",
+      "label": "待机",
+      "source": "s1.mp4",
+      "from": 0.0,
+      "to": 5.0,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "drag",
+      "slot": "drag",
+      "label": "被拎起",
+      "source": "c4.mp4",
+      "from": 0.0,
+      "to": 4.0,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "think",
+      "slot": "think",
+      "label": "思考",
+      "source": "w1.mp4",
+      "from": 2.0,
+      "to": 7.0,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "work",
+      "slot": "work",
+      "label": "干活",
+      "source": "w2.mp4",
+      "from": 0.0,
+      "to": 5.0,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "work-sort",
+      "slot": "work",
+      "label": "清点归档",
+      "source": "w3.mp4",
+      "from": 1.0,
+      "to": 8.0,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "work-wait",
+      "slot": "work",
+      "label": "等待张望",
+      "source": "w4.mp4",
+      "from": 0.0,
+      "to": 8.0,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "done",
+      "slot": "done",
+      "label": "完成",
+      "source": "w5.mp4",
+      "from": 0.0,
+      "to": 6.0,
+      "fps": 12,
+      "loop": false,
+      "holdLast": true
+    },
+    {
+      "id": "error",
+      "slot": "error",
+      "label": "出错",
+      "source": "w6.mp4",
+      "from": 0.0,
+      "to": 7.0,
+      "fps": 12,
+      "loop": false,
+      "holdLast": true
+    }
+  ]
+}

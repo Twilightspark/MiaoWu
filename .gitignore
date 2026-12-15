@@ -1,0 +1,109 @@
+# MiaoWu 忽略规则
+#
+# 约定：先写"忽略"，再写"例外"（`!`），例外必须出现在对应忽略规则之后，
+# 否则不生效。改本文件后先确认夹具没被吞：
+#   git status --ignored --short          （有仓库时）
+#   git check-ignore -v tests/fixtures/http/tls/ca.pem   （应变空）
+
+# ── 本地设计/迁移文档、截图与代理指令（只存本机，不进版本库）─────────────
+/docs/
+/AGENTS.md
+/.agents/
+/.codex/
+/.claude/
+/.cursor/
+/.continue/
+/.artifacts/
+/scripts/internal/
+/tools/internal/
+
+# ── 用户数据、本地配置与签名材料 ─────────────────────────────────────
+.miaowu/
+.agent/
+.env
+.env.*
+!.env.example
+secrets.dat
+*.key
+*.p12
+*.pfx
+*.pem
+
+# ── 出源码构建与本地发布暂存 ────────────────────────────────────────
+/build/
+/build-*/
+/cmake-build-*/
+/build*.log
+/build-*.log
+/welcome.png
+/compact.png
+/out/
+/dist/
+/deploy/
+/release/
+/debug/
+/tmp/
+/.vs/
+/.vscode/
+/.idea/
+/.qtcreator/
+
+# ── CMake、Ninja、Qt 与编译器输出 ───────────────────────────────────
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+DartConfiguration.tcl
+/Testing/
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+/_deps/
+/*_autogen/
+.qmake.stash
+.qmake.cache
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.dmp
+*.gcda
+*.gcno
+*.profraw
+
+# ── 编辑器、缓存、日志与系统文件 ────────────────────────────────────
+*.user
+*.user.*
+*.suo
+.cache/
+__pycache__/
+*.pyc
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ── 例外：测试夹具必须入库 ──────────────────────────────────────────
+# 上面的 *.pem / *.key / *.exe / *.bin / *.zip 是给"本地材料"用的；
+# tests/fixtures 下这些是被 TLS、技能执行器、版本库、更新校验用例直接读取的夹具，
+# 被忽略会让相关测试在干净检出上失败。测试证书全部由
+# tests/fixtures/http/tls/make_test_certs.py 生成，是公开的假密钥，不含真实凭据。
+!/tests/fixtures/**
+

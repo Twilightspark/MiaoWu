@@ -1,0 +1,17 @@
+{
+  "version": "0.14.0",
+  "targets": {
+    "win7": {"os":"windows","arch":"x64","version":"6.1.7601","sp":1,"patches":["KB4019990","KB4474419","KB4490628"],"runtime":"Qt-5.15.2-MinGW81-x64"},
+    "windows": {"os":"windows","arch":"x64","version":"10.0.26300","sp":0,"patches":[],"runtime":"Qt-5.15.2-MinGW81-x64"},
+    "debian": {"os":"debian","arch":"x64","version":"13","sp":0,"patches":[],"runtime":"Debian13-Qt5.15-x64"}
+  },
+  "system":["MiaoWu","mw_kernel","mw_process_guard","mw_system_bus"],
+  "runtime":["Qt5Core.dll","Qt5Gui.dll","Qt5Widgets.dll","Qt5Network.dll","libgcc_s_seh-1.dll","libstdc++-6.dll","libwinpthread-1.dll","platforms/qwindows.dll"],
+  "services":{
+    "system.bus":["mw_system_bus","1.0.0",[]],
+    "ui.desktop":["mw_desktop","1.0.0",["ui.surface@1"]],
+    "demo.page":["mw_demo_page","1.0.0",["ui.view.demo@1"]],
+    "demo.echo":["mw_demo_echo","1.0.0",["demo.echo@1"]]
+  },
+  "roots":["desktopA","desktopB","pageA","pageB"]
+}

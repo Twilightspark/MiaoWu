@@ -1,0 +1,9 @@
+<RCC>
+  <qresource prefix="/demo">
+    <file alias="lock.json">../../docs/examples/lock.json</file>
+    <file alias="bus.json">../../docs/examples/bus.json</file>
+    <file alias="desktop.json">../../docs/examples/desktop.json</file>
+    <file alias="page.json">../../docs/examples/page.json</file>
+    <file alias="echo.json">../../docs/examples/echo.json</file>
+  </qresource>
+</RCC>

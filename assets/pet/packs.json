@@ -1,0 +1,203 @@
+{
+  "//": "远程动作包（非必要动作）：不进安装包，由设置 → 宠物 → 扩展动作 按需下载。随包自带只保留 S1（待机）、C4（拖拽）与 W1–W6（工作状态），睡觉、点击反应、额外待机都放在这里。每个包的片段和基础包用同一张钉死的画布（sources.json 的 canvas），构建时自动套用。clips 里的字段与 sources.json 的 clips 一致；source 指向 assets/pet 下的视频。slot=idle 的一次性片段会被当成「待机彩蛋」随机播放。",
+  "releaseBase": "https://github.com/Twilightspark/MiaoWu/releases/download/pet-packs-v1",
+  "packs": [
+    {
+      "id": "sleep",
+      "title": "睡觉与醒来",
+      "description": "躺下打盹、睡着的呼吸循环，以及被输入叫醒。",
+      "version": 1,
+      "clips": [
+        {
+          "id": "sleep",
+          "slot": "sleep",
+          "label": "入睡",
+          "source": "s2a.mp4",
+          "from": 3.5,
+          "to": 7.7,
+          "fps": 12,
+          "playFps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "sleep-loop",
+          "slot": "sleep-loop",
+          "label": "睡循环",
+          "source": "s2b.mp4",
+          "from": 0.0,
+          "to": 4.0,
+          "fps": 12,
+          "loop": true
+        },
+        {
+          "id": "wake",
+          "slot": "wake",
+          "label": "醒来",
+          "source": "s2a.mp4",
+          "from": 3.5,
+          "to": 7.2,
+          "fps": 12,
+          "playFps": 16,
+          "reverse": true,
+          "loop": false,
+          "holdLast": true
+        }
+      ]
+    },
+    {
+      "id": "react",
+      "title": "点击反应",
+      "description": "被点一下时的随机反应：跳起来开心一下、揉脸、眯眼笑、低头害羞、坐着打盹，或者从趴着的姿势爬起来。",
+      "version": 2,
+      "clips": [
+        {
+          "id": "react",
+          "slot": "react",
+          "label": "点击开心",
+          "source": "c1.mp4",
+          "from": 3.0,
+          "to": 9.0,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "react-wash",
+          "slot": "react",
+          "label": "揉脸",
+          "source": "c2.mp4",
+          "from": 1.0,
+          "to": 6.0,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "react-squint",
+          "slot": "react",
+          "label": "眯眼笑",
+          "source": "c3.mp4",
+          "from": 1.0,
+          "to": 7.0,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "react-shy",
+          "slot": "react",
+          "label": "低头害羞",
+          "source": "c5.mp4",
+          "from": 1.0,
+          "to": 7.0,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "react-doze",
+          "slot": "react",
+          "label": "坐着打盹",
+          "source": "n6.mp4",
+          "from": 3.0,
+          "to": 9.5,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "react-rise",
+          "slot": "react",
+          "label": "趴着起身",
+          "source": "n7.mp4",
+          "from": 0.0,
+          "to": 6.5,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        }
+      ]
+    },
+    {
+      "id": "idle-extra",
+      "title": "常驻小动作",
+      "description": "闲着的时候甩两下尾巴，隔一会儿来一次。",
+      "version": 2,
+      "clips": [
+        {
+          "id": "idle-tail",
+          "slot": "idle",
+          "label": "甩尾巴",
+          "source": "s3.mp4",
+          "from": 0.0,
+          "to": 6.0,
+          "fps": 12,
+          "loop": false,
+          "holdLast": false
+        }
+      ]
+    },
+    {
+      "id": "teaser",
+      "title": "逗猫模式动作",
+      "description": "发现逗猫棒后起身、冲过去追、追上后连续扑抓；逗猫棒举得太高时还会跳起来扑空。没装也能进逗猫模式，只是用待机加轻颠代替跑动。",
+      "version": 2,
+      "clips": [
+        {
+          "id": "teaser-spotted",
+          "slot": "spotted",
+          "label": "发现逗猫棒",
+          "source": "n1.mp4",
+          "from": 3.0,
+          "to": 4.8,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "teaser-run",
+          "slot": "run",
+          "label": "追逗猫棒",
+          "source": "n2.mp4",
+          "from": 0.0,
+          "to": 6.0,
+          "fps": 12,
+          "loop": true
+        },
+        {
+          "id": "teaser-dash",
+          "slot": "dash",
+          "label": "起跑冲刺",
+          "source": "n3.mp4",
+          "from": 1.5,
+          "to": 4.6,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        },
+        {
+          "id": "teaser-pounce",
+          "slot": "pounce",
+          "label": "扑抓",
+          "source": "n4.mp4",
+          "from": 0.0,
+          "to": 5.0,
+          "fps": 12,
+          "loop": true
+        },
+        {
+          "id": "teaser-hop",
+          "slot": "hop",
+          "label": "扑空",
+          "source": "n5.mp4",
+          "from": 0.6,
+          "to": 4.45,
+          "fps": 12,
+          "loop": false,
+          "holdLast": true
+        }
+      ]
+    }
+  ]
+}

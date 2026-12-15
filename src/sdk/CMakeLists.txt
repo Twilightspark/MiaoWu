@@ -1,0 +1,8 @@
+find_package(Threads REQUIRED)
+add_library(mw_sdk STATIC context.cpp request.cpp handle.cpp plugin_host.cpp plugin_entry.cpp)
+target_link_libraries(mw_sdk PUBLIC mw_protocol mw_platform PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_options(mw_sdk PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(mw_sdk PRIVATE -Wall -Wextra -Wpedantic)
+endif()

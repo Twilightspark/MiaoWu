@@ -1,0 +1,6 @@
+#pragma once
+
+namespace mw::app {
+inline constexpr char version[] = "@MW_APP_VERSION@";
+inline constexpr char channel[] = "@MW_APP_CHANNEL@";
+}

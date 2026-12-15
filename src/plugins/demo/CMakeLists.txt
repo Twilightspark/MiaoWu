@@ -1,0 +1,7 @@
+foreach(kind IN ITEMS page echo)
+    add_executable(mw_demo_${kind} ${kind}/main.cpp)
+    target_link_libraries(mw_demo_${kind} PRIVATE mw_sdk)
+    set_target_properties(mw_demo_${kind} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+    install(TARGETS mw_demo_${kind} RUNTIME DESTINATION .)
+endforeach()
+target_link_libraries(mw_demo_page PRIVATE mw_ui_contract)
