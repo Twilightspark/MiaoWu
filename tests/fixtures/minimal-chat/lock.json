@@ -1,0 +1,71 @@
+{
+  "format": 2,
+  "generation": "1",
+  "bus": "0.1.0",
+  "scopes": {
+    "root": {
+      "kind": "system",
+      "parent": null
+    },
+    "user": {
+      "kind": "user",
+      "parent": "root"
+    },
+    "personal": {
+      "kind": "workspace",
+      "parent": "user"
+    }
+  },
+  "slots": {
+    "desktop": {
+      "plugin": "ui.desktop",
+      "version": "0.1.0",
+      "scope": "personal",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "page": "chat"
+      }
+    },
+    "chat": {
+      "plugin": "ui.chat",
+      "version": "0.1.0",
+      "scope": "personal",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "surface": "desktop",
+        "read": "store",
+        "agent": "agent"
+      }
+    },
+    "store": {
+      "plugin": "storage.session",
+      "version": "0.1.0",
+      "scope": "personal",
+      "priority": 0,
+      "share": false,
+      "bindings": {}
+    },
+    "agent": {
+      "plugin": "agent.default",
+      "version": "0.1.0",
+      "scope": "personal",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "read": "store",
+        "write": "store",
+        "model": "model"
+      }
+    },
+    "model": {
+      "plugin": "model.local",
+      "version": "0.1.0",
+      "scope": "personal",
+      "priority": 0,
+      "share": false,
+      "bindings": {}
+    }
+  }
+}

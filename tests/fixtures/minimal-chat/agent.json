@@ -1,0 +1,44 @@
+{
+  "manifest": 2,
+  "plugin": "agent.default",
+  "version": "0.1.0",
+  "entry": "mw_agent_default.exe",
+  "role": "service",
+  "activation": "demand",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [
+    "stream"
+  ],
+  "provides": [
+    "agent.run@1"
+  ],
+  "needs": {
+    "read": {
+      "service": "session.read@1",
+      "required": true,
+      "features": []
+    },
+    "write": {
+      "service": "session.write@1",
+      "required": true,
+      "features": []
+    },
+    "model": {
+      "service": "model.chat@1",
+      "required": true,
+      "features": [
+        "stream"
+      ]
+    },
+    "skill": {
+      "service": "skill.read@1",
+      "required": false,
+      "features": []
+    }
+  },
+  "publish": [],
+  "subscribe": []
+}

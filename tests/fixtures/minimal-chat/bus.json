@@ -1,0 +1,20 @@
+{
+  "manifest": 2,
+  "plugin": "system.bus",
+  "version": "0.1.0",
+  "entry": "mw_system_bus.exe",
+  "role": "bus",
+  "activation": "startup",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [
+    "events",
+    "stream"
+  ],
+  "provides": [],
+  "needs": {},
+  "publish": [],
+  "subscribe": []
+}

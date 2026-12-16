@@ -1,0 +1,21 @@
+{
+  "manifest": 2,
+  "plugin": "model.local",
+  "version": "0.1.0",
+  "entry": "mw_model_local.exe",
+  "role": "service",
+  "activation": "demand",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [
+    "stream"
+  ],
+  "provides": [
+    "model.chat@1"
+  ],
+  "needs": {},
+  "publish": [],
+  "subscribe": []
+}

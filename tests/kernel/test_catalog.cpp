@@ -2,6 +2,9 @@
 
 #include "kernel/resolver.h"
 #include <QtTest>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -287,6 +290,185 @@ void CatalogTest::isolatesMalformedPackages()
     QVERIFY(std::get<Catalog>(fixture.load()).rejectedPackages().contains({"demo.echo","1.0.0"}));
     fixture.packages[3].manifest = QByteArray(64*1024+1, ' ');
     QVERIFY(std::get<Catalog>(fixture.load()).rejectedPackages().contains({"demo.echo","1.0.0"}));
+}
+
+void CatalogTest::resolvesC01Fixture()
+{
+    const auto directory = qEnvironmentVariable("MW_C01_FIXTURE");
+    if (directory.isEmpty())
+        QSKIP("Set MW_C01_FIXTURE to the generated C01 fixture");
+    const QDir root(directory);
+    auto read = [&root](const QString &name) {
+        QFile file(root.filePath(name));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    const auto metadata = object(read("deployment.json"));
+    QCOMPARE(metadata.value("format").toInt(), 1);
+    QCOMPARE(metadata.value("profile").toString(), QStringLiteral("c01-fixture"));
+    QVERIFY(metadata.value("launchable").isBool());
+    QVERIFY(!metadata.value("launchable").toBool());
+    QCOMPARE(metadata.value("entry").toString(), QStringLiteral("desktop"));
+    auto strings = [](const QJsonValue &value) {
+        QSet<QString> result;
+        for (const auto &item : value.toArray())
+            result.insert(item.toString());
+        return result;
+    };
+    const QSet<QString> features{"events", "stream"};
+    QVERIFY(strings(metadata.value("features")) == features);
+#ifdef Q_OS_WIN
+    const auto platform = Platform::Windows;
+    const auto otherPlatform = Platform::Linux;
+    const QString platformName = "windows", suffix = ".exe";
+#else
+    const auto platform = Platform::Linux;
+    const auto otherPlatform = Platform::Windows;
+    const QString platformName = "linux", suffix;
+#endif
+    const QMap<QString, QString> entryNames{
+        {"bus","mw_system_bus"}, {"desktop","mw_desktop"}, {"chat","mw_ui_chat"},
+        {"store","mw_storage_session"}, {"agent","mw_agent_default"},
+        {"model","mw_model_provider"}, {"gateway","mw_model_gateway"}};
+    const QJsonObject parameters = object(R"json({
+        "bus":{},"desktop":{"workspace":"personal"},"chat":{"workspace":"personal","session":"main"},
+        "agent":{"workspace":"personal"},"store":{"storageRoot":"store"},
+        "model":{"profile":"fixture"},"gateway":{"profiles":"gateway.json"}
+    })json");
+    QCOMPARE(metadata.value("parameters").toObject(), parameters);
+    QCOMPARE(object(read("gateway.json")), object(R"json({
+        "fixture":{"endpoint":"http://127.0.0.1:18391/model","authorization":"Bearer c01-fixture"}
+    })json"));
+
+    auto lock = object(read("lock.json"));
+    const auto index = metadata.value("packages").toObject();
+    QCOMPARE(index.keys(), entryNames.keys());
+    QList<VerifiedPackage> packages;
+    Policy policy;
+    ScopeGrants scope;
+    const QMap<QString, QSet<QString>> allowedCalls{
+        {"desktop",{"page"}}, {"chat",{"surface","read","agent"}},
+        {"agent",{"read","write","model"}}, {"model",{"transport"}}};
+    for (auto item = index.begin(); item != index.end(); ++item) {
+        const auto row = item.value().toObject();
+        QCOMPARE(row.value("platform").toString(), platformName);
+        const auto manifest = row.value("manifest").toObject();
+        const auto entry = manifest.value("entry").toString();
+        QCOMPARE(entry, entryNames.value(item.key()) + suffix);
+        const auto binary = read("bin/" + entry);
+        QVERIFY(!binary.isEmpty());
+        const auto actualHash = QCryptographicHash::hash(binary, QCryptographicHash::Sha256).toHex();
+        QCOMPARE(actualHash, row.value("sha256").toString().toLatin1());
+        const auto grant = row.value("grants").toObject();
+        Grants ceiling{strings(grant.value("call")), strings(grant.value("provide")),
+                       strings(grant.value("publish")), strings(grant.value("subscribe"))};
+        QVERIFY(ceiling.call == allowedCalls.value(item.key()));
+        scope.provide.unite(ceiling.provide);
+        scope.subscribe.unite(ceiling.subscribe);
+        packages.append({manifest.value("plugin").toString(), manifest.value("version").toString(),
+                         platform, bytes(manifest), ceiling});
+        policy.bySlot[item.key()] = ceiling;
+    }
+    scope.callServices = scope.provide;
+    for (const auto &name : {"root","user","personal"})
+        policy.byScope[name] = scope;
+
+    const auto catalog = Catalog::load(bytes(lock), packages, platform);
+    QVERIFY(std::holds_alternative<Catalog>(catalog));
+    const auto plan = Resolver::resolve(std::get<Catalog>(catalog), policy);
+    QCOMPARE(plan.size(), 6);
+    for (auto item = plan.begin(); item != plan.end(); ++item) {
+        QVERIFY2(!item->error, qPrintable(item.key()));
+        for (auto edge = item->bindings.begin(); edge != item->bindings.end(); ++edge)
+            if (allowedCalls.value(item.key()).contains(edge.key()))
+                qInfo().noquote() << item.key() << edge.key() << edge->service << "->" << edge->target;
+    }
+    QCOMPARE(plan.value("desktop").bindings.value("page").target, QStringLiteral("chat"));
+    QVERIFY(plan.value("chat").bindings.value("tool").target.isEmpty());
+    QVERIFY(plan.value("agent").bindings.value("skill").target.isEmpty());
+
+    auto changeSlot = [](QJsonObject deployment, const QString &name, const QString &key,
+                         const QJsonValue &value) {
+        auto collection = deployment.value("slots").toObject();
+        auto slot = collection.value(name).toObject();
+        slot[key] = value;
+        collection[name] = slot;
+        deployment["slots"] = collection;
+        return deployment;
+    };
+    auto resolve = [&](const QJsonObject &deployment, const QList<VerifiedPackage> &installed,
+                       const Policy &grants) {
+        auto result = Catalog::load(bytes(deployment), installed, platform);
+        return Resolver::resolve(std::get<Catalog>(result), grants);
+    };
+    const auto wrongVersion = changeSlot(lock, "model", "version", "0.1.1");
+    QVERIFY(resolve(wrongVersion, packages, policy).value("agent").error.has_value());
+
+    auto sibling = lock;
+    auto scopes = sibling.value("scopes").toObject();
+    scopes["other"] = scopes.value("personal");
+    sibling["scopes"] = scopes;
+    auto siblingPolicy = policy;
+    siblingPolicy.byScope["other"] = scope;
+    const auto crossScope = changeSlot(sibling, "model", "scope", "other");
+    QVERIFY(resolve(crossScope, packages, siblingPolicy).value("agent").error.has_value());
+
+    auto noStream = packages;
+    for (auto &package : noStream) {
+        if (package.plugin != "model.provider")
+            continue;
+        auto manifest = object(package.manifest);
+        manifest["features"] = QJsonArray{};
+        package.manifest = bytes(manifest);
+    }
+    QVERIFY(resolve(lock, noStream, policy).value("agent").error.has_value());
+
+    auto unavailablePage = policy;
+    unavailablePage.disabled.insert("chat");
+    const auto noEntry = resolve(changeSlot(lock, "desktop", "bindings", QJsonObject{}), packages,
+                                 unavailablePage);
+    QVERIFY(!noEntry.value("desktop").error);
+    QVERIFY(noEntry.value("desktop").bindings.value("page").target.isEmpty());
+
+    auto noWrite = policy;
+    noWrite.bySlot["agent"].call.remove("write");
+    QVERIFY(resolve(lock, packages, noWrite).value("chat").error.has_value());
+
+    auto modified = packages;
+    for (auto &package : modified) {
+        if (package.plugin != "ui.desktop")
+            continue;
+        auto manifest = object(package.manifest);
+        auto needs = manifest.value("needs").toObject();
+        auto page = needs.value("page").toObject();
+        page["required"] = true;
+        needs["page"] = page;
+        manifest["needs"] = needs;
+        package.manifest = bytes(manifest);
+    }
+    const auto cyclic = resolve(lock, modified, policy).value("desktop");
+    QVERIFY(cyclic.error == ErrorCode::Cycle);
+    QVERIFY(cyclic.cycle.contains("chat"));
+    qInfo() << "required cycle:" << cyclic.cycle;
+
+    modified = packages;
+    for (auto &package : modified) {
+        if (package.plugin == "system.bus")
+            continue;
+        package.platform = otherPlatform;
+    }
+    QVERIFY(resolve(lock, modified, policy).value("desktop").error.has_value());
+
+    const auto candidates = metadata.value("candidates").toObject();
+    QCOMPARE(candidates.size(), 4);
+    for (const auto &api : {"model.openai.chat","model.openai.responses","model.anthropic.messages"}) {
+        const auto row = candidates.value(api).toObject();
+        QCOMPARE(row.value("status").toString(), QStringLiteral("artifact-missing"));
+        QCOMPARE(row.value("provider").toString(), QString::fromLatin1(api));
+    }
+    const auto offline = candidates.value("offline").toObject();
+    QCOMPARE(offline.value("status").toString(), QStringLiteral("artifact-missing"));
+    QVERIFY(resolve(offline.value("lock").toObject(), packages, policy).value("chat").error.has_value());
+    qInfo() << "C01 approved fixture graph resolved; offline model and three APIs await artifacts";
 }
 
 QTEST_APPLESS_MAIN(CatalogTest)

@@ -1,0 +1,29 @@
+{
+  "manifest": 2,
+  "plugin": "ui.desktop",
+  "version": "0.1.0",
+  "entry": "mw_desktop.exe",
+  "role": "host",
+  "activation": "startup",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [
+    "events"
+  ],
+  "provides": [
+    "ui.surface@1"
+  ],
+  "needs": {
+    "page": {
+      "service": "ui.view.chat@1",
+      "required": false,
+      "features": []
+    }
+  },
+  "publish": [],
+  "subscribe": [
+    "system.offline"
+  ]
+}

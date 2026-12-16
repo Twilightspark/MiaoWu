@@ -1,0 +1,20 @@
+{
+  "manifest": 2,
+  "plugin": "storage.session",
+  "version": "0.1.0",
+  "entry": "mw_storage_session.exe",
+  "role": "service",
+  "activation": "demand",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [],
+  "provides": [
+    "session.read@1",
+    "session.write@1"
+  ],
+  "needs": {},
+  "publish": [],
+  "subscribe": []
+}
