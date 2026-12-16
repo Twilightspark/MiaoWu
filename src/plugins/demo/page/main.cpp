@@ -23,6 +23,8 @@ QString text(const JsonValue &value,const QString &key)
 class Page final : public Plugin {
     using Callback = std::function<void(Result<JsonValue>)>;
 public:
+    explicit Page(bool watchHost) : watchHost_(watchHost) {}
+
     Result<void> activate(Context &context) override
     {
         context_ = &context;
@@ -59,11 +61,16 @@ public:
                     for (const auto &item : *components->array())
                         if (item.string())
                             names.insert(*item.string());
-                if (!names.contains(QSet<QString>{"column@1","input@1","button@1","label@1"})) {
+                QSet<QString> missing{"column@1","input@1","button@1","label@1"};
+                missing.subtract(names);
+                if (!missing.isEmpty()) {
                     opening_ = false;
-                    reply.error(ErrorCode::Unsupported,QStringLiteral("Desktop components unavailable"));
+                    auto required = missing.values();
+                    required.sort();
+                    reply.error(ErrorCode::Unsupported,QStringLiteral("Missing desktop components: ")+required.join(", "));
                     return;
                 }
+                panel_ = names.contains("panel@1");
                 mount(ctx,[this,reply](Result<JsonValue> mounted) {
                     opening_ = false;
                     if (const auto *error = std::get_if<Error>(&mounted))
@@ -82,15 +89,18 @@ public:
         if (const auto *error = std::get_if<Error>(&action))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(action)));
-        auto disconnected = context.onDisconnect([this] {
-            ++generation_;
-            pending_.clear();
-            view_.clear();
-            revision_.clear();
-            owner_.clear();
-            scope_.clear();
-            opening_ = sending_ = false;
-        });
+        if (watchHost_) {
+            auto offline = context.subscribe("system.offline",[this](const JsonValue &event) {
+                const auto *data = field(event,"data");
+                if (!owner_.isEmpty() && text(event,"source") == "kernel" && data &&
+                    text(*data,"instance") == owner_)
+                    forgetHost();
+            });
+            if (const auto *error = std::get_if<Error>(&offline))
+                return *error;
+            handles_.push_back(std::get<Handle>(std::move(offline)));
+        }
+        auto disconnected = context.onDisconnect([this] { forgetHost(); });
         if (const auto *error = std::get_if<Error>(&disconnected))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(disconnected)));
@@ -104,6 +114,17 @@ public:
     }
 
 private:
+    void forgetHost()
+    {
+        ++generation_;
+        pending_.clear();
+        view_.clear();
+        revision_.clear();
+        owner_.clear();
+        scope_.clear();
+        opening_ = sending_ = false;
+    }
+
     void call(const QString &alias,const QString &method,JsonValue args,const QString &parent,int timeout,
               Callback callback)
     {
@@ -129,7 +150,7 @@ private:
             {"text",JsonValue(draft_)}});
         const auto button = object({{"type",JsonValue(QStringLiteral("button@1"))},{"id",JsonValue(QStringLiteral("send"))},
             {"text",JsonValue(QString::fromUtf8(u8"发送"))},{"action",JsonValue(QStringLiteral("send"))}});
-        return object({{"type",JsonValue(QStringLiteral("column@1"))},{"id",JsonValue(QStringLiteral("root"))},
+        return object({{"type",JsonValue(panel_ ? QStringLiteral("panel@1") : QStringLiteral("column@1"))},{"id",JsonValue(QStringLiteral("root"))},
             {"children",JsonValue(JsonValue::Array{input,button,label})}});
     }
 
@@ -259,13 +280,16 @@ private:
     quint64 generation_ = 0, serial_ = 0;
     QString owner_, scope_, view_, revision_, draft_;
     QString answer_ = QString::fromUtf8(u8"等待输入");
-    bool opening_ = false, sending_ = false;
+    const bool watchHost_;
+    bool panel_ = false, opening_ = false, sending_ = false;
 };
 }
 
 int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
-    Page page;
-    return mw::sdk::runPlugin(page,{{"ui.view.demo@1"},{"surface","echo"},{}});
+    const bool watchHost = app.arguments().contains(QStringLiteral("--watch-host"));
+    Page page(watchHost);
+    return mw::sdk::runPlugin(page,{{"ui.view.demo@1"},{"surface","echo"},
+        watchHost ? QSet<QString>{"system.offline"} : QSet<QString>{}});
 }

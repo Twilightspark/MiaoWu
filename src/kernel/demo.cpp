@@ -186,7 +186,7 @@ private:
 };
 } // namespace
 
-int runDemo(bool check,bool rebuild)
+int runDemo(bool check,bool rebuild,bool panels)
 {
     const auto result = demoPlan();
     if (const auto *error = std::get_if<Error>(&result)) {
@@ -211,6 +211,8 @@ int runDemo(bool check,bool rebuild)
     const QSet<QString> features{"events","stream"};
     for (const auto &suffix : {QString("A"),QString("B")}) {
         QStringList args{"--workspace=ws"+suffix};
+        if (panels)
+            args.append("--surface-panels");
         if (check)
             args.append("--check-dir="+testData->path());
         peers.append({"desktop"+suffix,"desktopProc"+suffix,executable("mw_desktop"),args,features,false});

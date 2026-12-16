@@ -1,0 +1,20 @@
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test)
+add_executable(test_skill test_skill.cpp)
+set_target_properties(test_skill PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(test_skill PRIVATE mw_bus_controller mw_sdk Qt5::Test)
+add_dependencies(test_skill mw_skill_local mw_agent_default mw_storage_session mw_system_bus)
+set(skill_env "MW_TEST_BUS=$<TARGET_FILE:mw_system_bus>")
+add_test(NAME skill_contract COMMAND test_skill -o "${PROJECT_BINARY_DIR}/test-reports/skill_contract.txt,txt")
+set_tests_properties(skill_contract PROPERTIES TIMEOUT 180
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports" ENVIRONMENT "${skill_env}")
+if(TARGET mw_process_guard)
+    add_dependencies(test_skill mw_process_guard)
+    if(WIN32)
+        add_test(NAME skill_legacy COMMAND test_skill -o "${PROJECT_BINARY_DIR}/test-reports/skill_legacy.txt,txt")
+        set_tests_properties(skill_legacy PROPERTIES TIMEOUT 180
+            WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports"
+            ENVIRONMENT "${skill_env};MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
+    else()
+        set_property(TEST skill_contract APPEND PROPERTY ENVIRONMENT "MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
+    endif()
+endif()

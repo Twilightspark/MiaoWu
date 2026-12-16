@@ -19,12 +19,14 @@ int main(int argc, char **argv)
         }
         return mw::kernel::runDemo(false);
     }
+    if (args == QStringList{"--demo-panels"})
+        return mw::kernel::runDemo(false,false,true);
     if (args == QStringList{"--check-rebuild"})
         return mw::kernel::runDemo(true,true);
     if (args == QStringList{"--demo"} || args == QStringList{"--check-demo"})
         return mw::kernel::runDemo(args.first() == "--check-demo");
     if (args != QStringList{QStringLiteral("--check-bus")}) {
-        std::fputs("Usage: mw_kernel [--check-bus | --demo | --check-demo]\n", stderr);
+        std::fputs("Usage: mw_kernel [--check-bus | --demo | --demo-panels | --check-demo]\n", stderr);
         return 2;
     }
 

@@ -6,6 +6,10 @@ class SdkTest : public QObject {
 private slots:
     void coldRpcAndCancellation();
     void recoversTwentyBusFailures();
+    void handoverRuns_data();
+    void handoverRuns();
+    void statelessSwap_data();
+    void statelessSwap();
     void nestedDisposalAndLimits();
     void subscriptionIntentIsDeduplicated();
     void queuedCallbacksExpire();

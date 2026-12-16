@@ -272,8 +272,8 @@ Result<Selection> UpdateTransaction::recover()
 Result<Selection> UpdateTransaction::update(const QString &release,const QStringList &affected,
                                            const Maintenance &maintenance)
 {
-    if (!lease_.isLocked())
-        return error(ErrorCode::Busy,"Instance lock required");
+    if (!lease_.isLocked() || onlineInFlight_)
+        return error(ErrorCode::Busy,"Exclusive maintenance transaction required");
     const auto previous = recover();
     Selection old;
     if (const auto *p = std::get_if<Selection>(&previous))
@@ -333,6 +333,8 @@ Result<Selection> UpdateTransaction::update(const QString &release,const QString
 
 Result<Selection> UpdateTransaction::rollback(const Maintenance &maintenance)
 {
+    if (onlineInFlight_)
+        return error(ErrorCode::Busy,"Online update in progress");
     const auto current = recover();
     if (const auto *e = std::get_if<Error>(&current))
         return *e;
@@ -344,6 +346,78 @@ Result<Selection> UpdateTransaction::rollback(const Maintenance &maintenance)
     if (const auto *e = std::get_if<Error>(&verified))
         return *e;
     return update(known->old.release,known->affectedSlots,maintenance);
+}
+
+Result<UpdateTransaction::OnlineSelection> UpdateTransaction::prepareOnline(
+    const QString &release,const QString &slot,const QString &temporarySlot,const QString &runningEntry)
+{
+    if (onlineInFlight_)
+        return error(ErrorCode::Busy,"Online update in progress");
+    if (!id(slot) || !id(temporarySlot) || slot == temporarySlot)
+        return error(ErrorCode::Invalid,"Invalid online update slots");
+    const auto previous = recover();
+    const auto *old = std::get_if<Selection>(&previous);
+    if (!old)
+        return std::get<Error>(previous);
+    const auto entry = executable(*old);
+    const auto *oldEntry = std::get_if<QString>(&entry);
+    const auto row = approved_.constFind(release);
+    const auto recorded = journal();
+    const auto *record = std::get_if<Journal>(&recorded);
+    if (!oldEntry || *oldEntry != runningEntry || !record || row == approved_.cend() || release == old->release)
+        return error(ErrorCode::Denied,"Running or candidate release cannot be selected");
+    const auto high = qMax(old->generation,record->candidate.generation);
+    if (high >= std::numeric_limits<quint64>::max()-1)
+        return error(ErrorCode::Conflict,"Release generation exhausted");
+    const Selection candidate{high+1,release,fingerprint(*row)};
+    const auto checked = executable(candidate);
+    const auto *candidateEntry = std::get_if<QString>(&checked);
+    if (!candidateEntry)
+        return std::get<Error>(checked);
+    const auto result = writeJournal({*old,candidate,{slot,temporarySlot},false});
+    if (const auto *failure = std::get_if<Error>(&result))
+        return *failure;
+    onlineInFlight_ = true;
+    return OnlineSelection{*old,candidate,*candidateEntry};
+}
+
+Result<void> UpdateTransaction::commitOnline(const OnlineSelection &selection)
+{
+    const auto current = recover();
+    const auto *active = std::get_if<Selection>(&current);
+    const auto recorded = journal();
+    const auto *record = std::get_if<Journal>(&recorded);
+    if (!onlineInFlight_ || !active || !(*active == selection.old) || !record || !(record->candidate == selection.candidate))
+        return error(ErrorCode::Conflict,"Online update is no longer prepared");
+    const auto checked = executable(selection.candidate);
+    const auto *entry = std::get_if<QString>(&checked);
+    if (!entry || *entry != selection.entry)
+        return error(ErrorCode::Denied,"Candidate release changed before commit");
+    // active.json 移动即为提交点。预写日志已经包含重启恢复所需的两份选择。
+    return writeActive(selection.candidate);
+}
+
+Result<void> UpdateTransaction::abortOnline(const OnlineSelection &selection)
+{
+    const auto current = recover();
+    const auto *active = std::get_if<Selection>(&current);
+    if (!active)
+        return std::get<Error>(current);
+    if (active->release == selection.old.release && active->digest == selection.old.digest)
+        return std::monostate{};
+    const auto recorded = journal();
+    const auto *record = std::get_if<Journal>(&recorded);
+    if (!(*active == selection.candidate) || !record || !(record->old == selection.old))
+        return error(ErrorCode::Conflict,"Online selection changed before rollback");
+    const auto checked = verify(selection.old);
+    if (const auto *failure = std::get_if<Error>(&checked))
+        return *failure;
+    auto restored = selection.old;
+    restored.generation = selection.candidate.generation+1;
+    const auto result = writeJournal({selection.candidate,restored,record->affectedSlots,false});
+    if (const auto *failure = std::get_if<Error>(&result))
+        return *failure;
+    return writeActive(restored);
 }
 
 Result<QString> UpdateTransaction::executable(const Selection &selection) const

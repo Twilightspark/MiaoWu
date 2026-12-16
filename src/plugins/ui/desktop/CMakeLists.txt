@@ -12,7 +12,7 @@ if(BUILD_TESTING)
     find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test)
     add_executable(test_surface "${PROJECT_SOURCE_DIR}/tests/ui/test_surface.cpp")
     set_target_properties(test_surface PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
-    target_link_libraries(test_surface PRIVATE mw_surface mw_sdk Qt5::Test)
+    target_link_libraries(test_surface PRIVATE mw_surface mw_sdk mw_bus_controller Qt5::Test)
     add_test(NAME surface_contract COMMAND test_surface
         -o "${PROJECT_BINARY_DIR}/test-reports/surface_contract.txt,txt")
     add_test(NAME surface_widgets COMMAND mw_desktop --check-surface)

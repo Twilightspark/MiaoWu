@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QTimer>
+#include <algorithm>
 #include <cstdio>
 #include <limits>
 
@@ -71,6 +72,9 @@ bool BusHost::control(const JsonValue &request)
                report(message("listening", {{"epoch",field(request,"epoch")}}));
     }
     if (type == QStringLiteral("catalog")) {
+        const auto swap = request.object()->find("swap");
+        if (swap != request.object()->end() && retirement_)
+            return false;
         const auto result = router_.install(request);
         const auto *change = std::get_if<CatalogChange>(&result);
         if (!change)
@@ -81,6 +85,17 @@ bool BusHost::control(const JsonValue &request)
             subscribers_.retain(instance,router_.route(instance).subscribe);
             if (auto *socket = connections_.value(instance))
                 bindings(*socket, instance);
+        }
+        retirement_.reset();
+        if (swap != request.object()->end()) {
+            const auto &spec = swap->second;
+            retirement_ = Retirement{text(spec,"from"),text(spec,"to"),
+                QStringLiteral("swap-")+text(request,"revision"),
+                clock_.now()+std::chrono::milliseconds(*field(spec,"timeoutMs").boundedInteger(1,300000))};
+            if (!report(message("synced",{{"revision",field(request,"revision")}})))
+                return false;
+            purge();
+            return true;
         }
         purge();
         return report(message("synced", {{"revision",field(request,"revision")}}));
@@ -304,10 +319,20 @@ void BusHost::purge()
             continue;
         const auto route = router_.route(it->caller);
         const auto bind = route.bind.value(it->alias);
-        if (bind.target != it->target || bind.service != it->service)
+        const bool retiring = retirement_ && !it->provider.isEmpty() &&
+            it->target == retirement_->from && bind.target == retirement_->to;
+        if (bind.service != it->service || (bind.target != it->target && !retiring))
             finish(key,"DENIED");
+        else if (retiring && clock_.now() >= retirement_->deadline)
+            finish(key,"TIMEOUT");
         else if (clock_.now() >= it->deadline || (!drain_.isEmpty() && clock_.now() >= drainDeadline_))
             finish(key,"TIMEOUT");
+    }
+    if (retirement_ && !retirement_->notified &&
+        std::none_of(calls_.cbegin(),calls_.cend(),[this](const Call &call) { return call.target == retirement_->from; })) {
+        retirement_->notified = true;
+        if (!report(message("drained",{{"id",JsonValue(retirement_->id)}})))
+            QCoreApplication::exit(2);
     }
     if (!drain_.isEmpty() && !drained_ && calls_.isEmpty()) {
         drained_ = true;

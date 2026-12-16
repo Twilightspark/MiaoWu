@@ -17,6 +17,11 @@ struct Route {
     QMap<QString, Binding> bind;
     QSet<QString> publish;
     QSet<QString> subscribe;
+    bool operator==(const Route &other) const
+    {
+        return scope == other.scope && provide == other.provide && bind == other.bind &&
+            publish == other.publish && subscribe == other.subscribe;
+    }
 };
 struct CatalogChange {
     QStringList closed;

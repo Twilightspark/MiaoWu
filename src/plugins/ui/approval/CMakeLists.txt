@@ -1,0 +1,7 @@
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Widgets)
+add_library(mw_approval STATIC approval.cpp approval.h)
+target_link_libraries(mw_approval PUBLIC mw_sdk Qt5::Widgets)
+add_executable(mw_ui_approval main.cpp)
+target_link_libraries(mw_ui_approval PRIVATE mw_approval)
+set_target_properties(mw_ui_approval PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_ui_approval RUNTIME DESTINATION .)

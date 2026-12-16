@@ -1,0 +1,7 @@
+add_executable(mw_skill_local main.cpp)
+target_link_libraries(mw_skill_local PRIVATE mw_sdk)
+set_target_properties(mw_skill_local PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+if(WIN32)
+    target_compile_definitions(mw_skill_local PRIVATE _WIN32_WINNT=0x0601)
+endif()
+install(TARGETS mw_skill_local RUNTIME DESTINATION .)

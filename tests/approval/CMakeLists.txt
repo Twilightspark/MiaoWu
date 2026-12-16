@@ -1,0 +1,20 @@
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test Widgets)
+add_executable(test_approval test_approval.cpp)
+set_target_properties(test_approval PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(test_approval PRIVATE mw_bus_controller mw_approval mw_session_log Qt5::Test)
+add_dependencies(test_approval mw_storage_audit mw_ui_approval mw_system_bus)
+set(approval_env "QT_QPA_PLATFORM=offscreen;MW_TEST_BUS=$<TARGET_FILE:mw_system_bus>")
+add_test(NAME approval_contract COMMAND test_approval -o "${PROJECT_BINARY_DIR}/test-reports/approval_contract.txt,txt")
+set_tests_properties(approval_contract PROPERTIES TIMEOUT 180
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports" ENVIRONMENT "${approval_env}")
+if(TARGET mw_process_guard)
+    add_dependencies(test_approval mw_process_guard)
+    if(WIN32)
+        add_test(NAME approval_legacy COMMAND test_approval -o "${PROJECT_BINARY_DIR}/test-reports/approval_legacy.txt,txt")
+        set_tests_properties(approval_legacy PROPERTIES TIMEOUT 180
+            WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports"
+            ENVIRONMENT "${approval_env};MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
+    else()
+        set_property(TEST approval_contract APPEND PROPERTY ENVIRONMENT "MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
+    endif()
+endif()

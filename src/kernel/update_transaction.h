@@ -41,6 +41,12 @@ public:
     core::Result<Selection> recover();
     core::Result<Selection> update(const QString &release,const QStringList &affected,const Maintenance &maintenance);
     core::Result<Selection> rollback(const Maintenance &maintenance);
+    struct OnlineSelection { Selection old, candidate; QString entry; };
+    core::Result<OnlineSelection> prepareOnline(const QString &release,const QString &slot,
+                                               const QString &temporarySlot,const QString &runningEntry);
+    core::Result<void> commitOnline(const OnlineSelection &);
+    core::Result<void> abortOnline(const OnlineSelection &);
+    void finishOnline() { onlineInFlight_ = false; }
     core::Result<QString> executable(const Selection &selection) const;
 
 private:
@@ -60,6 +66,7 @@ private:
     QString dataFormat_;
     QMap<QString,Release> approved_;
     QLockFile lease_;
+    bool onlineInFlight_ = false;
 };
 
 core::Result<QMap<QString,Release>> readPinnedReleaseIndex(const QString &path,const QByteArray &trustedHash);

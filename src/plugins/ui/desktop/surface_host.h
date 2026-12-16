@@ -21,7 +21,7 @@ public:
     using Reply = core::Result<core::JsonValue>;
     using Action = std::function<void(const QString &scope,const QString &caller,const QString &view,
                                       const QString &action,core::JsonValue values)>;
-    explicit SurfaceHost(Action action = {});
+    explicit SurfaceHost(Action action = {},SurfaceComponents components = SurfaceComponents::Base);
     Reply invoke(const QString &scope,const QString &caller,const QString &method,const core::JsonValue &params);
     QPushButton *navigation(const QString &title);
     QString viewOwner(const QString &view) const;
@@ -44,6 +44,7 @@ private:
 
     QVBoxLayout *layout_;
     Action action_;
+    const SurfaceComponents components_;
     std::map<Key,View> views_;
     std::set<Key> retired_;
 };

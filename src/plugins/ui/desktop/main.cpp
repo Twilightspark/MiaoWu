@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QScreen>
 #include <QSaveFile>
 #include <map>
@@ -22,8 +23,10 @@ using namespace mw::ui;
 
 class Desktop final : public Plugin {
 public:
-    explicit Desktop(QMap<QString,QString> aliases,QString workspace,QString testDir)
+    Desktop(QMap<QString,QString> aliases,QString workspace,QString testDir,
+            SurfaceComponents components,bool restorePage)
         : aliases_(std::move(aliases)),workspace_(std::move(workspace)),testDir_(std::move(testDir)),
+          rebuildEvidence_(components == SurfaceComponents::Panels || restorePage),wanted_(restorePage),
           surface_([this](const QString &,const QString &caller,const QString &view,
                           const QString &action,JsonValue data) {
             const auto alias = caller == pageOwner_ ? QStringLiteral("page") : aliases_.value(caller);
@@ -37,9 +40,15 @@ public:
                 sending_ = true;
                 setSendEnabled(false);
             }
+            QByteArray edited;
+            if (rebuildEvidence_ && !testDir_.isEmpty() && action == "change")
+                if (const auto *input = field(data,"message"); input && input->string())
+                    edited = input->string()->toUtf8();
             auto request = context_->call(alias,"action",JsonValue(JsonValue::Object{
                 {"viewId",JsonValue(view)},{"action",JsonValue(action)},{"values",std::move(data)}}),
-                [this,serial,send](Result<JsonValue> result) {
+                [this,serial,send,edited](Result<JsonValue> result) {
+                    if (!edited.isEmpty() && std::holds_alternative<JsonValue>(result))
+                        evidence("draft",edited);
                     if (send && std::holds_alternative<Error>(result))
                         trace(errorCodeName(std::get<Error>(result).code));
                     requests_.erase(serial);
@@ -55,7 +64,7 @@ public:
                 sending_ = false;
                 setSendEnabled(true);
             }
-          })
+          },components)
     {}
 
     Result<void> activate(Context &context) override
@@ -167,6 +176,10 @@ private:
                         pageOwner_ = surface_.viewOwner(*id->string());
                 } else {
                     const auto code = std::get<Error>(completed).code;
+                    if (code == ErrorCode::Unsupported) {
+                        navigation_->setToolTip(std::get<Error>(completed).message);
+                        navigation_->setEnabled(false);
+                    }
                     if (code == ErrorCode::Unavailable && retryBudget_ > 0) {
                         --retryBudget_;
                         QTimer::singleShot(100,&surface_,[this,connection] {
@@ -179,6 +192,8 @@ private:
                     retryBudget_ = 100;
                     if (!testDir_.isEmpty()) {
                         const auto view = *field(std::get<JsonValue>(completed),"viewId")->string();
+                        if (rebuildEvidence_)
+                            recordMount(view);
                         if (connection && !firstView_.isEmpty() && view != firstView_) {
                             auto *input = surface_.findChild<QLineEdit *>("message");
                             auto *label = surface_.findChild<QLabel *>("answer");
@@ -205,6 +220,27 @@ private:
         }
     }
 
+    void evidence(const QString &name,const QByteArray &bytes)
+    {
+        QSaveFile file(testDir_+"/"+workspace_+"."+name);
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size())
+            file.commit();
+    }
+
+    void recordMount(const QString &view)
+    {
+        const auto *input = surface_.findChild<QLineEdit *>("message");
+        const auto *answer = surface_.findChild<QLabel *>("answer");
+        if (!input || !answer)
+            return;
+        const auto data = JsonValue(JsonValue::Object{{"viewId",JsonValue(view)},
+            {"draft",JsonValue(input->text())},{"answer",JsonValue(answer->text())},
+            {"panel",JsonValue(surface_.findChild<QFrame *>("root") != nullptr)}});
+        const auto encoded = data.toJson();
+        if (const auto *bytes = std::get_if<QByteArray>(&encoded))
+            evidence("snapshot",*bytes);
+    }
+
     void trace(const QByteArray &state)
     {
         if (testDir_.isEmpty() || state == lastState_)
@@ -219,7 +255,7 @@ private:
         // 本地验收驱动只操作实际控件，业务数据仍走完整 MW/2 路径。
         QByteArray command;
         QString phase;
-        for (const auto &candidate : {"close","echo2","echo1","open"}) {
+        for (const auto &candidate : {"close","draft","echo2","echo1","open"}) {
             QFile control(testDir_+"/"+workspace_+".command-"+QString::fromLatin1(candidate));
             if (control.open(QIODevice::ReadOnly)) {
                 command = control.readAll().trimmed();
@@ -235,6 +271,16 @@ private:
         }
         if (command == "open" && navigation_->isEnabled() && !wanted_) {
             navigation_->click();
+            return;
+        }
+        if (rebuildEvidence_ && command.startsWith("draft:") && !pageOwner_.isEmpty()) {
+            if (lastTest_ != command)
+                if (auto *input = surface_.findChild<QLineEdit *>("message")) {
+                    lastTest_ = command;
+                    const auto draft = QString::fromUtf8(command.mid(6));
+                    input->setText(draft);
+                    input->textEdited(draft);
+                }
             return;
         }
         if (!command.startsWith("echo:") || pageOwner_.isEmpty())
@@ -270,6 +316,7 @@ private:
     QByteArray lastTest_,lastState_;
     quint64 connection_ = 0;
     int retryBudget_ = 100;
+    const bool rebuildEvidence_;
     bool pageAvailable_ = false, wanted_ = false, opening_ = false, sending_ = false;
     SurfaceHost surface_;
     Context *context_ = nullptr;
@@ -329,8 +376,18 @@ int main(int argc,char **argv)
     QMap<QString,QString> aliases;
     QSet<QString> calls;
     QString workspace,testDir;
+    auto components = SurfaceComponents::Base;
+    bool restorePage = false;
     // 由受信发行组合注入实例到别名的映射，业务帧不允许填入别名。
     for (const auto &argument : arguments) {
+        if (argument == "--surface-panels") {
+            components = SurfaceComponents::Panels;
+            continue;
+        }
+        if (argument == "--restore-page") {
+            restorePage = true;
+            continue;
+        }
         if (argument.startsWith("--workspace=")) {
             if (!workspace.isEmpty())
                 return 2;
@@ -352,6 +409,8 @@ int main(int argc,char **argv)
         aliases.insert(parts[0],parts[1]);
         calls.insert(parts[1]);
     }
-    Desktop plugin(std::move(aliases),std::move(workspace),std::move(testDir));
+    if (restorePage && workspace.isEmpty())
+        return 2;
+    Desktop plugin(std::move(aliases),std::move(workspace),std::move(testDir),components,restorePage);
     return runPlugin(plugin,{{"ui.surface@1"},calls,{"system.offline"}});
 }

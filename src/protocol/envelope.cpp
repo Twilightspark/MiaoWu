@@ -27,7 +27,7 @@ constexpr unsigned PK = mask(Direction::PluginToKernel);
 constexpr unsigned PB = mask(Direction::PluginToBus);
 constexpr unsigned BP = mask(Direction::BusToPlugin);
 
-enum class Kind { Id, Sequence, Token, Topic, Service, Message, Timeout, Object, Ids, Services, Topics, Routes, Bind };
+enum class Kind { Id, Sequence, Token, Topic, Service, Message, Timeout, Object, Ids, Services, Topics, Routes, Bind, Swap };
 
 struct Field {
     const char *name;
@@ -44,7 +44,7 @@ struct Message {
 // 字段和方向对应冻结的 frame Schema 与方向表。
 const Message messages[] = {
     {"boot", KB, {{"runId", Kind::Id}, {"epoch", Kind::Sequence}, {"endpoint", Kind::Id}, {"features", Kind::Ids}}},
-    {"catalog", KB, {{"revision", Kind::Sequence}, {"routes", Kind::Routes}}},
+    {"catalog", KB, {{"revision", Kind::Sequence}, {"routes", Kind::Routes}, {"swap", Kind::Swap, false}}},
     {"admit", KB, {{"instance", Kind::Id}, {"slot", Kind::Id}, {"token", Kind::Token}}},
     {"activate", KB, {{"epoch", Kind::Sequence}}},
     {"revoke", KB, {{"instance", Kind::Id}}},
@@ -187,6 +187,9 @@ bool valid(Kind kind, const JsonValue &value)
     case Kind::Topics: return validList(value, Kind::Topic);
     case Kind::Routes: return validRoutes(value);
     case Kind::Bind: return validBindings(value);
+    case Kind::Swap:
+        return value.object() && validFields(*value.object(),
+            {{"from",Kind::Id},{"to",Kind::Id},{"timeoutMs",Kind::Timeout}});
     default:
         const auto *text = value.string();
         return text && validText(kind, *text);

@@ -1,0 +1,5 @@
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Network)
+add_executable(mw_model_gateway main.cpp)
+target_link_libraries(mw_model_gateway PRIVATE mw_sdk Qt5::Network)
+set_target_properties(mw_model_gateway PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_model_gateway RUNTIME DESTINATION .)

@@ -1,0 +1,20 @@
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test Widgets)
+add_executable(test_tool test_tool.cpp)
+set_target_properties(test_tool PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(test_tool PRIVATE mw_bus_controller mw_approval mw_surface Qt5::Test)
+add_dependencies(test_tool mw_tool_manager mw_tool_echo mw_ui_chat mw_storage_audit mw_system_bus)
+set(tool_env "QT_QPA_PLATFORM=offscreen;MW_TEST_BUS=$<TARGET_FILE:mw_system_bus>")
+add_test(NAME tool_contract COMMAND test_tool -o "${PROJECT_BINARY_DIR}/test-reports/tool_contract.txt,txt")
+set_tests_properties(tool_contract PROPERTIES TIMEOUT 180
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports" ENVIRONMENT "${tool_env}")
+if(TARGET mw_process_guard)
+    add_dependencies(test_tool mw_process_guard)
+    if(WIN32)
+        add_test(NAME tool_legacy COMMAND test_tool -o "${PROJECT_BINARY_DIR}/test-reports/tool_legacy.txt,txt")
+        set_tests_properties(tool_legacy PROPERTIES TIMEOUT 180
+            WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports"
+            ENVIRONMENT "${tool_env};MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
+    else()
+        set_property(TEST tool_contract APPEND PROPERTY ENVIRONMENT "MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
+    endif()
+endif()

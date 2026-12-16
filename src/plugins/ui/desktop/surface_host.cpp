@@ -1,5 +1,6 @@
 #include "plugins/ui/desktop/surface_host.h"
 
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -18,8 +19,8 @@ JsonValue revision(quint64 value)
 }
 }
 
-SurfaceHost::SurfaceHost(Action action)
-    : layout_(new QVBoxLayout(this)),action_(std::move(action))
+SurfaceHost::SurfaceHost(Action action,SurfaceComponents components)
+    : layout_(new QVBoxLayout(this)),action_(std::move(action)),components_(components)
 {
     setWindowTitle(QStringLiteral("MiaoWu"));
 }
@@ -49,7 +50,7 @@ SurfaceHost::Reply SurfaceHost::invoke(const QString &scope,const QString &calle
     if (!params.object())
         return invalid();
     if (method == "capabilities")
-        return params.object()->empty() ? Reply(capabilities()) : Reply(invalid());
+        return params.object()->empty() ? Reply(capabilities(components_)) : Reply(invalid());
     const auto *id = field(params,"viewId");
     if (!id || !id->string() || !validId(*id->string()) || !validId(scope) || !validId(caller))
         return invalid();
@@ -79,7 +80,7 @@ SurfaceHost::Reply SurfaceHost::mount(const Key &key,const JsonValue &tree)
 {
     if (views_.count(key) || retired_.count(key))
         return conflict();
-    auto parsed = parseTree(tree);
+    auto parsed = parseTree(tree,components_);
     if (const auto *error = std::get_if<Error>(&parsed))
         return *error;
     auto &view = views_[key];
@@ -96,8 +97,14 @@ QWidget *SurfaceHost::build(const Node &node,const Key &key,View &view,QWidget *
 {
     QWidget *widget = nullptr;
     const auto root = view.root;
-    if (node.type == "column@1") {
-        widget = new QWidget(parent);
+    if (node.type == "column@1" || node.type == "panel@1") {
+        if (node.type == "panel@1") {
+            auto *panel = new QFrame(parent);
+            panel->setFrameShape(QFrame::StyledPanel);
+            widget = panel;
+        } else {
+            widget = new QWidget(parent);
+        }
         auto *layout = new QVBoxLayout(widget);
         for (const auto &child : node.children)
             layout->addWidget(build(child,key,view,widget));

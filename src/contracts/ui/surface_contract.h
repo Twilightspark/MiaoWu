@@ -10,8 +10,10 @@ struct Node {
     std::vector<Node> children;
 };
 
+enum class SurfaceComponents { Base, Panels };
+
 bool validId(const QString &value);
 const core::JsonValue *field(const core::JsonValue &value,const QString &key);
-core::Result<Node> parseTree(const core::JsonValue &value);
-core::JsonValue capabilities();
+core::Result<Node> parseTree(const core::JsonValue &value,SurfaceComponents components = SurfaceComponents::Base);
+core::JsonValue capabilities(SurfaceComponents components = SurfaceComponents::Base);
 } // namespace mw::ui

@@ -37,7 +37,7 @@ Result<void> Router::boot(const JsonValue &message)
 {
     if (!run_.isEmpty() || !verified(message, Direction::KernelToBus, "boot"))
         return violation("Unexpected bus boot");
-    const QSet<QString> supported{"stream", "events"};
+    const QSet<QString> supported{"stream", "events", "handover", "slot-swap"};
     const auto features = strings(field(message, "features"));
     if (!supported.contains(features))
         return violation("Unsupported bus feature");
@@ -76,6 +76,30 @@ Result<CatalogChange> Router::install(const JsonValue &message)
             if (target == candidate.cend() || !target->provide.contains(binding.service))
                 return violation("Invalid catalog binding reference");
         }
+    }
+
+    const auto swap = message.object()->find("swap");
+    if (swap != message.object()->end()) {
+        const auto from = string(swap->second,"from");
+        const auto to = string(swap->second,"to");
+        const auto old = routes_.value(from);
+        if (!active_ || !features_.contains("slot-swap") || from == to || old.provide.isEmpty() ||
+            !old.bind.isEmpty() || !old.publish.isEmpty() || !old.subscribe.isEmpty() ||
+            !(old == routes_.value(to)) || provider(from).isEmpty() || provider(to).isEmpty())
+            return violation("Invalid stateless swap");
+        auto expected = routes_;
+        bool changed = false;
+        for (auto &route : expected)
+            for (auto &binding : route.bind) {
+                if (binding.target == to)
+                    return violation("Candidate already bound");
+                if (binding.target == from) {
+                    binding.target = to;
+                    changed = true;
+                }
+            }
+        if (!changed || expected != candidate)
+            return violation("Swap must only move bindings to the warmed slot");
     }
 
     CatalogChange change;

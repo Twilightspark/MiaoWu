@@ -6,6 +6,7 @@
 
 #include <QLocalSocket>
 #include <memory>
+#include <optional>
 
 namespace mw::bus {
 class BusHost : public QObject {
@@ -52,6 +53,12 @@ private:
     QString drain_;
     bool drained_ = false;
     core::Clock::TimePoint drainDeadline_;
+    struct Retirement {
+        QString from, to, id;
+        core::Clock::TimePoint deadline;
+        bool notified = false;
+    };
+    std::optional<Retirement> retirement_;
     Router router_;
     platform::LocalEndpoint endpoint_;
     QMap<QString, QLocalSocket *> connections_;
