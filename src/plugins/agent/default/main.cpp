@@ -337,11 +337,19 @@ private:
             },false,[this,weak = std::weak_ptr<Turn>(work)](quint64,const JsonValue &value) {
                 if (const auto state = weak.lock(); state && !state->terminal && !state->invoke.cancelled()) {
                     const auto *fragment = string(value,"text");
+#ifdef MW_C05_AGENT_FIXTURE
+                    // Acceptance-only marker proves which agent delivered the real model's answer.
+                    QString marked;
+                    if (fragment && state->answer.isEmpty()) {
+                        marked = QString::fromUtf8(u8"【验收助手】")+*fragment;
+                        fragment = &marked;
+                    }
+#endif
                     if (fragment)
                         state->answer += *fragment;
                     if (!exact(value,1) || !fragment || state->answer.toUtf8().size() > textLimit)
                         end(state,"failed",{},ErrorCode::Protocol);
-                    else if (!state->reply.chunk(value))
+                    else if (!state->reply.chunk(obj({{"text",str(*fragment)}})))
                         end(state,"cancelled",{},ErrorCode::Cancelled);
                 }
             });

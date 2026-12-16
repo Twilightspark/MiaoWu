@@ -171,13 +171,16 @@ void ChatTest::widgetConversation()
     Desktop desktop;
     Model model;
     Caller sibling;
-    PluginHost host(desktop,{{"ui.surface@1"},{"page","agent","write"},{},{}},
-                    [](const JsonValue &){return true;},[](int){});
+    auto makeHost = [&] {
+        return std::make_unique<PluginHost>(desktop,Limits{{"ui.surface@1"},{"page","agent","write"},{},{}},
+                                           [](const JsonValue &){return true;},[](int){});
+    };
+    auto host = makeHost();
     PluginHost modelHost(model,{{"model.chat@1"},{},{},{}},[](const JsonValue &){return true;},[](int){});
     PluginHost outsider(sibling,{{},{"agent"},{},{}},[](const JsonValue &){return true;},[](int){});
     connect(&bus,&BusController::connectionPrepared,this,[&](QString instance,const JsonValue &message) {
-        if (instance=="desktopProc")
-            QVERIFY(ok(host.acceptControl(message)));
+        if (instance=="desktopProc" || instance=="desktopNext" || instance=="desktopRebuilt")
+            QVERIFY(ok(host->acceptControl(message)));
         if (instance=="modelProc")
             QVERIFY(ok(modelHost.acceptControl(message)));
         if (instance=="siblingProc")
@@ -193,6 +196,7 @@ void ChatTest::widgetConversation()
     };
     bind("desktop","page","page","ui.view.chat@1");
     bind("page","surface","desktop","ui.surface@1");
+    plan["page"].subscribe.insert("system.offline");
     bind("page","agent","agent","agent.run@1");
     bind("page","read","store","session.read@1");
     bind("agent","read","store","session.read@1");
@@ -201,16 +205,16 @@ void ChatTest::widgetConversation()
     bind("desktop","agent","agent","agent.run@1"); // Test-only driver for duplicate and conflict cases.
     plan["sibling"].scope="wsB";
     bind("sibling","agent","agent","agent.run@1"); // Deliberately misbound to exercise the workspace check.
-    bus.setDemandProgram("page",executable("mw_ui_chat"),{"--workspace=wsA","--session=chat"},{"stream"});
+    bus.setDemandProgram("page",executable("mw_ui_chat"),{"--workspace=wsA","--session=chat","--model=TEST-FIXTURE"},{"stream","events"});
     bus.setDemandProgram("agent",executable("mw_agent_default"),{"--workspace=wsA"},{"stream"});
     bus.setDemandProgram("store",executable("mw_storage_session"),{"--storage-root="+root},{});
-    QVERIFY(ok(bus.start(qEnvironmentVariable("MW_TEST_BUS"),"chatTest",1,{"stream"},plan,1)));
+    QVERIFY(ok(bus.start(qEnvironmentVariable("MW_TEST_BUS"),"chatTest",1,{"stream","events"},plan,1)));
     QTRY_VERIFY_WITH_TIMEOUT(bus.active(),15000);
     QVERIFY(ok(bus.admit("desktopProc","desktop",{"stream"})));
     QVERIFY(ok(bus.admit("modelProc","model",{"stream"})));
     QVERIFY(ok(bus.admit("siblingProc","sibling",{"stream"})));
     QTRY_VERIFY_WITH_TIMEOUT(outsider.state()==PluginHost::State::Online,15000);
-    QTRY_VERIFY_WITH_TIMEOUT(host.state()==PluginHost::State::Online &&
+    QTRY_VERIFY_WITH_TIMEOUT(host->state()==PluginHost::State::Online &&
                              modelHost.state()==PluginHost::State::Online,15000);
     auto forbidden=desktop.context->call("write","append",obj(),[](Result<JsonValue>){});
     QVERIFY(std::holds_alternative<Error>(forbidden));
@@ -232,6 +236,15 @@ void ChatTest::widgetConversation()
     auto *sendButton=desktop.widget<QPushButton>("send");
     auto *cancelButton=desktop.widget<QPushButton>("cancel");
     QVERIFY(input && sendButton && cancelButton);
+    QVERIFY(desktop.label("model").contains("TEST-FIXTURE"));
+    const auto originalView = get(std::get<JsonValue>(*opened),"viewId");
+
+    input->setText(QString(4097,QLatin1Char('x')));
+    sendButton->click();
+    QTRY_VERIFY(desktop.actionErrors.contains("send"));
+    QCOMPARE(desktop.actionErrors.value("send"),ErrorCode::Invalid);
+    QVERIFY(model.calls.empty() && !QFileInfo::exists(log));
+    desktop.actionErrors.remove("send");
 
     const auto userText=QString::fromUtf8(u8"你好");
     const auto answer=QString::fromUtf8(u8"回答");
@@ -332,10 +345,98 @@ void ChatTest::widgetConversation()
     QVERIFY(std::holds_alternative<Error>(*broken.terminal));
     QCOMPARE(std::get<Error>(*broken.terminal).code,ErrorCode::Internal);
     QCOMPARE(model.calls.size(),size_t(3));
+    const auto secondText = QString::fromUtf8(u8"请继续介绍");
+    input->setText(secondText);
+    sendButton->click();
+    QTRY_COMPARE_WITH_TIMEOUT(int(model.calls.size()),4,15000);
+    QVERIFY(model.calls[3].reply.chunk(obj({{"text",str(answer)}})));
+    QVERIFY(model.calls[3].reply.result(obj({{"finish",str("stop")}})));
+    QTRY_COMPARE(events(log).size(),8);
+    QTRY_COMPARE(desktop.label("status"),QString::fromUtf8(u8"已保存"));
+
+    input->setText("cancel before first chunk");
+    sendButton->click();
+    QTRY_COMPARE_WITH_TIMEOUT(int(model.calls.size()),5,15000);
+    cancelButton->click();
+    QTRY_VERIFY(model.calls[4].invoke.cancelled());
+    QTRY_COMPARE(events(log).size(),10);
+    QCOMPARE(get(events(log).last(),"kind"),QString("cancelled"));
+    QVERIFY(!model.calls[4].reply.chunk(obj({{"text",str("late")}})));
+    auto *next = desktop.widget<QPushButton>("next");
+    auto *refresh = desktop.widget<QPushButton>("refresh");
+    QVERIFY(next && refresh);
+    // The journal can commit before the cancellation patch reaches Widgets.
+    // Consume it first so it cannot be mistaken for the refresh response.
+    QTRY_COMPARE(desktop.label("status"),QString::fromUtf8(u8"已请求取消，可刷新历史核对结果"));
+    const auto beforeRefresh = desktop.patches;
+    refresh->click();
+    QTRY_VERIFY(desktop.patches > beforeRefresh);
+    next->click();
+    QTRY_VERIFY(desktop.label("history").contains("cancel before first chunk"));
+
+    const auto draft = QString::fromUtf8(u8"待发送的草稿");
+    QSignalSpy acknowledged(input,&QLineEdit::textEdited);
+    input->setText(draft);
+    QVERIFY(QMetaObject::invokeMethod(input,"textEdited",Qt::DirectConnection,Q_ARG(QString,draft)));
+    QCOMPARE(acknowledged.size(),1);
+    // A subsequent action on the same connection is ordered after the change.
+    auto confirmDraft = desktop.context->call("page","action",
+        obj({{"viewId",str(originalView)},{"action",str("change")},
+             {"values",obj({{"message",str(draft)}})}}),
+        [&](Result<JsonValue> result) { opened=std::move(result); });
+    opened.reset();
+    QVERIFY(std::holds_alternative<Request>(confirmDraft));
+    QTRY_VERIFY(opened.has_value() && std::holds_alternative<JsonValue>(*opened));
+    QVERIFY(ok(bus.revoke("desktopProc")));
+    QTRY_VERIFY(host->state()==PluginHost::State::Reconnecting);
+    host->controlEof();
+    host = makeHost();
+    desktop.surface.resetViews();
+    QVERIFY(ok(bus.admit("desktopNext","desktop",{"stream","events"})));
+    QTRY_VERIFY_WITH_TIMEOUT(host->state()==PluginHost::State::Online,15000);
+    opened.reset();
+    auto reopened = desktop.context->call("page","open",obj(),
+        [&](Result<JsonValue> result) { opened=std::move(result); });
+    QVERIFY(std::holds_alternative<Request>(reopened));
+    QTRY_VERIFY(opened.has_value());
+    QVERIFY2(std::holds_alternative<JsonValue>(*opened),
+             qPrintable(std::holds_alternative<Error>(*opened) ? std::get<Error>(*opened).message : QString{}));
+    QVERIFY(get(std::get<JsonValue>(*opened),"viewId") != originalView);
+    QCOMPARE(desktop.widget<QLineEdit>("message")->text(),draft);
+    QTRY_VERIFY(desktop.label("history").contains(userText));
+    opened.reset();
+    auto stale = desktop.context->call("page","action",
+        obj({{"viewId",str(originalView)},{"action",str("send")},
+             {"values",obj({{"message",str("stale")}})}}),
+        [&](Result<JsonValue> result) { opened=std::move(result); });
+    QVERIFY(std::holds_alternative<Request>(stale));
+    QTRY_VERIFY(opened.has_value());
+    QVERIFY(std::holds_alternative<Error>(*opened));
+    QCOMPARE(std::get<Error>(*opened).code,ErrorCode::Conflict);
+    QCOMPARE(events(log).size(),10);
+
     QVERIFY(ok(bus.stop()));
-    QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("page") && !supervisor.contains("agent") &&
-                             !supervisor.contains("store"),15000);
-    qInfo() << "cancelled and failed journals checked; interrupted turn never resubmitted";
+    QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("system.bus") && !supervisor.contains("page") &&
+                             !supervisor.contains("agent") && !supervisor.contains("store"),15000);
+    host->controlEof();
+    host = makeHost();
+    desktop.surface.resetViews();
+    QVERIFY(ok(bus.start(qEnvironmentVariable("MW_TEST_BUS"),"chatTest",2,{"stream","events"},plan,2)));
+    QTRY_VERIFY_WITH_TIMEOUT(bus.active(),15000);
+    QVERIFY(ok(bus.admit("desktopRebuilt","desktop",{"stream","events"})));
+    QTRY_VERIFY_WITH_TIMEOUT(host->state()==PluginHost::State::Online,15000);
+    opened.reset();
+    auto restored = desktop.context->call("page","open",obj(),
+        [&](Result<JsonValue> result) { opened=std::move(result); });
+    QVERIFY(std::holds_alternative<Request>(restored));
+    QTRY_VERIFY(opened.has_value() && std::holds_alternative<JsonValue>(*opened));
+    QTRY_VERIFY(desktop.label("history").contains(secondText));
+    QCOMPARE(desktop.label("answer"),QString());
+    QCOMPARE(events(log).size(),10);
+    QVERIFY(ok(bus.stop()));
+    QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("system.bus") && !supervisor.contains("page") &&
+                             !supervisor.contains("agent") && !supervisor.contains("store"),15000);
+    qInfo() << "C03: two saved Chinese turns, cancellation, pagination, rejected old view and rebuilt history";
 }
 void ChatTest::cancelDuringAppend()
 {

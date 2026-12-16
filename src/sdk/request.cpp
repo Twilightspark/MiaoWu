@@ -263,8 +263,10 @@ bool detail::ContextRuntime::receiveRpc(const JsonValue &value)
             auto send = self->sendRpc;
             return send(frame);
         });
-        QObject::connect(timer,&QTimer::timeout,this,[reply] {
+        QObject::connect(timer,&QTimer::timeout,this,[reply,token] {
             reply.error(ErrorCode::Timeout,QStringLiteral("Invoke deadline exceeded"));
+            // A local deadline can win the race with the caller's cancel frame.
+            *token = true;
         });
         timer->start(timeout);
         const auto iter = methods_.find(method);

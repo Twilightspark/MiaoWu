@@ -29,7 +29,7 @@ public:
     bool active() const;
     // 仅由已验证包与 demand 槽的部署层提供。
     void setDemandProgram(const QString &slot, const QString &executable, QStringList arguments = {},
-                          QSet<QString> features = {});
+                          QSet<QString> features = {},QSet<QString> secretEnv = {});
 
 signals:
     void activated();
@@ -58,7 +58,7 @@ private:
     void checkDeadline();
     void fail(const QString &reason);
 
-    struct DemandProgram { QString executable; QStringList arguments; QSet<QString> features; };
+    struct DemandProgram { QString executable; QStringList arguments; QSet<QString> features, secretEnv; };
     struct DemandRun { QString instance; QStringList waiters; };
     void wake(const QString &slot, const QString &id);
     void answerWake(const QString &id, const QString &instance);

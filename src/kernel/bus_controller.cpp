@@ -379,10 +379,10 @@ void BusController::receive(const JsonValue &message)
 }
 
 void BusController::setDemandProgram(const QString &slot, const QString &executable, QStringList arguments,
-                                     QSet<QString> features)
+                                     QSet<QString> features,QSet<QString> secretEnv)
 {
     if (slot != slot_)
-        demandPrograms_.insert(slot,{executable,std::move(arguments),std::move(features)});
+        demandPrograms_.insert(slot,{executable,std::move(arguments),std::move(features),std::move(secretEnv)});
 }
 
 void BusController::answerWake(const QString &id, const QString &instance)
@@ -415,7 +415,7 @@ void BusController::wake(const QString &slot, const QString &id)
         return;
     }
     if (std::holds_alternative<Error>(supervisor_.start(slot,Supervisor::Role::Plugin,program->executable,
-                                                       program->arguments))) {
+                                                       program->arguments,program->secretEnv))) {
         answerWake(id,{});
         return;
     }

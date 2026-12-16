@@ -12,7 +12,7 @@ Qt Core 启动器支持 `--help`、`--version` 和 `--smoke-test`。直接启动
 
 ## 平台与构建
 
-Windows 7 SP1 x64 为最低运行目标。A01–A07 已通过 [G0.1 三端兼容评审](docs/runs/2026-12-15-G0.1-review.md)，A、B 的实测范围见[进度](docs/STATUS.md)，正式聊天组合尚待验收。构建和部署要求见 [Windows 兼容方案](docs/09-windows.md)。
+Windows 7 SP1 x64 为最低运行目标。A01–A07 已通过 [G0.1 三端兼容评审](docs/runs/2026-12-15-G0.1-review.md)，A、B 的实测范围见[进度](docs/STATUS.md)，C-M1 覆盖最小离线聊天和三种可选协议的离线回放。构建和部署要求见 [Windows 兼容方案](docs/09-windows.md)。
 
 工程采用 C++17、Qt 5.15、CMake 3.24 或更高版本以及 Ninja。Windows 使用 Qt 5.15.2 和 MinGW GCC 8.1 x64。Debian 13 使用系统 g++ 和 Qt 5.15 开发包，另需 `xvfb-run` 执行验收。
 
@@ -25,15 +25,39 @@ Windows 的 Qt 安装根目录默认是 `D:\Software\IDE\QT`，可用 `-QtRoot` 
 
 本地设计、任务和实施记录见 [项目进度](docs/STATUS.md)。
 
+## 受信组合启动
+
+`MiaoWu --profile NAME SHA256` 从安装目录加载 `profile-NAME.json`。由发行方提供摘要，对应文件和受管程序需放在已受信的安装目录。启动器预检锁、清单、程序摘要、权限与参数后交给现有运行时。组合 ID 对应稳定的用户数据目录，同一组合由运行锁防止重复启动。
+
+`scripts/c02_package.py` 生成验收组合，使用独立的 `--check-profile` 入口和隔离数据目录。验收模拟总线退出，核对新一代就绪和残留进程。部署格式与字段见 [C02 实施记录](docs/runs/2026-12-16-C02.md)。
+
+## 本机模型
+
+C04 提供可选的 CPU 推理插件。使用 `scripts/prepare_c04_backend.py` 准备固定依赖，使用 `scripts/fetch_c04_weights.py build/models` 下载并校验权重。将批准的 GGUF 与 C04 安装组合放在同一目录。启动和三端验证命令见[C04 记录](docs/runs/2026-12-16-C04.md)。
+
+C05 从当前构建生成独立试用包和验收包。将已校验的 GGUF 放进试用包解压目录，再运行 `chat.cmd` 或 `chat.sh`。会话数据和停机回退方式见 [C05 交付记录](docs/runs/2026-12-16-C05.md)。
+
+### 从源码生成试用包
+
+仓库仅发布源码和测试材料。详细评审记录、权重和构建产物保存在本地。使用 Python 3.12+，下载 [llama.cpp b4514 源码 tar.gz](https://github.com/ggml-org/llama.cpp/releases/tag/b4514)，在空的目标路径执行 `python scripts/prepare_c04_backend.py ARCHIVE build/deps`。将 ARCHIVE 换成下载文件。脚本先验证 SHA-256。
+
+| 平台 | 含推理后端的构建 | 生成试用包和独立验收包 |
+|---|---|---|
+| Windows | `./scripts/build.ps1 -Test -LlamaSource build/deps/llama.cpp-b4514` | `python scripts/c05_package.py build/windows/stage build/tmp/c05-win windows build/windows` |
+| Debian | `MW_LLAMA_SOURCE=build/deps/llama.cpp-b4514 bash scripts/build.sh --test` | `python3 scripts/c05_package.py build/debian/stage build/tmp/c05-linux linux build/debian` |
+
+使用空的打包工作目录。默认试用组合使用 Qwen2.5-0.5B-Instruct Q4_K_M，需要 SSE4.2。Win7 SP1 x64 离线通过的虚拟机配置为 4 vCPU、2 GiB，单核出现过 120 秒超时。可选 Chat Completions、Responses 和 Messages 插件通过三端夹具验证，试用包不含外部连接与密钥。仅 OpenCode Go 的 Chat Completions 路线做过真实服务联调。
+
 ## 构建目录保留规则
 
 | 路径 | 保留内容 |
 |---|---|
 | build/windows、build/debian | 每个平台一套当前构建树、stage、最近报告、阶段最终包与在验包 |
 | build/logs/卡号 | 验收命令、日志、失败样本和复验结果 |
+| build/models、build/deps | 各保留一份当前已校验权重及可选本机后端源码 |
 | build/archive | 原型、历史基线、摘要关联的验收包及设计交接历史 |
 | build/tmp | 当前卡的解压、模拟服务和工作副本。验收结束先归档证据，再清理本卡副本 |
 
-根目录只展示最新交接件。B01–B08 的原包存入 build/archive/B。历史脚本需要上一卡 ZIP 时，从归档复制对应文件到 build/windows，再执行打包。归档保留原文件名及摘要。
+根目录只展示最新交接件。B 阶段原包存入 build/archive/B，C01–C03 存入 build/archive/C，C04 存入 build/archive/C04。历史脚本需要上一卡 ZIP 时，从归档复制对应文件到 build/windows，再执行打包。归档保留原文件名及摘要。
 
 退出测试进程后运行 `./scripts/clean-build.ps1` 预览 C01 和 B 系列旧式解压目录，确认日志已归档后加 `-Apply` 清理。新验收优先使用临时目录并在退出时释放。每次交付前复查根目录和临时目录。

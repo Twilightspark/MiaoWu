@@ -1,0 +1,22 @@
+{
+  "manifest": 2,
+  "plugin": "demo.echo",
+  "version": "1.0.0",
+  "entry": "demo.echo.exe",
+  "role": "service",
+  "activation": "demand",
+  "idleMs": 60000,
+  "wire": [
+    2
+  ],
+  "features": [
+    "events",
+    "stream"
+  ],
+  "provides": [
+    "demo.echo@1"
+  ],
+  "needs": {},
+  "publish": [],
+  "subscribe": []
+}

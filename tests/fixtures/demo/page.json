@@ -1,0 +1,33 @@
+{
+  "manifest": 2,
+  "plugin": "demo.page",
+  "version": "1.0.0",
+  "entry": "demo.page.exe",
+  "role": "view",
+  "activation": "view",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [
+    "events",
+    "stream"
+  ],
+  "provides": [
+    "ui.view.demo@1"
+  ],
+  "needs": {
+    "surface": {
+      "service": "ui.surface@1",
+      "required": true,
+      "features": []
+    },
+    "echo": {
+      "service": "demo.echo@1",
+      "required": true,
+      "features": []
+    }
+  },
+  "publish": [],
+  "subscribe": []
+}

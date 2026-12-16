@@ -128,6 +128,13 @@ int Launcher::run(const QStringList &arguments) const
         writer.unlock();
         return launchKernel(std::get<QString>(program),{QStringLiteral("--installed-demo"),root});
     }
+    if (arguments.size() == 3 && (mode == "--profile" || mode == "--check-profile")) {
+        auto kernel = QCoreApplication::applicationDirPath()+QStringLiteral("/mw_kernel");
+#ifdef Q_OS_WIN
+        kernel += QStringLiteral(".exe");
+#endif
+        return launchKernel(kernel,arguments);
+    }
     if (arguments == QStringList{QStringLiteral("--demo")} ||
         arguments == QStringList{QStringLiteral("--check-demo")}) {
         auto kernel = QCoreApplication::applicationDirPath()+QStringLiteral("/mw_kernel");
@@ -151,6 +158,7 @@ int Launcher::run(const QStringList &arguments) const
                       "  -h, --help    Show this help.\n"
                       "  -v, --version Print the application version.\n"
                       "  --smoke-test  Start and stop the Qt Core event loop.\n"
+                      "  --profile NAME SHA256  Launch an approved installed profile.\n"
                       "  --demo        Open the two-workspace echo demo.\n"
                       "  --activate-installed ROOT INDEX_SHA256 RELEASE\n"
                       "  --rollback-installed ROOT INDEX_SHA256");

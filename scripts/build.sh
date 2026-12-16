@@ -15,7 +15,7 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ -z "$1" ]]; }; then
     exit 2
 fi
 
-cmake -S "$repo" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBUILD_TESTING=$testing"
+cmake -S "$repo" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBUILD_TESTING=$testing" "-DMW_LLAMA_SOURCE=${MW_LLAMA_SOURCE:-}"
 cmake --build "$build"
 
 if [[ "$testing" == ON ]]; then

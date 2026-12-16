@@ -1,5 +1,6 @@
 #include "kernel/generation_controller.h"
 #include "kernel/demo.h"
+#include "kernel/profile.h"
 
 #include <QCoreApplication>
 #include <QLockFile>
@@ -10,6 +11,8 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments().mid(1);
+    if (args.size() == 3 && (args.first() == "--profile" || args.first() == "--check-profile"))
+        return mw::kernel::runProfile(args[1],args[2].toLatin1(),args.first() == "--check-profile");
     if (args.size() == 2 && args.first() == "--installed-demo") {
         QLockFile runtime(args[1]+"/runtime.lock");
         runtime.setStaleLockTime(0);

@@ -1,0 +1,83 @@
+{
+  "format": 2,
+  "generation": "1",
+  "bus": "1.0.0",
+  "scopes": {
+    "root": {
+      "kind": "system",
+      "parent": null
+    },
+    "user": {
+      "kind": "user",
+      "parent": "root"
+    },
+    "wsA": {
+      "kind": "workspace",
+      "parent": "user"
+    },
+    "wsB": {
+      "kind": "workspace",
+      "parent": "user"
+    }
+  },
+  "slots": {
+    "desktopA": {
+      "plugin": "ui.desktop",
+      "version": "1.0.0",
+      "scope": "wsA",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "page": "pageA"
+      }
+    },
+    "pageA": {
+      "plugin": "demo.page",
+      "version": "1.0.0",
+      "scope": "wsA",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "surface": "desktopA",
+        "echo": "echoA"
+      }
+    },
+    "echoA": {
+      "plugin": "demo.echo",
+      "version": "1.0.0",
+      "scope": "wsA",
+      "priority": 0,
+      "share": false,
+      "bindings": {}
+    },
+    "desktopB": {
+      "plugin": "ui.desktop",
+      "version": "1.0.0",
+      "scope": "wsB",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "page": "pageB"
+      }
+    },
+    "pageB": {
+      "plugin": "demo.page",
+      "version": "1.0.0",
+      "scope": "wsB",
+      "priority": 0,
+      "share": false,
+      "bindings": {
+        "surface": "desktopB",
+        "echo": "echoB"
+      }
+    },
+    "echoB": {
+      "plugin": "demo.echo",
+      "version": "1.0.0",
+      "scope": "wsB",
+      "priority": 0,
+      "share": false,
+      "bindings": {}
+    }
+  }
+}

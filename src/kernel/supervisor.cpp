@@ -82,12 +82,24 @@ void Supervisor::terminate(const QString &slot)
 
 bool Supervisor::contains(const QString &slot) const { return bool(child(slot)); }
 
-Result<void> Supervisor::start(const QString &slot, Role role, const QString &program, const QStringList &arguments)
+Result<void> Supervisor::start(const QString &slot, Role role, const QString &program, const QStringList &arguments,
+                              const QSet<QString> &secretEnv)
 {
     if (slot.isEmpty() || contains(slot))
         return Error{ErrorCode::Conflict, QStringLiteral("Invalid or occupied supervisor slot")};
     const auto entry = std::make_shared<Child>(role, guardPath_, clock_.now());
     auto &process = entry->tree.process();
+    auto environment = QProcessEnvironment::systemEnvironment();
+    bool changed = false;
+    for (const auto &variable : environment.keys()) {
+        if (variable.startsWith("MW_MODEL_SECRET_",Qt::CaseInsensitive) &&
+            (role != Role::Plugin || !secretEnv.contains(variable))) {
+            environment.remove(variable);
+            changed = true;
+        }
+    }
+    if (changed)
+        process.setProcessEnvironment(environment);
     const auto started = entry->tree.start(program, arguments);
     if (std::holds_alternative<Error>(started))
         return std::get<Error>(started);

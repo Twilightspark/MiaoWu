@@ -382,7 +382,7 @@ Result<void> GenerationController::start(QString program,QString run,QSet<QStrin
 }
 
 void GenerationController::setDemandProgram(const QString &slot,const QString &program,QStringList arguments,
-                                             QSet<QString> features,bool holdsWriteLock)
+                                             QSet<QString> features,bool holdsWriteLock,QSet<QString> secretEnv)
 {
     if (handover_ || slotChange_ || state_ == State::RollingBack || slot == busSlot || slot == spareSlot)
         return;
@@ -390,7 +390,7 @@ void GenerationController::setDemandProgram(const QString &slot,const QString &p
         writerSlots_.insert(slot);
     else
         writerSlots_.remove(slot);
-    bus_->setDemandProgram(slot,program,std::move(arguments),std::move(features));
+    bus_->setDemandProgram(slot,program,std::move(arguments),std::move(features),std::move(secretEnv));
 }
 
 void GenerationController::launch()
@@ -403,14 +403,15 @@ void GenerationController::launch()
     attemptedRestart_.clear();
     restart_.clear();
     epoch_ = ++allocatedEpoch_;
-    if (!ok(bus_->start(program_,run_,epoch_,features_,plan_,revision_,true)) && !supervisor_.contains(bus_->slot()))
-        fail(QStringLiteral("Cannot start bus generation"));
+    const auto started = bus_->start(program_,run_,epoch_,features_,plan_,revision_,true);
+    if (const auto *error = std::get_if<Error>(&started); error && !supervisor_.contains(bus_->slot()))
+        fail(QStringLiteral("Cannot start bus generation: ")+error->message);
 }
 
 bool GenerationController::launchPeer(const PeerSpec &peer)
 {
     return supervisor_.contains(peer.slot) ||
-        ok(supervisor_.start(peer.slot,Supervisor::Role::Plugin,peer.executable,peer.arguments));
+        ok(supervisor_.start(peer.slot,Supervisor::Role::Plugin,peer.executable,peer.arguments,peer.secretEnv));
 }
 
 Result<void> GenerationController::admitPeer(const PeerSpec &peer)

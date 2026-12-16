@@ -30,8 +30,8 @@ QString excerpt(const QString &value)
 
 class Chat final : public Plugin {
 public:
-    explicit Chat(QString workspace,QString session)
-        : workspace_(std::move(workspace)),session_(std::move(session))
+    explicit Chat(QString workspace,QString session,QString model,int timeoutMs)
+        : workspace_(std::move(workspace)),session_(std::move(session)),model_(std::move(model)),timeoutMs_(timeoutMs)
     {
         flush_.setInterval(50);
         flush_.setSingleShot(true);
@@ -56,6 +56,16 @@ public:
         if (auto *error = std::get_if<Error>(&disconnected))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(disconnected)));
+        if (!model_.isEmpty()) {
+            auto offline = context.subscribe("system.offline",[this](const JsonValue &event) {
+                const auto *data = field(event,"data");
+                if (get(event,"source") == "kernel" && data && get(*data,"instance") == owner_)
+                    reset();
+            });
+            if (auto *error = std::get_if<Error>(&offline))
+                return *error;
+            handles_.push_back(std::get<Handle>(std::move(offline)));
+        }
         handles_.push_back(context.watch("tool",[this](bool available) {
             if (toolAvailable_ != available) {
                 toolAvailable_ = available;
@@ -114,6 +124,12 @@ private:
             button("cancel",QString::fromUtf8(u8"取消")),button("refresh",QString::fromUtf8(u8"刷新历史")),
             button("next",QString::fromUtf8(u8"下一页")),node("label@1","status",status_),
             node("label@1","answer",preview_),node("label@1","history",history_)};
+        if (!model_.isEmpty()) {
+            children.insert(children.begin(),node("label@1","model",
+                QString::fromUtf8(u8"迪迪 · 模型配置 ")+model_+
+                QString::fromUtf8(u8" · 最多带入近期 12 个完整轮次，模型窗口可能更短")));
+            children.push_back(button("retry",QString::fromUtf8(u8"核对或重试上次发送")));
+        }
         if (toolAvailable_) {
             children.push_back(button("toolEcho",QString::fromUtf8(u8"使用回声工具")));
             children.push_back(node("label@1","toolResult",toolResult_));
@@ -207,7 +223,7 @@ private:
         const auto action = get(args,"action");
         if (!exact(args,3) || !values || !exact(*values,1) || !message ||
             (action != "change" && action != "send" && action != "cancel" &&
-             action != "refresh" && action != "next" && action != "toolEcho")) {
+             action != "refresh" && action != "next" && action != "retry" && action != "toolEcho")) {
             reply.error(ErrorCode::Invalid,"Invalid chat action");
             return;
         }
@@ -224,11 +240,23 @@ private:
             }
             return;
         }
-        if (action == "send" && busy_) {
+        if (action == "retry" && !busy_) {
+            reply.result(obj());
+            if (retryTurn_.isEmpty()) {
+                status_ = QString::fromUtf8(u8"没有待核对的发送");
+                schedule();
+            } else {
+                send(retryText_);
+            }
+            return;
+        }
+        if ((action == "send" || action == "retry") && busy_) {
             reply.error(ErrorCode::Busy,"Chat is generating");
             return;
         }
         if (action == "send" && (message->isEmpty() || message->toUtf8().size() > 4096)) {
+            status_ = QString::fromUtf8(u8"请输入 1 至 4096 字节的消息");
+            schedule();
             reply.error(ErrorCode::Invalid,"Message must be within 4096 UTF-8 bytes");
             return;
         }
@@ -236,6 +264,11 @@ private:
             draft_ = *message;
         reply.result(obj());
         if (action == "send") {
+            if (!model_.isEmpty() && !retryTurn_.isEmpty() && retryText_ == *message) {
+                status_ = QString::fromUtf8(u8"请用核对或重试按钮处理上次发送");
+                schedule();
+                return;
+            }
             send(*message);
         } else if (action == "cancel" && busy_) {
             operation_.reset();
@@ -322,7 +355,7 @@ private:
                 });
         };
         auto request = context_->call("agent","send",obj({{"sessionId",str(session_)},{"turnId",str(turn)},{"text",str(text)}}),
-            complete,30000,{},[this,serial](quint64,const JsonValue &value) {
+            complete,timeoutMs_,{},[this,serial](quint64,const JsonValue &value) {
                 if (serial != turnSerial_)
                     return;
                 preview_ += get(value,"text");
@@ -437,9 +470,10 @@ private:
     }
 
     Context *context_ = nullptr;
-    QString workspace_, session_, owner_, scope_, view_, revision_, draft_, preview_, history_, after_ = "0";
+    QString workspace_, session_, model_, owner_, scope_, view_, revision_, draft_, preview_, history_, after_ = "0";
     QString status_ = QString::fromUtf8(u8"就绪"), retryTurn_, retryText_;
     QString toolResult_, toolOperation_, toolText_;
+    const int timeoutMs_;
     bool toolAvailable_ = false, toolMounted_ = false, toolBusy_ = false;
     QTimer flush_;
     quint64 generation_ = 0, requestSerial_ = 0, turnSerial_ = 0, historySerial_ = 0;
@@ -452,10 +486,31 @@ private:
 int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
-    const auto args = app.arguments();
-    if (args.size() != 3 || !args.at(1).startsWith("--workspace=") || !id(args.at(1).mid(12)) ||
-        !args.at(2).startsWith("--session=") || !id(args.at(2).mid(10)))
+    QString workspace, session, model;
+    int timeoutMs = 30000;
+    bool timeoutSet = false;
+    for (const auto &argument : app.arguments().mid(1)) {
+        const auto equals = argument.indexOf('=');
+        const auto key = argument.left(equals);
+        const auto value = argument.mid(equals+1);
+        if (key == "--timeout-ms") {
+            bool number = false;
+            const int parsed = value.toInt(&number);
+            if (timeoutSet || !number || QString::number(parsed) != value || parsed < 1000 || parsed > 180000)
+                return 2;
+            timeoutMs = parsed;
+            timeoutSet = true;
+            continue;
+        }
+        QString *option = key == "--workspace" ? &workspace :
+            key == "--session" ? &session : key == "--model" ? &model : nullptr;
+        if (!option || equals < 0 || !option->isEmpty() || !id(value))
+            return 2;
+        *option = value;
+    }
+    if (workspace.isEmpty() || session.isEmpty())
         return 2;
-    Chat chat(args.at(1).mid(12),args.at(2).mid(10));
-    return runPlugin(chat,{{"ui.view.chat@1"},{"surface","read","agent","tool"},{},{}});
+    Chat chat(workspace,session,model,timeoutMs);
+    return runPlugin(chat,{{"ui.view.chat@1"},{"surface","read","agent","tool"},
+                          model.isEmpty() ? QSet<QString>{} : QSet<QString>{"system.offline"},{}});
 }

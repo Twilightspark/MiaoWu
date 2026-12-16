@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/sse-tls">
+    <file alias="cert.pem">../fixtures/c04a-tls/fixture.pem</file>
+    <file alias="key.pem">../fixtures/c04a-tls/fixture.key</file>
+  </qresource>
+</RCC>

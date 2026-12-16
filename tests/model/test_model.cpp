@@ -1,12 +1,20 @@
+#include "plugins/system/modelgateway/sse_decoder.h"
 #include "kernel/bus_controller.h"
 #include "plugins/model/stream_contract.h"
 #include "sdk/plugin_host.h"
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QCryptographicHash>
 #include <QProcess>
+#include <QSslCertificate>
+#include <QSslKey>
+#include <QSslSocket>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -162,6 +170,13 @@ QString executable(const QString &name)
 
 class ModelTest : public QObject {
     Q_OBJECT
+private slots:
+    void sseFraming();
+    void sseTransport();
+    void responsesTransport();
+    void messagesTransport();
+private:
+    void replayProtocol(bool messages);
 private slots:
     void rejectsBadProfiles();
     void realBus();
@@ -356,6 +371,422 @@ void ModelTest::realBus()
     QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("provider") && !supervisor.contains("gateway") &&
                              !supervisor.contains("unknownProvider"),15000);
 }
+
+void ModelTest::sseFraming()
+{
+    SseDecoder decoder;
+    const QByteArray stream = "\xef\xbb\xbf: startup\r\nevent: update\r\ndata: " +
+        QString::fromUtf8(u8"你好").toUtf8() + "\r\ndata: second\r\n\r\ndata: [DONE]\r\r";
+    QStringList received;
+    const auto collect = [&](const QString &event,const QString &data) {
+        received << event+":"+data;
+        return true;
+    };
+    for (const auto byte : stream)
+        QVERIFY(decoder.feed(QByteArray(1,byte),collect));
+    QCOMPARE(received,(QStringList{QString::fromUtf8(u8"update:你好\nsecond"),"message:[DONE]"}));
+    QVERIFY(decoder.complete());
+    SseDecoder incomplete;
+    QVERIFY(incomplete.feed("data: last\n",collect));
+    QVERIFY(!incomplete.complete());
+    SseDecoder badEncoding;
+    QVERIFY(!badEncoding.feed("data: \xff\n\n",collect));
+    SseDecoder badSize;
+    QVERIFY(!badSize.feed("data: "+QByteArray(textLimit+1,'a')+"\n\n",collect));
+    SseDecoder badLine;
+    QVERIFY(!badLine.feed(QByteArray(lineLimit+1,'a'),collect));
+}
+
+namespace {
+class UntrustedTlsEndpoint final : public QTcpServer {
+public:
+    int connections = 0, plaintext = 0;
+
+    void incomingConnection(qintptr descriptor) override
+    {
+        auto *socket = new QSslSocket(this);
+        if (!socket->setSocketDescriptor(descriptor)) {
+            socket->deleteLater();
+            return;
+        }
+        QFile cert(":/sse-tls/cert.pem"), key(":/sse-tls/key.pem");
+        if (!cert.open(QIODevice::ReadOnly) || !key.open(QIODevice::ReadOnly)) {
+            socket->abort();
+            socket->deleteLater();
+            return;
+        }
+        ++connections;
+        socket->setLocalCertificate(QSslCertificate(&cert));
+        socket->setPrivateKey(QSslKey(&key,QSsl::Rsa));
+        socket->setProtocol(QSsl::TlsV1_2OrLater);
+        socket->setPeerVerifyMode(QSslSocket::VerifyNone);
+        connect(socket,&QSslSocket::disconnected,socket,&QObject::deleteLater);
+        connect(socket,&QSslSocket::readyRead,socket,[this,socket] {
+            plaintext += socket->readAll().size();
+        });
+        socket->startServerEncryption();
+    }
+};
+} // namespace
+
+void ModelTest::sseTransport()
+{
+    QTcpServer endpoint;
+    QVERIFY(endpoint.listen(QHostAddress::LocalHost));
+    const auto url = QStringLiteral("http://127.0.0.1:%1/model").arg(endpoint.serverPort());
+    UntrustedTlsEndpoint tls;
+    QVERIFY(tls.listen(QHostAddress::LocalHost));
+    QVERIFY(qputenv("MW_MODEL_SECRET_C04A_TLS","synthetic-tls-test-credential"));
+    int hits = 0, closed = 0;
+    bool matched = true;
+    QTcpSocket *active = nullptr;
+    enum Reply { Normal, Redirect, Unauthorized, Forbidden, RateLimit, ServerError, WrongMime,
+                 Truncated, Idle, Hold, Drop, Chat, ChatMissing, ChatError, ChatLength, ChatHold };
+    Reply behavior = Normal;
+    QList<JsonValue> histories;
+    connect(&endpoint,&QTcpServer::newConnection,this,[&] {
+        auto *socket = endpoint.nextPendingConnection();
+        auto input = std::make_shared<QByteArray>();
+        connect(socket,&QTcpSocket::disconnected,socket,[&,socket] {
+            ++closed;
+            if (active == socket)
+                active = nullptr;
+            socket->deleteLater();
+        });
+        connect(socket,&QTcpSocket::readyRead,socket,[&,input,socket] {
+            *input += socket->readAll();
+            const auto end = input->indexOf("\r\n\r\n");
+            if (end < 0)
+                return;
+            const auto head = input->left(end).toLower();
+            int size = -1;
+            for (const auto &line : head.split('\n'))
+                if (line.startsWith("content-length:"))
+                    size = line.mid(15).trimmed().toInt();
+            if (size < 0 || input->size() < end+4+size)
+                return;
+            socket->disconnect(SIGNAL(readyRead()),socket,nullptr);
+            ++hits;
+            active = socket;
+            const auto parsed = JsonValue::parse(input->mid(end+4,size));
+            const auto *payload = std::get_if<JsonValue>(&parsed);
+            const auto *cap = payload ? field(*payload,"max_completion_tokens") : nullptr;
+            matched &= head.startsWith("post /model ") && head.contains("authorization: bearer c04a-fixture") &&
+                       head.contains("accept: text/event-stream") && payload && cap &&
+                       cap->boundedInteger(16,16).has_value();
+            const QByteArray success = "HTTP/1.1 200 OK\r\nContent-Type: Text/Event-Stream; charset=utf-8\r\nConnection: close\r\n\r\n";
+            switch (behavior) {
+            case Chat: case ChatMissing: case ChatError: case ChatLength: case ChatHold: {
+                const auto *history = payload ? field(*payload,"messages") : nullptr;
+                const auto *store = payload ? field(*payload,"store") : nullptr;
+                QVERIFY(history && history->array() && store && store->boolean() && !*store->boolean());
+                histories << *history;
+                const auto chinese = QString::fromUtf8(u8"小橘").toUtf8();
+                auto reply = success + "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[],\"refusal\":\"\"}}]}\r\n\r\n";
+                reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\""+chinese+"\",\"reasoning_content\":\"hidden\"},\"finish_reason\":null}]}\n\n";
+                if (behavior == ChatHold) { socket->write(reply); return; }
+                if (behavior == ChatError)
+                    reply += "data: {\"error\":{\"message\":\"private-provider-error\"}}\n\n";
+                else {
+                    const auto reason = behavior == ChatLength ? "length" : "stop";
+                    reply += QByteArray("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"")+reason+"\"}]}\n\n";
+                    reply += "data: {\"choices\":[],\"usage\":{\"total_tokens\":8}}\n\n";
+                    if (behavior != ChatMissing) reply += "data: [DONE]\n\n";
+                }
+                const int split = reply.indexOf(chinese)+1;
+                socket->write(reply.left(split));
+                QTimer::singleShot(40,socket,[socket,reply,split] {
+                    socket->write(reply.mid(split));
+                    socket->disconnectFromHost();
+                });
+                return;
+            }
+            case Normal: {
+                const auto chinese = QString::fromUtf8(u8"小橘").toUtf8();
+                socket->write(success+"event: delta\r\ndata: "+chinese.left(1));
+                QTimer::singleShot(60,socket,[socket,chinese] {
+                    socket->write(chinese.mid(1)+"\r\ndata: two\r\n\r\ndata: [DONE]\n\n");
+                    socket->disconnectFromHost();
+                });
+                return;
+            }
+            case Redirect:
+                socket->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:"+
+                              QByteArray::number(endpoint.serverPort())+"/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                socket->disconnectFromHost();
+                return;
+            case Unauthorized: socket->write("HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nc04a-fixture"); socket->disconnectFromHost(); return;
+            case Forbidden: socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 12\r\nConnection: close\r\n\r\nc04a-fixture"); socket->disconnectFromHost(); return;
+            case RateLimit: socket->write("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 12\r\nConnection: close\r\n\r\nc04a-fixture"); socket->disconnectFromHost(); return;
+            case ServerError: socket->write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 12\r\nConnection: close\r\n\r\nc04a-fixture"); socket->disconnectFromHost(); return;
+            case WrongMime:
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\nc04a-fixture");
+                socket->disconnectFromHost();
+                return;
+            case Truncated: socket->write(success+"data: partial\r\n"); socket->disconnectFromHost(); return;
+            case Idle: return;
+            case Hold: socket->write(success+"data: pending\n\n"); return;
+            case Drop: socket->abort(); return;
+            }
+        });
+    });
+
+    QTemporaryDir temp(QDir::current().filePath("sse-XXXXXX"));
+    QVERIFY(temp.isValid());
+    QFile config(temp.filePath("routes.json"));
+    QVERIFY(config.open(QIODevice::WriteOnly));
+    const auto str = [](const QString &value) { return JsonValue(value); };
+    const auto number = [](int value) { return JsonValue::fromInteger(value); };
+    const auto approved = object({
+        {"endpoint",str(url)},{"caller",str("client")},{"scope",str("wsA")},{"revision",str("rev1")},
+        {"protocol",str("chat-completions")},{"model",str("test-model")},{"credentialEnv",str("")},
+        {"fixture",JsonValue(true)},{"openCodeGo",JsonValue(false)},{"maxOutput",number(16)},
+        {"timeoutMs",number(5000)},{"idleMs",number(1200)}});
+    auto tlsRoute = *approved.object();
+    tlsRoute["endpoint"] = str(QStringLiteral("https://127.0.0.1:%1/model").arg(tls.serverPort()));
+    tlsRoute["credentialEnv"] = str("MW_MODEL_SECRET_C04A_TLS");
+    tlsRoute["fixture"] = JsonValue(false);
+    auto chatRoute = *approved.object();
+    chatRoute["caller"] = str("model");
+    const bool go = qEnvironmentVariableIsSet("MW_TEST_C04B_GO");
+    if (go) {
+        chatRoute["endpoint"] = str("https://opencode.ai/inference/go/openai/v1/chat/completions");
+        chatRoute["credentialEnv"] = str("MW_MODEL_SECRET_OPENCODE_GO");
+        chatRoute["model"] = str("deepseek-v4.1-flash");
+        chatRoute["fixture"] = JsonValue(false);
+        chatRoute["openCodeGo"] = JsonValue(true);
+        chatRoute["maxOutput"] = number(512);
+        chatRoute["timeoutMs"] = number(90000);
+        chatRoute["idleMs"] = number(45000);
+    }
+    JsonValue::Object adapterConfig{{"connection",str("chat")},{"revision",str("rev1")},{"model",chatRoute.at("model")}};
+    if (go)
+        adapterConfig.emplace("goSession",str("C04b-"+QString::number(QDateTime::currentMSecsSinceEpoch())));
+    QFile adapterFile(temp.filePath("adapter.json"));
+    QVERIFY(adapterFile.open(QIODevice::WriteOnly));
+    const auto adapterBytes = std::get<QByteArray>(object(std::move(adapterConfig)).toJson());
+    QCOMPARE(adapterFile.write(adapterBytes),qint64(adapterBytes.size()));
+    adapterFile.close();
+    const QStringList adapterArgs{"--config="+adapterFile.fileName(),"--config-sha256="+QString::fromLatin1(
+        QCryptographicHash::hash(adapterBytes,QCryptographicHash::Sha256).toHex())};
+    const auto route = object({{"approved",approved},{"tls",object(std::move(tlsRoute))},{"chat",object(std::move(chatRoute))}});
+    const auto bytes = std::get<QByteArray>(route.toJson());
+    QCOMPARE(config.write(bytes),qint64(bytes.size()));
+    config.close();
+    const auto hash = QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex();
+    qInfo().noquote() << "C04a configuration SHA256" << hash;
+
+    SteadyClock clock;
+    Supervisor supervisor(clock,qEnvironmentVariable("MW_TEST_GUARD"));
+    BusController bus(supervisor,clock);
+    BusController::Plan plan;
+    plan["sse"].scope="system";
+    plan["sse"].provide={"model.sse@1"};
+    plan["isolated"]=plan["sse"];
+    plan["model"].scope="wsA";
+    plan["model"].provide={"model.chat@1"};
+    plan["model"].bindings.insert("transport",Binding{"model.sse@1","sse",{},std::nullopt,true});
+    plan["client"].bindings.insert("chat",Binding{"model.chat@1","model",{},std::nullopt,true});
+    plan["client"].scope="wsA";
+    plan["client"].bindings.insert("sse",Binding{"model.sse@1","sse",{},std::nullopt,true});
+    plan["other"]=plan["client"];
+    plan["foreign"]=plan["client"];
+    plan["foreign"].scope="wsB";
+    plan["client"].bindings.insert("isolated",Binding{"model.sse@1","isolated",{},std::nullopt,true});
+    const QStringList args{"--profiles="+config.fileName(),"--profiles-sha256="+QString::fromLatin1(hash)};
+    bus.setDemandProgram("sse",executable("mw_sse_gateway"),args,{"stream"},{"MW_MODEL_SECRET_C04A_TLS","MW_MODEL_SECRET_OPENCODE_GO"});
+    bus.setDemandProgram("isolated",executable("mw_sse_gateway"),args,{"stream"});
+    Caller first, other, foreign;
+    PluginHost primary(first,{{},{"sse","isolated","chat"},{},{}},[](const JsonValue &){return true;},[](int){});
+    PluginHost wrongCaller(other,{{},{"sse"},{},{}},[](const JsonValue &){return true;},[](int){});
+    PluginHost wrongScope(foreign,{{},{"sse"},{},{}},[](const JsonValue &){return true;},[](int){});
+    connect(&bus,&BusController::connectionPrepared,this,[&](const QString &instance,const JsonValue &control) {
+        if (instance=="model") QVERIFY(ok(supervisor.send("model",control)));
+        if (instance=="client") QVERIFY(ok(primary.acceptControl(control)));
+        if (instance=="other") QVERIFY(ok(wrongCaller.acceptControl(control)));
+        if (instance=="foreign") QVERIFY(ok(wrongScope.acceptControl(control)));
+    });
+    QVERIFY(ok(bus.start(qEnvironmentVariable("MW_TEST_BUS"),"sseTest",1,{"stream"},plan,1)));
+    QTRY_VERIFY_WITH_TIMEOUT(bus.active(),15000);
+    for (const auto &peer : {"client","other","foreign"})
+        QVERIFY(ok(bus.admit(peer,peer,{"stream"})));
+    QTRY_VERIFY_WITH_TIMEOUT(primary.state()==PluginHost::State::Online &&
+                             wrongCaller.state()==PluginHost::State::Online &&
+                             wrongScope.state()==PluginHost::State::Online,15000);
+
+    const auto body = object({{"model",str("test-model")},{"stream",JsonValue(true)},
+        {"messages",JsonValue(JsonValue::Array{object({{"role",str("user")},{"content",str("fixture")}})})}});
+    auto call = [&](Context &ctx,Outcome &out,const JsonValue &payload,QString revision = "rev1",
+                    int timeout = 7000,QString connection = "approved",QString alias = "sse") {
+        return ctx.call(alias,"request",object({{"connection",str(connection)},{"revision",str(revision)},{"body",payload}}),
+            [&out](Result<JsonValue> response) { ++out.terminals; out.value = std::move(response); },timeout,{},
+            [&out](quint64,const JsonValue &value) {
+                const auto *event = string(value,"event");
+                const auto *data = string(value,"data");
+                if (event && data)
+                    out.chunks << *event+":"+*data;
+            });
+    };
+    const auto expectError = [&](Context &ctx,const JsonValue &payload,ErrorCode code,QString revision = "rev1") {
+        Outcome out;
+        auto handle=call(ctx,out,payload,std::move(revision));
+        QVERIFY(std::holds_alternative<Request>(handle));
+        QTRY_VERIFY_WITH_TIMEOUT(out.value.has_value(),15000);
+        const auto *error = std::get_if<Error>(&*out.value);
+        QVERIFY(error);
+        QVERIFY2(error->code == code,qPrintable(QString("%1 expected %2, got %3: %4")
+            .arg(int(behavior)).arg(errorCodeName(code)).arg(errorCodeName(error->code)).arg(error->message)));
+        QVERIFY(!error->message.contains("c04a-fixture"));
+        QCOMPARE(out.terminals,1);
+        QVERIFY(out.chunks.isEmpty());
+    };
+    expectError(*other.context,body,ErrorCode::Denied);
+    expectError(*foreign.context,body,ErrorCode::Denied);
+    expectError(*first.context,body,ErrorCode::Denied,"rev2");
+    auto extra = *body.object();
+    extra["authorization"] = str("must never be sent");
+    expectError(*first.context,object(std::move(extra)),ErrorCode::Denied);
+    QCOMPARE(hits,0);
+
+    Outcome out;
+    auto request=call(*first.context,out,body);
+    QVERIFY(std::holds_alternative<Request>(request));
+    QTRY_VERIFY_WITH_TIMEOUT(out.value.has_value(),15000);
+    QVERIFY(std::holds_alternative<JsonValue>(*out.value));
+    QCOMPARE(out.terminals,1);
+    QCOMPARE(out.chunks,(QStringList{QString::fromUtf8(u8"delta:小橘\ntwo"),"message:[DONE]"}));
+    QVERIFY(matched);
+    QTRY_COMPARE(closed,1);
+    const QList<QPair<Reply,ErrorCode>> errors{
+        {Redirect,ErrorCode::Denied},{Unauthorized,ErrorCode::Denied},{Forbidden,ErrorCode::Denied},
+        {RateLimit,ErrorCode::Busy},{ServerError,ErrorCode::Unavailable},{WrongMime,ErrorCode::Protocol},
+        {Truncated,ErrorCode::Protocol},{Idle,ErrorCode::Timeout},{Drop,ErrorCode::Unavailable}};
+    for (const auto &entry : errors) {
+        behavior=entry.first;
+        const auto expectedHits=hits+1;
+        expectError(*first.context,body,entry.second);
+        QTRY_COMPARE(closed,expectedHits);
+        QCOMPARE(hits,expectedHits);
+    }
+    Outcome tlsResult;
+    auto tlsCall = call(*first.context,tlsResult,body,"rev1",7000,"tls");
+    QVERIFY(std::holds_alternative<Request>(tlsCall));
+    QTRY_VERIFY_WITH_TIMEOUT(tlsResult.value.has_value(),15000);
+    const auto *tlsError = std::get_if<Error>(&*tlsResult.value);
+    QVERIFY(tlsError);
+    if (QSslSocket::supportsSsl()) {
+        QCOMPARE(tlsError->message,QStringLiteral("Model TLS certificate verification failed"));
+        QCOMPARE(tlsError->code,ErrorCode::Denied);
+        QCOMPARE(tls.connections,1);
+    } else {
+        QCOMPARE(tlsError->code,ErrorCode::Unsupported);
+        QCOMPARE(tls.connections,0);
+    }
+    QCOMPARE(tls.plaintext,0);
+    QVERIFY(tlsResult.chunks.isEmpty());
+    qInfo().noquote() << "C04a TLS available" << QSslSocket::supportsSsl()
+                      << QSslSocket::sslLibraryVersionString() << tlsError->message;
+    Outcome noCredential;
+    auto missingSecret=call(*first.context,noCredential,body,"rev1",7000,"tls","isolated");
+    QVERIFY(std::holds_alternative<Request>(missingSecret));
+    QTRY_VERIFY_WITH_TIMEOUT(noCredential.value.has_value(),15000);
+    QVERIFY(std::holds_alternative<Error>(*noCredential.value));
+    QCOMPARE(std::get<Error>(*noCredential.value).message,QStringLiteral("Model credential unavailable"));
+    QCOMPARE(tls.connections,QSslSocket::supportsSsl() ? 1 : 0);
+    qunsetenv("MW_MODEL_SECRET_C04A_TLS");
+
+    behavior=Hold;
+    Outcome cancelled;
+    auto held=call(*first.context,cancelled,body);
+    QVERIFY(std::holds_alternative<Request>(held));
+    QTRY_COMPARE(cancelled.chunks.size(),1);
+    std::get<Request>(held).cancel();
+    QTRY_VERIFY(cancelled.value.has_value());
+    QVERIFY(std::holds_alternative<Error>(*cancelled.value));
+    QCOMPARE(std::get<Error>(*cancelled.value).code,ErrorCode::Cancelled);
+    QTRY_VERIFY(!active);
+    QCOMPARE(cancelled.terminals,1);
+
+    bool modelOnline = false;
+    connect(&bus,&BusController::online,this,[&](const QString &instance) {
+        if (instance == "model") modelOnline = true;
+    });
+    QVERIFY(ok(supervisor.start("model",Supervisor::Role::Plugin,executable("mw_model_openai_chat"),adapterArgs)));
+    QVERIFY(ok(bus.admit("model","model",{"stream"})));
+    QTRY_VERIFY(modelOnline);
+    const auto chatMessage = [&](const QString &role,const QString &text) {
+        return object({{"role",str(role)},{"text",str(text)}});
+    };
+    const auto question = chatMessage("user",QString::fromUtf8(u8"我家的猫叫小橘。请只回复名字。"));
+    const auto followup = chatMessage("user",QString::fromUtf8(u8"刚才那只猫叫什么？只回复名字。"));
+    const auto chatCall = [&](Outcome &answer,JsonValue::Array input) {
+        return first.context->call("chat","generate",object({{"turnId",str("turn")},{"messages",JsonValue(std::move(input))}}),
+            [&answer](Result<JsonValue> result) { ++answer.terminals; answer.value = std::move(result); },go ? 95000 : 8000,{},
+            [&answer](quint64,const JsonValue &part) { if (const auto *text = string(part,"text")) answer.chunks << *text; });
+    };
+    behavior = Chat;
+    QString previous;
+    const auto fact = QString::fromUtf8(u8"小橘");
+    const int replyWaitMs = go ? 100000 : 10000;
+    for (int round=0; round<2; ++round) {
+        Outcome answer;
+        QElapsedTimer clock;
+        clock.start();
+        auto handle = chatCall(answer,round ? JsonValue::Array{question,chatMessage("assistant",previous),followup} :
+                                            JsonValue::Array{question});
+        QVERIFY(std::holds_alternative<Request>(handle));
+        QTRY_VERIFY_WITH_TIMEOUT(answer.value.has_value(),replyWaitMs);
+        if (const auto *error = std::get_if<Error>(&*answer.value))
+            QFAIL(qPrintable(QString::fromLatin1(errorCodeName(error->code))+": "+error->message));
+        QCOMPARE(answer.terminals,1);
+        const auto *finish = string(std::get<JsonValue>(*answer.value),"finish");
+        QVERIFY(finish && *finish == "stop");
+        previous = answer.chunks.join("");
+        QVERIFY(previous.contains(fact) && !previous.contains("hidden"));
+        qInfo() << "C04b" << (go ? "OpenCode Go" : "fixture") << "round" << round+1 << "ms" << clock.elapsed();
+    }
+    if (!go) {
+        QCOMPARE(histories.size(),2);
+        const auto &history = *histories.back().array();
+        QCOMPARE(history.size(),size_t(3));
+        QCOMPARE(*string(history.at(0),"content"),*string(question,"text"));
+        QCOMPARE(*string(history.at(1),"content"),fact);
+        QCOMPARE(*string(history.at(2),"content"),*string(followup,"text"));
+        for (const auto invalid : {ChatMissing,ChatError,ChatLength}) {
+            behavior = invalid;
+            Outcome answer;
+            auto handle = chatCall(answer,{question});
+            QVERIFY(std::holds_alternative<Request>(handle));
+            QTRY_VERIFY(answer.value.has_value());
+            const auto *error = std::get_if<Error>(&*answer.value);
+            QVERIFY(error && error->code == ErrorCode::Protocol && !error->message.contains("private-provider-error"));
+            QCOMPARE(answer.terminals,1);
+        }
+        behavior = ChatHold;
+        Outcome answer;
+        auto handle = chatCall(answer,{question});
+        QVERIFY(std::holds_alternative<Request>(handle));
+        QTRY_COMPARE(answer.chunks.join(""),fact);
+        std::get<Request>(handle).cancel();
+        QTRY_VERIFY(!active);
+        QTRY_COMPARE(answer.terminals,1);
+        QCOMPARE(std::get<Error>(*answer.value).code,ErrorCode::Cancelled);
+    }
+    supervisor.stop("model");
+    QTRY_VERIFY(!supervisor.contains("model"));
+    behavior = Hold;
+    Outcome revoked;
+    auto second=call(*first.context,revoked,body);
+    QVERIFY(std::holds_alternative<Request>(second));
+    QTRY_COMPARE(revoked.chunks.size(),1);
+    QVERIFY(ok(bus.revoke("client")));
+    QTRY_VERIFY(!active);
+    QVERIFY(ok(bus.stop()));
+    QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("sse") && !supervisor.contains("system.bus"),15000);
+    qInfo() << "C04a trusted routes, no redirect or replay, cancellation and revocation verified";
+}
+
+#include "sse_protocol_test.inc"
 
 int main(int argc,char **argv)
 {

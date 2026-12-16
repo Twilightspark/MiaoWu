@@ -1,8 +1,9 @@
 find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test Network)
-add_executable(test_model test_model.cpp)
-set_target_properties(test_model PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+add_executable(test_model test_model.cpp tls_fixture.qrc)
+set_target_properties(test_model PROPERTIES AUTOMOC ON AUTORCC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 target_link_libraries(test_model PRIVATE mw_bus_controller mw_sdk Qt5::Test Qt5::Network)
-add_dependencies(test_model mw_model_gateway mw_model_provider mw_system_bus)
+add_dependencies(test_model mw_model_gateway mw_sse_gateway mw_model_provider mw_model_openai_chat
+                 mw_model_openai_responses mw_model_anthropic_messages mw_system_bus mw_agent_default mw_storage_session)
 set(model_env "MW_TEST_BUS=$<TARGET_FILE:mw_system_bus>")
 add_test(NAME model_contract COMMAND test_model -o "${PROJECT_BINARY_DIR}/test-reports/model_contract.txt,txt")
 set_tests_properties(model_contract PROPERTIES TIMEOUT 180

@@ -201,6 +201,11 @@ private slots:
                    ok(bus.admit(id,"desktop",{"events"}));
         };
         const auto waitForMount = [&] { return QFile::exists(evidence("snapshot")); };
+        const auto removeCommand = [&](const QString &name) {
+            const auto path = evidence(name);
+            // The desktop may be polling this file while the test removes it on Windows.
+            return !QFile::exists(path) || QFile::remove(path);
+        };
         QVERIFY(save(evidence("command-open"),"open"));
         QVERIFY(start("hostOne",true,false));
         QTRY_VERIFY_WITH_TIMEOUT(waitForMount(),15000);
@@ -210,11 +215,11 @@ private slots:
         QVERIFY(!supervisor.contains("echo"));
         QVERIFY(save(evidence("command-echo1"),"echo:"+first));
         QTRY_COMPARE_WITH_TIMEOUT(read(evidence("reply1")),first,15000);
-        QVERIFY(QFile::remove(evidence("command-echo1")));
+        QTRY_VERIFY(removeCommand("command-echo1"));
         QVERIFY(save(evidence("command-draft"),"draft:"+unsent));
         QTRY_COMPARE_WITH_TIMEOUT(read(evidence("draft")),unsent,15000);
-        QVERIFY(QFile::remove(evidence("command-draft")));
-        QVERIFY(QFile::remove(evidence("command-open")));
+        QTRY_VERIFY(removeCommand("command-draft"));
+        QTRY_VERIFY(removeCommand("command-open"));
         QVERIFY(QFile::remove(evidence("snapshot")));
 
         supervisor.terminate("desktop");
@@ -232,7 +237,7 @@ private slots:
         QCOMPARE(field(snapshot,"answer")->string()->toUtf8(),first);
         QVERIFY(save(evidence("command-echo2"),"echo:"+next));
         QTRY_COMPARE_WITH_TIMEOUT(read(evidence("reply2")),next,15000);
-        QVERIFY(QFile::remove(evidence("command-echo2")));
+        QTRY_VERIFY(removeCommand("command-echo2"));
         QVERIFY(QFile::remove(evidence("snapshot")));
 
         supervisor.terminate("desktop");

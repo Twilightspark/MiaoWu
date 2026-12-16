@@ -19,6 +19,7 @@ public:
         QSet<QString> features;
         bool critical = true;
         bool statelessUpdate = false;
+        QSet<QString> secretEnv{};
     };
 
     GenerationController(Supervisor &, const core::Clock &, unsigned recoveryBudget = 3,
@@ -35,7 +36,7 @@ public:
                                         std::shared_ptr<UpdateTransaction> transaction,int timeoutMs);
     core::Result<void> revokeWorkspace(const QString &scope);
     void setDemandProgram(const QString &slot,const QString &program,QStringList arguments = {},
-                          QSet<QString> features = {},bool holdsWriteLock = false);
+                          QSet<QString> features = {},bool holdsWriteLock = false,QSet<QString> secretEnv = {});
     core::Result<void> closeWorkspace(const QString &scope);
     core::Result<void> reconnect(const QString &slot);
     core::Result<void> stop();

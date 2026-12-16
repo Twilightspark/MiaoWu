@@ -1,0 +1,10 @@
+喵悟 C05 离线试用候选 · x64
+
+1. 在本地磁盘解压整份包到新目录。核对 SHA256SUMS.txt，并按 candidate.json 核对各槽程序及清单摘要。
+2. 准备 candidate.json 列出的固定 GGUF，核对字节数和 SHA-256，放在与 MiaoWu 同一目录。权重单独交付，试用程式不下载。
+3. Windows 双击 chat.cmd。适用现代 Windows 与 Win7 SP1 x64。Debian 13 在桌面会话执行 ./chat.sh，预先安装 Qt 5 Core、Network、Gui、Widgets 的运行库和 xcb 图形运行环境。
+4. 需要支持 SSE4.2 的 x64 CPU 和中文字形。模型采用 CPU 推理，冷启动可能较慢。会话数据位于本机标准应用数据的 MiaoWu/profiles/c05-trial/sessions。
+5. 本候选仅提供最小聊天，会话只保留模型窗口容得下的近期文本。模型、助手和桌面装配通过固定清单选择。此组合无需云账号。
+6. 回退先退出桌面，确认进程已回收，再启动原来已验证的完整候选目录与固定清单。保留原会话目录和同一 profile 名称。不同 profile 名称分隔数据。改动前可离线复制自己的会话目录备份。
+
+本包供 C-M1 内部验收，不作为对外发行。运行库与权重来源、许可及复核范围参见 C05 项目记录。llama.cpp 许可在 licenses。替换用的合成实现和自动驱动仅在单独的 acceptance 包中。

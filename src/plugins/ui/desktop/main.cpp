@@ -24,16 +24,16 @@ using namespace mw::ui;
 class Desktop final : public Plugin {
 public:
     Desktop(QMap<QString,QString> aliases,QString workspace,QString testDir,
-            SurfaceComponents components,bool restorePage)
+            SurfaceComponents components,bool restorePage,bool autoPage)
         : aliases_(std::move(aliases)),workspace_(std::move(workspace)),testDir_(std::move(testDir)),
-          rebuildEvidence_(components == SurfaceComponents::Panels || restorePage),wanted_(restorePage),
+          rebuildEvidence_(components == SurfaceComponents::Panels || restorePage),autoPage_(autoPage),wanted_(restorePage || autoPage),
           surface_([this](const QString &,const QString &caller,const QString &view,
                           const QString &action,JsonValue data) {
             const auto alias = caller == pageOwner_ ? QStringLiteral("page") : aliases_.value(caller);
             if (alias.isEmpty() || !context_ || requests_.size() >= 64)
                 return;
             const auto serial = ++serial_;
-            const bool send = action == "send";
+            const bool send = !autoPage_ && action == "send";
             if (send) {
                 if (sending_)
                     return;
@@ -90,7 +90,10 @@ public:
                         surface_.offline(*instance->string());
                         if (*instance->string() == pageOwner_) {
                             pageOwner_.clear();
-                            wanted_ = false;
+                            if (autoPage_) navigation_->show();
+                            wanted_ = autoPage_;
+                            if (autoPage_)
+                                QTimer::singleShot(0,&surface_,[this] { openPage(); });
                             sending_ = false;
                         }
                     }
@@ -103,6 +106,7 @@ public:
             ++connection_;
             requests_.clear();
             pageOwner_.clear();
+            if (autoPage_ && navigation_) navigation_->show();
             opening_ = sending_ = false;
         });
         if (auto *error = std::get_if<Error>(&observer))
@@ -116,8 +120,10 @@ public:
                 surface_.resize(width,260);
                 surface_.move(region.left()+15+(workspace_.endsWith("B") ? region.width()/2 : 0),region.top()+45);
             }
+            if (autoPage_)
+                surface_.resize(640,480);
             surface_.setWindowTitle(QString::fromUtf8(u8"喵悟 · ")+workspace_);
-            navigation_ = surface_.navigation(QString::fromUtf8(u8"打开回声演示"));
+            navigation_ = surface_.navigation(QString::fromUtf8(autoPage_ ? u8"打开页面" : u8"打开回声演示"));
             navigation_->setEnabled(false);
             QObject::connect(navigation_,&QPushButton::clicked,navigation_,[this] {
                 wanted_ = true;
@@ -126,8 +132,12 @@ public:
             handles_.push_back(context.watch("page",[this](bool available) {
                 pageAvailable_ = available;
                 navigation_->setEnabled(available && !opening_);
-                if (available && wanted_)
-                    openPage();
+                if (available && wanted_) {
+                    if (autoPage_)
+                        QTimer::singleShot(0,&surface_,[this] { openPage(); });
+                    else
+                        openPage();
+                }
             }));
             if (!testDir_.isEmpty()) {
                 QObject::connect(&testTimer_,&QTimer::timeout,&testTimer_,[this] { runTestAction(); });
@@ -176,20 +186,23 @@ private:
                         pageOwner_ = surface_.viewOwner(*id->string());
                 } else {
                     const auto code = std::get<Error>(completed).code;
+                    if (autoPage_)
+                        navigation_->setText(QString::fromUtf8(u8"重新打开页面 · ")+
+                                             QString::fromLatin1(errorCodeName(code)));
                     if (code == ErrorCode::Unsupported) {
                         navigation_->setToolTip(std::get<Error>(completed).message);
                         navigation_->setEnabled(false);
                     }
-                    if (code == ErrorCode::Unavailable && retryBudget_ > 0) {
-                        --retryBudget_;
-                        QTimer::singleShot(100,&surface_,[this,connection] {
-                            if (connection == connection_ && wanted_)
-                                openPage();
-                        });
-                    }
+                    if (code == ErrorCode::Unavailable || (autoPage_ && code == ErrorCode::Busy))
+                        retryOpen(connection);
                 }
                 if (!pageOwner_.isEmpty()) {
                     retryBudget_ = 100;
+                    if (autoPage_) {
+                        navigation_->hide();
+                        if (auto *input = surface_.findChild<QLineEdit *>())
+                            input->setFocus();
+                    }
                     if (!testDir_.isEmpty()) {
                         const auto view = *field(std::get<JsonValue>(completed),"viewId")->string();
                         if (rebuildEvidence_)
@@ -217,7 +230,23 @@ private:
         else {
             navigation_->setEnabled(pageAvailable_);
             opening_ = false;
+            if (autoPage_) {
+                navigation_->setText(QString::fromUtf8(u8"重新打开页面 · ")+
+                    QString::fromLatin1(errorCodeName(std::get<Error>(result).code)));
+                retryOpen(connection);
+            }
         }
+    }
+
+    void retryOpen(quint64 connection)
+    {
+        if (retryBudget_ <= 0)
+            return;
+        --retryBudget_;
+        QTimer::singleShot(100,&surface_,[this,connection] {
+            if (connection == connection_ && wanted_)
+                openPage();
+        });
     }
 
     void evidence(const QString &name,const QByteArray &bytes)
@@ -255,7 +284,7 @@ private:
         // 本地验收驱动只操作实际控件，业务数据仍走完整 MW/2 路径。
         QByteArray command;
         QString phase;
-        for (const auto &candidate : {"close","draft","echo2","echo1","open"}) {
+        for (const auto &candidate : {"close","cancel","draft","echo2","echo1","open"}) {
             QFile control(testDir_+"/"+workspace_+".command-"+QString::fromLatin1(candidate));
             if (control.open(QIODevice::ReadOnly)) {
                 command = control.readAll().trimmed();
@@ -267,6 +296,13 @@ private:
             return;
         if (command == "close") {
             surface_.close();
+            return;
+        }
+        if (command == "cancel" && !pageOwner_.isEmpty()) {
+            if (auto *button = surface_.findChild<QPushButton *>("cancel"); button && button->isEnabled() && lastTest_ != command) {
+                lastTest_ = command;
+                button->click();
+            }
             return;
         }
         if (command == "open" && navigation_->isEnabled() && !wanted_) {
@@ -290,6 +326,13 @@ private:
         auto *button = surface_.findChild<QPushButton *>("send");
         if (!input || !button || !label)
             return;
+        // A persisted terminal can be observed before the chat page receives its
+        // reply and refreshes the saved status. Keep the next test action pending.
+        if (autoPage_) {
+            const auto *status = surface_.findChild<QLabel *>("status");
+            if (!status || status->text().startsWith(QString::fromUtf8(u8"生成中")))
+                return;
+        }
         const auto payload = QString::fromUtf8(command.mid(5));
         if (lastTest_ != command && button->isEnabled()) {
             lastTest_ = command;
@@ -316,7 +359,7 @@ private:
     QByteArray lastTest_,lastState_;
     quint64 connection_ = 0;
     int retryBudget_ = 100;
-    const bool rebuildEvidence_;
+    const bool rebuildEvidence_, autoPage_;
     bool pageAvailable_ = false, wanted_ = false, opening_ = false, sending_ = false;
     SurfaceHost surface_;
     Context *context_ = nullptr;
@@ -377,11 +420,15 @@ int main(int argc,char **argv)
     QSet<QString> calls;
     QString workspace,testDir;
     auto components = SurfaceComponents::Base;
-    bool restorePage = false;
+    bool restorePage = false, autoPage = false;
     // 由受信发行组合注入实例到别名的映射，业务帧不允许填入别名。
     for (const auto &argument : arguments) {
         if (argument == "--surface-panels") {
             components = SurfaceComponents::Panels;
+            continue;
+        }
+        if (argument == "--auto-page=on") {
+            autoPage = true;
             continue;
         }
         if (argument == "--restore-page") {
@@ -409,8 +456,8 @@ int main(int argc,char **argv)
         aliases.insert(parts[0],parts[1]);
         calls.insert(parts[1]);
     }
-    if (restorePage && workspace.isEmpty())
+    if ((restorePage || autoPage) && workspace.isEmpty())
         return 2;
-    Desktop plugin(std::move(aliases),std::move(workspace),std::move(testDir),components,restorePage);
+    Desktop plugin(std::move(aliases),std::move(workspace),std::move(testDir),components,restorePage,autoPage);
     return runPlugin(plugin,{{"ui.surface@1"},calls,{"system.offline"}});
 }

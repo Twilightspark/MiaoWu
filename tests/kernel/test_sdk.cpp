@@ -733,7 +733,10 @@ void SdkTest::handoverRuns()
     };
     const auto caller = dir.filePath("caller");
     const auto provider = dir.filePath("provider");
-    if (interrupt == -1 || interrupt == -2) {
+    // Keep drain pending until the injected Quiesce failure. An idle bus
+    // can otherwise acknowledge drain before its termination takes effect.
+    const bool held = interrupt == -1 || interrupt == -2 || interrupt == int(Phase::Quiesce);
+    if (held) {
         QVERIFY(writeCommand(1));
         QTRY_COMPARE(lines(provider).count("hold\n"),1);
     }
@@ -794,7 +797,7 @@ void SdkTest::handoverRuns()
     const auto saved = QJsonDocument::fromJson(lines(selection)).object();
     QCOMPARE(saved.value("program").toString(),accepted ? replacement : original);
     QCOMPARE(saved.value("epoch").toString(),QString::number(generation.epoch()));
-    const int round = interrupt == -1 || interrupt == -2 ? 2 : 1;
+    const int round = held ? 2 : 1;
     QVERIFY(writeCommand(round));
     QTRY_COMPARE(lines(caller).count("echo\n"),round);
     QTRY_COMPARE(lines(caller).count("event\n"),round);

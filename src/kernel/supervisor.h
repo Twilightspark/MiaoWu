@@ -4,6 +4,7 @@
 #include "core/json_value.h"
 
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <map>
 #include <memory>
@@ -18,7 +19,7 @@ public:
     ~Supervisor() override;
 
     core::Result<void> start(const QString &slot, Role role, const QString &absoluteProgram,
-                             const QStringList &arguments = {});
+                             const QStringList &arguments = {},const QSet<QString> &secretEnv = {});
     core::Result<void> send(const QString &slot, const core::JsonValue &message);
     core::Result<void> stop(const QString &slot);
     void terminate(const QString &slot);

@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$QtRoot = 'D:\Software\IDE\QT',
+    [string]$LlamaSource = '',
     [switch]$Test
 )
 
@@ -27,13 +28,16 @@ function Invoke-BuildTool {
 
 try {
     $env:Path = "$(Join-Path $qt 'bin');$mingw;$cmakeBin;$ninjaBin;$previousPath"
-    Invoke-BuildTool $cmake @(
+    $configure = @(
         '-S', $repo, '-B', $build, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release', "-DBUILD_TESTING=$testing",
         "-DQt5_DIR=$(Join-Path $qt 'lib/cmake/Qt5')",
         "-DCMAKE_CXX_COMPILER=$(Join-Path $mingw 'g++.exe')",
-        "-DCMAKE_MAKE_PROGRAM=$(Join-Path $ninjaBin 'ninja.exe')"
+        "-DCMAKE_MAKE_PROGRAM=$(Join-Path $ninjaBin 'ninja.exe')",
+        "-DCMAKE_C_COMPILER=$(Join-Path $mingw 'gcc.exe')",
+        "-DMW_LLAMA_SOURCE=$LlamaSource"
     )
+    Invoke-BuildTool $cmake $configure
     Invoke-BuildTool $cmake @('--build', $build)
 
     if ($Test) {

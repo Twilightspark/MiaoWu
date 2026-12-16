@@ -1,0 +1,30 @@
+{
+  "manifest": 2,
+  "plugin": "ui.desktop",
+  "version": "1.0.0",
+  "entry": "ui.desktop.exe",
+  "role": "host",
+  "activation": "startup",
+  "idleMs": 0,
+  "wire": [
+    2
+  ],
+  "features": [
+    "events",
+    "stream"
+  ],
+  "provides": [
+    "ui.surface@1"
+  ],
+  "needs": {
+    "page": {
+      "service": "ui.view.demo@1",
+      "required": false,
+      "features": []
+    }
+  },
+  "publish": [],
+  "subscribe": [
+    "system.offline"
+  ]
+}
