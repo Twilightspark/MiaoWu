@@ -36,7 +36,7 @@ def replacement(base, slot, entry, plugin, path):
     return value
 
 
-def manifest(root, platform, kind, profile, variants):
+def manifest(root, platform, kind, profile, variants, local_model=True):
     files = {file.relative_to(root).as_posix(): sha(file)
              for file in sorted(root.rglob("*")) if file.is_file()}
     services = {slot: {"plugin": info["manifest"]["plugin"], "version": info["manifest"]["version"],
@@ -58,6 +58,9 @@ def manifest(root, platform, kind, profile, variants):
         "external": {"name": NAME, "size": SIZE, "sha256": SHA, "source": URL,
                      "notice": "Qwen2.5-0.5B-Instruct, Apache-2.0; supplied separately"},
     }
+    if not local_model:
+        candidate["requirements"]["cpu"] = "x64"
+        candidate.pop("external")
     write_json(root / "candidate.json", candidate)
     files["candidate.json"] = sha(root / "candidate.json")
     (root / "SHA256SUMS.txt").write_bytes("".join(f"{digest}  {name}\n" for name,digest in sorted(files.items())).encode("ascii"))

@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "id": "opencode.go",
+  "name": "OpenCode Go",
+  "revision": "r1",
+  "product": "OpenCode Go 订阅",
+  "source": "https://opencode.ai/docs/console/harnesses",
+  "status": "compatible-endpoint-verified",
+  "models": {
+    "deepseek-flash": {
+      "id": "deepseek-v4.1-flash",
+      "protocol": "chat-completions",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
+      "maxOutput": 512,
+      "timeoutMs": 90000,
+      "idleMs": 45000
+    }
+  }
+}

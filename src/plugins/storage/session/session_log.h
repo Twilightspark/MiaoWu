@@ -45,6 +45,17 @@ public:
                                          const QString &operationId);
     core::Result<core::JsonValue> list(const QString &scope, const QString &sessionId,
                                        const QString &after, int limit);
+    core::Result<core::JsonValue> directory(const QString &scope);
+    core::Result<core::JsonValue> fork(const QString &scope,const QString &source,
+                                      const QString &target,const QString &through);
+    core::Result<core::JsonValue> checkpoint(const QString &scope,const QString &sessionId,
+                                            const QString &through,const QString &previous,
+                                            const QString &expectedPrefix,const QString &summary);
+    core::Result<core::JsonValue> planCheckpoint(const QString &scope,const QString &sessionId,
+                                                const QString &through);
+    core::Result<core::JsonValue> readCheckpoint(const QString &scope,const QString &sessionId);
+    core::Result<core::JsonValue> compactContext(const QString &scope,const QString &sessionId,
+                                                const QString &expectedLast);
 
     // 输入校验与序号格式化。序号始终以十进制字符串和精确整数表示。
     static bool validId(const QString &value);
@@ -99,6 +110,7 @@ private:
                                      quint64 expectedSeq) const;
     core::Result<Event> readIndexedEvent(QFile &file, const Index &index,
                                          const QString &sessionId, quint64 seq) const;
+    core::Result<QString> prefixDigest(const QString &path,const QString &sessionId,quint64 through);
     core::Result<void> syncDirectoryChecked(const QString &directory);
     core::Result<void> ensureDirectoriesPersisted(const QString &scopeDirectory);
     void recordIndexedAppend(const QString &path, const QString &operationId, quint64 seq,

@@ -25,6 +25,7 @@ public:
     Reply invoke(const QString &scope,const QString &caller,const QString &method,const core::JsonValue &params);
     QPushButton *navigation(const QString &title);
     QString viewOwner(const QString &view) const;
+    QWidget *viewRoot(const QString &caller,const QString &view) const;
     void offline(const QString &caller);
     void resetViews();
 

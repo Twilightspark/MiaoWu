@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "minimax",
+  "name": "MiniMax",
+  "revision": "r1",
+  "product": "MiniMax 开放平台，API Key 与套餐 Key 分别核对",
+  "source": "https://platform.minimax.io/protocol/paid-agreement",
+  "status": "reference",
+  "models": {}
+}

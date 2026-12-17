@@ -20,13 +20,19 @@ QString get(const JsonValue &data,const QString &key)
 }
 
 class Agent final : public Plugin {
+    struct Exchange {
+        QString user,assistant;
+        quint64 completedAt;
+    };
     struct Turn {
         InvokeContext invoke;
         Responder reply;
         QDeadlineTimer deadline;
         QString session, turn, text, cursor = "0", answer;
         QString openTurn, openText, targetUser, targetEnd, targetSeq;
-        QList<QPair<QString,QString>> history;
+        QList<Exchange> history;
+        QString summary;
+        quint64 compactedThrough = 0;
         std::optional<Request> request;
         quint64 step = 0;
         bool userAttempted = false, userConfirmed = false, terminal = false;
@@ -34,7 +40,8 @@ class Agent final : public Plugin {
     using Work = std::shared_ptr<Turn>;
     using Done = std::function<void(const Work &,Result<JsonValue>)>;
 public:
-    explicit Agent(QString workspace,QString skill) : workspace_(std::move(workspace)),skill_(std::move(skill))
+    explicit Agent(QString workspace,QString skill,bool context)
+        : workspace_(std::move(workspace)),skill_(std::move(skill)),compact_(context)
     {
         timer_.setInterval(25);
         QObject::connect(&timer_,&QTimer::timeout,&timer_,[this] {
@@ -163,7 +170,7 @@ private:
             work->openText = text;
         } else if (eventTurn == work->openTurn) {
             if (kind == "assistant") {
-                work->history.append({work->openText,text});
+                work->history.append({work->openText,text,next});
                 if (work->history.size() > 12)
                     work->history.removeFirst();
             }
@@ -206,7 +213,7 @@ private:
                     [this](const Work &turn,const QString &seq) {
                         turn->cursor = seq;
                         turn->userConfirmed = true;
-                        withSkill(turn);
+                        withContext(turn);
                     });
             }
         });
@@ -280,6 +287,33 @@ private:
                 fail(state,ErrorCode::UnknownOutcome,"Cannot confirm cancelled user append");
             },true);
     }
+    void withContext(const Work &work)
+    {
+        if (!compact_) {
+            withSkill(work);
+            return;
+        }
+        call(work,"context","compact",obj({{"sessionId",str(work->session)},{"lastSeq",str(work->cursor)}}),
+            [this](const Work &state,Result<JsonValue> result) {
+                if (const auto *error=std::get_if<Error>(&result)) {
+                    const bool cancelled=error->code==ErrorCode::Cancelled || error->code==ErrorCode::Timeout;
+                    end(state,cancelled ? "cancelled" : "failed",{},error->code);
+                    return;
+                }
+                const auto &data=std::get<JsonValue>(result);
+                const auto *summary=string(data,"summary");
+                bool valid=false;
+                const auto through=get(data,"through").toULongLong(&valid);
+                if (!summary || summary->toUtf8().size()>4096 || !valid ||
+                    through>=state->cursor.toULongLong() || (through==0)!=summary->isEmpty()) {
+                    end(state,"failed",{},ErrorCode::Protocol);
+                    return;
+                }
+                state->summary=*summary;
+                state->compactedThrough=through;
+                withSkill(state);
+            });
+    }
     void withSkill(const Work &work)
     {
         constexpr int modelReserve = 1500;
@@ -314,13 +348,26 @@ private:
             }
         }
         for (auto it = work->history.crbegin(); it != work->history.crend(); ++it) {
+            if (it->completedAt<=work->compactedThrough)
+                break;
             auto proposed = messages;
-            proposed.insert(proposed.begin(),{message("user",it->first),message("assistant",it->second)});
+            proposed.insert(proposed.begin(),{message("user",it->user),message("assistant",it->assistant)});
             const auto encoded = obj({{"turnId",str(work->turn)},{"messages",JsonValue(proposed)}}).toJson();
             const auto *bytes = std::get_if<QByteArray>(&encoded);
             if (!bytes || bytes->size() > bodyLimit)
                 break;
             messages = std::move(proposed);
+        }
+        if (!work->summary.isEmpty()) {
+            messages.insert(messages.begin(),message("user",
+                QStringLiteral("Quoted extracts from earlier requests, with journal sequence numbers. "
+                               "Use recent messages for any corrections.\n")+work->summary));
+            const auto encoded=obj({{"turnId",str(work->turn)},{"messages",JsonValue(messages)}}).toJson();
+            const auto *bytes=std::get_if<QByteArray>(&encoded);
+            if (!bytes || bytes->size()>bodyLimit) {
+                end(work,"failed",{},ErrorCode::Invalid);
+                return;
+            }
         }
         call(work,"model","generate",obj({{"turnId",str(work->turn)},{"messages",JsonValue(std::move(messages))}}),
             [this](const Work &state,Result<JsonValue> result) {
@@ -368,6 +415,7 @@ private:
         });
     }
     QString workspace_, skill_;
+    bool compact_;
     Context *context_ = nullptr;
     QMap<QString,Work> active_;
     QTimer timer_;
@@ -378,15 +426,26 @@ private:
 int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
-    const auto args = app.arguments();
-    if ((args.size() != 2 && args.size() != 3) || !args.at(1).startsWith("--workspace=") || !id(args.at(1).mid(12)))
-        return 2;
-    QString skill;
-    if (args.size() == 3) {
-        if (!args.at(2).startsWith("--skill=") || !id(args.at(2).mid(8)))
+    QString workspace,skill;
+    bool context=false;
+    for (const auto &argument : app.arguments().mid(1)) {
+        if (argument.startsWith("--workspace=") && workspace.isEmpty() && id(argument.mid(12)))
+            workspace=argument.mid(12);
+        else if (argument=="--context=on" && !context)
+            context=true;
+#ifndef MW_AGENT_DIRECT
+        else if (argument.startsWith("--skill=") && skill.isEmpty() && id(argument.mid(8)))
+            skill=argument.mid(8);
+#endif
+        else
             return 2;
-        skill = args.at(2).mid(8);
     }
-    Agent agent(args.at(1).mid(12),skill);
-    return runPlugin(agent,{{"agent.run@1"},{"read","write","model","skill"},{},{}});
+    if (workspace.isEmpty())
+        return 2;
+    Agent agent(workspace,skill,context);
+#ifdef MW_AGENT_DIRECT
+    return runPlugin(agent,{{"agent.run@1"},{"read","write","model","context"},{},{}});
+#else
+    return runPlugin(agent,{{"agent.run@1"},{"read","write","model","skill","context"},{},{}});
+#endif
 }

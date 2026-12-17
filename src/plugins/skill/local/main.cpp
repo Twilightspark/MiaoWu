@@ -2,6 +2,7 @@
 #include "sdk/plugin_host.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -127,8 +128,9 @@ private:
 
 class LocalSkill final : public Plugin {
 public:
-    LocalSkill(QString workspace,QString directory)
-        : workspace_(std::move(workspace)), directory_(std::move(directory)) {}
+    LocalSkill(QString workspace,QString directory,QString packagedName={},QByteArray digest={})
+        : workspace_(std::move(workspace)), directory_(std::move(directory)),
+          packagedName_(std::move(packagedName)), digest_(std::move(digest)) {}
 
     Result<void> activate(Context &context) override
     {
@@ -146,7 +148,12 @@ public:
                     reply.error(ErrorCode::Invalid,"Invalid skill identifier");
                     return;
                 }
-                auto read=directory_.read("skill-"+*skill+".txt");
+                const auto name="skill-"+*skill+".txt";
+                if (!packagedName_.isEmpty() && name!=packagedName_) {
+                    reply.error(ErrorCode::NotFound,"Skill is not part of the installed package");
+                    return;
+                }
+                auto read=directory_.read(name);
                 if (auto *error=std::get_if<Error>(&read)) {
                     reply.error(error->code,error->message);
                     return;
@@ -154,6 +161,10 @@ public:
                 auto data=std::get<QByteArray>(std::move(read));
                 if (data.size()>limit) {
                     reply.error(ErrorCode::Invalid,"Skill exceeds the size limit");
+                    return;
+                }
+                if (!digest_.isEmpty() && QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex()!=digest_) {
+                    reply.error(ErrorCode::Denied,"Installed skill digest differs from its approved package");
                     return;
                 }
                 if (data.startsWith("\xef\xbb\xbf"))
@@ -174,6 +185,8 @@ public:
 private:
     QString workspace_;
     Directory directory_;
+    QString packagedName_;
+    QByteArray digest_;
     Handle handle_;
 };
 }
@@ -182,6 +195,19 @@ int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
     const auto args=app.arguments();
+    if (args.size()==4 && args.at(1).startsWith("--skill-file=") &&
+        args.at(2).startsWith("--skill-sha256=") && args.at(3).startsWith("--workspace=")) {
+        const QFileInfo file(args.at(1).mid(13));
+        const auto name=file.fileName();
+        const auto digest=args.at(2).mid(15).toLatin1();
+        const auto workspace=args.at(3).mid(12);
+        if (!file.isAbsolute() || !name.startsWith("skill-") || !name.endsWith(".txt") ||
+            !id(name.mid(6,name.size()-10)) || !id(workspace) || digest.size()!=64 ||
+            QByteArray::fromHex(digest).toHex()!=digest)
+            return 2;
+        LocalSkill plugin(workspace,file.absolutePath(),name,digest);
+        return runPlugin(plugin,{{"skill.read@1"},{},{},{}});
+    }
     if (args.size()!=3 || !args.at(1).startsWith("--workspace=") || !id(args.at(1).mid(12)) ||
         !args.at(2).startsWith("--skill-root=") || args.at(2).mid(13).isEmpty())
         return 2;

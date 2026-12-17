@@ -14,7 +14,9 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def package(stage, output, platform, local=False):
+def package(stage, output, platform, local=False, remote=False):
+    if local and remote:
+        raise ValueError("A profile can use only one model backend")
     profile = "c04-local" if local else PROFILE
     suffix = ".exe" if platform == "windows" else ""
     source = ROOT / "tests/fixtures/minimal-chat"
@@ -37,7 +39,7 @@ def package(stage, output, platform, local=False):
         manifest = json.loads((source / f"{slot}.json").read_text())
         entry = manifest["entry"].removesuffix(".exe") + suffix
         path = stage / entry
-        if slot == "model" and not local:
+        if slot == "model" and not local and not remote:
             manifest["plugin"] = "model.fixture"
             lock["slots"][slot]["plugin"] = "model.fixture"
             entry = "c03_model_fixture" + suffix
@@ -46,14 +48,16 @@ def package(stage, output, platform, local=False):
             manifest["features"].append("events")
             manifest["subscribe"].append("system.offline")
         manifest["entry"] = entry
-        shutil.copy2(path, output / entry)
+        pending_model = slot == "model" and remote
+        if not pending_model:
+            shutil.copy2(path, output / entry)
         params = {key: dict(type="literal", value=value) for key, value in options.get(slot, {}).items()}
         if slot == "model" and local:
             params["weights"] = dict(type="resource-file",value="qwen2.5-0.5b-instruct-q4_k_m.gguf")
         if slot == "store":
             params["storage-root"] = dict(type="data-directory", value="sessions")
         bindings = lock["slots"].get(slot, {}).get("bindings", {})
-        rows[slot] = dict(manifest=manifest, sha256=sha(output / entry), writer=slot=="store",
+        rows[slot] = dict(manifest=manifest, sha256="" if pending_model else sha(output / entry), writer=slot=="store",
                           options=params, grants=dict(call=sorted(bindings),provide=manifest["provides"],
                                                       publish=manifest["publish"],subscribe=manifest["subscribe"]))
     descriptor = dict(format=1,mode="installed",platform=platform,entry="desktop",packages=rows,lock=lock)
@@ -64,7 +68,7 @@ def package(stage, output, platform, local=False):
         for path in stage.glob("*.dll"):
             shutil.copy2(path, output)
         shutil.copytree(stage / "platforms", output / "platforms")
-        if not local:
+        if not local and not remote:
             shutil.copy2(stage.parent / "W04/Qt5Test.dll", output)
             shutil.copy2(stage.parent / "bin/test_chat.exe", output)
         shutil.copy2(ROOT / "scripts/run-c03-native.ps1",output)

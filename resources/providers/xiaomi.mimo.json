@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "xiaomi.mimo",
+  "name": "小米 MiMo",
+  "revision": "r1",
+  "product": "MiMo API 开放平台",
+  "source": "https://platform.xiaomimimo.com/docs/en-US/usage-guide/passing-back-reasoning_content",
+  "status": "reference",
+  "models": {}
+}

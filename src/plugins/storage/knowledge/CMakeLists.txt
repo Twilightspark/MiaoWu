@@ -1,0 +1,10 @@
+add_executable(mw_knowledge main.cpp)
+target_link_libraries(mw_knowledge PRIVATE mw_core)
+set_target_properties(mw_knowledge PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_knowledge RUNTIME DESTINATION .)
+
+add_executable(mw_memory main.cpp)
+target_compile_definitions(mw_memory PRIVATE MW_USER_PROJECT_MEMORY)
+target_link_libraries(mw_memory PRIVATE mw_core)
+set_target_properties(mw_memory PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_memory RUNTIME DESTINATION .)

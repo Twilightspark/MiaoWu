@@ -1,8 +1,11 @@
 #include "plugins/storage/session/session_log.h"
 
 #include <QDir>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QUuid>
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
@@ -796,5 +799,256 @@ Result<JsonValue> SessionLog::list(const QString &scope, const QString &sessionI
     return JsonValue(JsonValue::Object{
         {QStringLiteral("events"), JsonValue(std::move(events))},
         {QStringLiteral("more"), JsonValue(more)}});
+}
+Result<JsonValue> SessionLog::directory(const QString &scope)
+{
+    const auto result=sessionPath(scope,"session-directory-probe",false);
+    if (const auto *error=std::get_if<Error>(&result))
+        return *error;
+    const auto directory=QFileInfo(std::get<QString>(result)).absoluteDir();
+    JsonValue::Array sessions;
+    auto files=directory.entryInfoList({"*.jsonl"},QDir::Files | QDir::NoSymLinks,QDir::Name);
+    for (const auto &file : files) {
+        if (linkOrReparse(file))
+            continue;
+        auto name=file.completeBaseName();
+        if (name.startsWith('_') && reservedDeviceName(name.mid(1)))
+            name=name.mid(1);
+        if (validId(name))
+            sessions.push_back(JsonValue(name));
+    }
+    return JsonValue(JsonValue::Object{{"sessions",JsonValue(std::move(sessions))}});
+}
+
+Result<JsonValue> SessionLog::fork(const QString &scope,const QString &source,
+                                  const QString &target,const QString &through)
+{
+    quint64 last=0;
+    if (source.compare(target,Qt::CaseInsensitive)==0 || !validSequence(through,&last) || !last)
+        return invalid("Branch requires a distinct session and a positive sequence");
+    auto sourceResult=sessionPath(scope,source,false);
+    auto targetResult=sessionPath(scope,target,false);
+    if (const auto *error=std::get_if<Error>(&sourceResult))
+        return *error;
+    if (const auto *error=std::get_if<Error>(&targetResult))
+        return *error;
+    const auto sourcePath=std::get<QString>(sourceResult);
+    const auto targetPath=std::get<QString>(targetResult);
+    if (QFileInfo::exists(targetPath))
+        return Error{ErrorCode::Conflict,"The requested branch already exists"};
+    auto scanned=scanFile(sourcePath,source);
+    if (const auto *error=std::get_if<Error>(&scanned))
+        return *error;
+    const auto &index=*std::get<const Index *>(scanned);
+    if (!index.valid)
+        return freeze(scope+"/"+source,index.offset,index.reason);
+    if (last>index.last)
+        return invalid("Branch sequence is past the end of the source");
+    QFile file(sourcePath);
+    if (!file.open(QIODevice::ReadOnly))
+        return unavailable("Cannot read source session");
+    const auto clean=readIndexedEvent(file,index,source,last);
+    if (const auto *error=std::get_if<Error>(&clean))
+        return *error;
+    const auto &terminal=std::get<Event>(clean);
+    if (terminal.kind!="assistant" && terminal.kind!="failed" && terminal.kind!="cancelled")
+        return invalid("Branch point must be a completed turn");
+
+    // Publish the journal last. Readers see a branch only after a complete prefix has been committed.
+    const auto metadataPath=targetPath+".branch";
+    QString existingMetadata;
+    if (findEntry(QFileInfo(targetPath).absolutePath(),QFileInfo(metadataPath).fileName(),
+                  &existingMetadata)==EntryState::Conflict ||
+        linkOrReparse(QFileInfo(metadataPath)))
+        return invalid("Branch metadata path conflicts");
+    QSaveFile targetFile(targetPath);
+    targetFile.setDirectWriteFallback(false);
+    if (!targetFile.open(QIODevice::WriteOnly))
+        return unavailable("Cannot stage session branch");
+    QCryptographicHash prefix(QCryptographicHash::Sha256);
+    QMap<QString,QString> inheritedTurns;
+    QSet<QString> unfinished;
+    for (quint64 seq=1;seq<=last;++seq) {
+        auto decoded=readIndexedEvent(file,index,source,seq);
+        if (const auto *error=std::get_if<Error>(&decoded))
+            return *error;
+        auto event=std::get<Event>(std::move(decoded));
+        if (event.kind=="user") {
+            if (inheritedTurns.contains(event.turnId))
+                return invalid("Invalid repeated turn in branch prefix");
+            unfinished.insert(event.turnId);
+            inheritedTurns.insert(event.turnId,"fork-turn-"+sequence(seq));
+        } else if (!unfinished.remove(event.turnId)) {
+            return invalid("Branch prefix contains a terminal without a user message");
+        }
+        auto oldRecord=eventValue(event).toJson();
+        if (!std::holds_alternative<QByteArray>(oldRecord))
+            return invalid("Cannot encode source event");
+        prefix.addData(std::get<QByteArray>(oldRecord)+'\n');
+        event.sessionId=target;
+        event.operationId="fork-event-"+sequence(seq);
+        event.turnId=inheritedTurns.value(event.turnId);
+        const auto rewritten=eventValue(event).toJson();
+        const auto *encoded=std::get_if<QByteArray>(&rewritten);
+        if (!encoded || encoded->size()>maxEventJsonBytes)
+            return invalid("Branch event exceeds the journal limit");
+        if (targetFile.write(*encoded+'\n')!=encoded->size()+1)
+            return unavailable("Cannot write staged session branch");
+    }
+    if (!unfinished.isEmpty())
+        return invalid("The branch prefix still has an unfinished turn");
+    const auto metadata=JsonValue(JsonValue::Object{
+        {"source",JsonValue(source)},{"target",JsonValue(target)},{"through",JsonValue(through)},
+        {"sourcePrefixSha256",JsonValue(QString::fromLatin1(prefix.result().toHex()))}});
+    auto encoded=metadata.toJson();
+    const auto *bytes=std::get_if<QByteArray>(&encoded);
+    if (!bytes)
+        return invalid("Cannot encode branch metadata");
+    QSaveFile metadataFile(metadataPath);
+    metadataFile.setDirectWriteFallback(false);
+    if (!metadataFile.open(QIODevice::WriteOnly) || metadataFile.write(*bytes)!=bytes->size() || !metadataFile.commit())
+        return unavailable("Cannot commit session branch metadata");
+    if (const auto synced=syncDirectoryChecked(QFileInfo(targetPath).absolutePath());
+        std::holds_alternative<Error>(synced))
+        return std::get<Error>(synced);
+    if (!targetFile.commit())
+        return unavailable("Cannot publish session branch");
+    indexes_.remove(targetPath);
+    if (const auto synced=syncDirectoryChecked(QFileInfo(targetPath).absolutePath());
+        std::holds_alternative<Error>(synced))
+        return std::get<Error>(synced);
+    return metadata;
+}
+
+Result<QString> SessionLog::prefixDigest(const QString &path,const QString &sessionId,quint64 through)
+{
+    const auto scanned=scanFile(path,sessionId);
+    if (const auto *error=std::get_if<Error>(&scanned))
+        return *error;
+    const auto &index=*std::get<const Index *>(scanned);
+    if (!index.valid || !through || through>index.last)
+        return invalid("The journal prefix is incomplete or invalid");
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return unavailable("Cannot read checkpoint source journal");
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QSet<QString> unfinished;
+    for (quint64 seq=1;seq<=through;++seq) {
+        const auto result=readIndexedEvent(file,index,sessionId,seq);
+        if (const auto *error=std::get_if<Error>(&result))
+            return *error;
+        const auto &event=std::get<Event>(result);
+        if (event.kind=="user")
+            unfinished.insert(event.turnId);
+        else if (!unfinished.remove(event.turnId))
+            return invalid("The journal prefix contains an unmatched terminal");
+        const auto encoded=eventValue(event).toJson();
+        if (const auto *error=std::get_if<Error>(&encoded))
+            return *error;
+        hash.addData(std::get<QByteArray>(encoded)+'\n');
+    }
+    if (!unfinished.isEmpty())
+        return invalid("The checkpoint would split a turn");
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+Result<JsonValue> SessionLog::readCheckpoint(const QString &scope,const QString &sessionId)
+{
+    const auto path=sessionPath(scope,sessionId,false);
+    if (const auto *error=std::get_if<Error>(&path))
+        return *error;
+    const auto source=std::get<QString>(path);
+    const auto storage=source+".checkpoint";
+    const QFileInfo info(storage);
+    if (linkOrReparse(info))
+        return invalid("Checkpoint path is redirected");
+    if (!info.exists())
+        return Error{ErrorCode::NotFound,"No checkpoint is available"};
+    QFile file(storage);
+    if (!info.isFile() || !file.open(QIODevice::ReadOnly) || info.size()>32768)
+        return unavailable("Cannot read checkpoint");
+    const auto raw=file.read(32769);
+    if (raw.size()>32768 || !file.atEnd())
+        return invalid("Checkpoint exceeds the storage budget");
+    const auto result=JsonValue::parse(raw);
+    const auto *data=std::get_if<JsonValue>(&result);
+    if (!data || !data->object() || data->object()->size()!=4)
+        return invalid("Checkpoint format is invalid");
+    const auto string=[data](const QString &key) -> const QString * {
+        const auto *value=field(*data,key);
+        return value ? value->string() : nullptr;
+    };
+    const auto *through=string("through");
+    const auto *digest=string("prefixSha256");
+    const auto *text=string("summary");
+    const auto *version=string("version");
+    quint64 sequence=0;
+    if (!through || !validSequence(*through,&sequence) || !digest || !text || !version)
+        return invalid("Checkpoint fields are invalid");
+    const auto current=prefixDigest(source,sessionId,sequence);
+    if (!std::holds_alternative<QString>(current) || std::get<QString>(current)!=*digest)
+        return Error{ErrorCode::Conflict,"Checkpoint source prefix has changed"};
+    return *data;
+}
+
+Result<JsonValue> SessionLog::planCheckpoint(const QString &scope,const QString &sessionId,const QString &through)
+{
+    quint64 last=0;
+    if (!validSequence(through,&last))
+        return invalid("Invalid checkpoint sequence");
+    const auto path=sessionPath(scope,sessionId,false);
+    if (const auto *error=std::get_if<Error>(&path))
+        return *error;
+    const auto digest=prefixDigest(std::get<QString>(path),sessionId,last);
+    if (const auto *error=std::get_if<Error>(&digest))
+        return *error;
+    return JsonValue(JsonValue::Object{{"through",JsonValue(through)},
+                                      {"prefixSha256",JsonValue(std::get<QString>(digest))}});
+}
+
+Result<JsonValue> SessionLog::checkpoint(const QString &scope,const QString &sessionId,
+                                        const QString &through,const QString &previous,
+                                        const QString &expectedPrefix,const QString &summary)
+{
+    quint64 sequence=0;
+    if (!validSequence(through,&sequence) || !sequence || summary.isEmpty() || summary.toUtf8().size()>4096)
+        return invalid("A checkpoint requires a bounded summary and a completed prefix");
+    const auto path=sessionPath(scope,sessionId,false);
+    if (const auto *error=std::get_if<Error>(&path))
+        return *error;
+    const auto source=std::get<QString>(path);
+    const auto prior=readCheckpoint(scope,sessionId);
+    if (const auto *error=std::get_if<Error>(&prior)) {
+        if (error->code!=ErrorCode::NotFound)
+            return *error;
+        if (previous!="new")
+            return Error{ErrorCode::Conflict,"Checkpoint revision has changed"};
+    } else {
+        const auto &data=std::get<JsonValue>(prior);
+        quint64 sealed=0;
+        if (*field(data,"version")->string()!=previous ||
+            !validSequence(*field(data,"through")->string(),&sealed) || sequence<=sealed)
+            return Error{ErrorCode::Conflict,"Checkpoint revision or sequence has changed"};
+    }
+    const auto digest=prefixDigest(source,sessionId,sequence);
+    if (const auto *error=std::get_if<Error>(&digest))
+        return *error;
+    if (std::get<QString>(digest)!=expectedPrefix)
+        return Error{ErrorCode::Conflict,"Checkpoint source changed during summary generation"};
+    const auto version=QUuid::createUuid().toString(QUuid::Id128);
+    const auto value=JsonValue(JsonValue::Object{{"through",JsonValue(through)},{"version",JsonValue(version)},
+        {"prefixSha256",JsonValue(std::get<QString>(digest))},{"summary",JsonValue(summary)}});
+    const auto encoded=value.toJson();
+    const auto *bytes=std::get_if<QByteArray>(&encoded);
+    if (!bytes)
+        return invalid("Cannot encode checkpoint");
+    QSaveFile file(source+".checkpoint");
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || file.write(*bytes)!=bytes->size() || !file.commit())
+        return unavailable("Cannot atomically publish checkpoint");
+    const auto synced=syncDirectoryChecked(QFileInfo(source).absolutePath());
+    if (const auto *error=std::get_if<Error>(&synced))
+        return *error;
+    return JsonValue(JsonValue::Object{{"through",JsonValue(through)},{"version",JsonValue(version)}});
 }
 } // namespace mw::storage::session

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "glm",
+  "name": "GLM",
+  "revision": "r1",
+  "product": "智谱开放平台，独立于编码套餐",
+  "source": "https://docs.bigmodel.cn/cn/best-practice/case/ai-search-engine",
+  "status": "reference",
+  "models": {}
+}

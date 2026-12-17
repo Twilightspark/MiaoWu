@@ -44,6 +44,14 @@ QString SurfaceHost::viewOwner(const QString &view) const
     return owner;
 }
 
+QWidget *SurfaceHost::viewRoot(const QString &caller,const QString &view) const
+{
+    for (const auto &entry : views_)
+        if (std::get<1>(entry.first)==caller && std::get<2>(entry.first)==view)
+            return entry.second.root;
+    return nullptr;
+}
+
 SurfaceHost::Reply SurfaceHost::invoke(const QString &scope,const QString &caller,
                                       const QString &method,const JsonValue &params)
 {

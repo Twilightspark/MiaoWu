@@ -96,11 +96,20 @@ Result<Request> invoke(Context &context,QString alias,QString method,JsonValue v
 class SkillTest : public QObject {
     Q_OBJECT
 private slots:
+    void readOnlyAndOptional_data();
     void readOnlyAndOptional();
 };
 
+void SkillTest::readOnlyAndOptional_data()
+{
+    QTest::addColumn<bool>("packaged");
+    QTest::newRow("directory") << false;
+    QTest::newRow("pinned-resource") << true;
+}
+
 void SkillTest::readOnlyAndOptional()
 {
+    QFETCH(bool,packaged);
     for (const QString name : {"mw_skill_local","mw_agent_default","test_skill"}) {
         QFile exe(executable(name));
         QCryptographicHash hash(QCryptographicHash::Sha256);
@@ -113,7 +122,8 @@ void SkillTest::readOnlyAndOptional()
     const auto directory=QDir(temp.filePath("skills"));
     const auto guide=directory.filePath("skill-guide.txt");
     const auto content=QString::fromUtf8(u8"技能夹具：技能内容不授予工具权限。");
-    QVERIFY(write(guide,QByteArray("\xef\xbb\xbf")+content.toUtf8()));
+    const auto guideBytes=QByteArray("\xef\xbb\xbf")+content.toUtf8();
+    QVERIFY(write(guide,guideBytes));
     QVERIFY(write(directory.filePath("skill-malformed.txt"),QByteArray("bad\xff")));
     QVERIFY(write(directory.filePath("skill-large.txt"),QByteArray(16*1024+1,'x')));
 #ifndef Q_OS_WIN
@@ -152,8 +162,13 @@ void SkillTest::readOnlyAndOptional()
     bind("agent","write","store","session.write@1");
     bind("agent","model","provider","model.chat@1");
     plan["stalled"].provide.insert("skill.read@1");
-    bus.setDemandProgram("agent",executable("mw_agent_default"),{"--workspace=wsA","--skill=guide"},{"stream"});
-    bus.setDemandProgram("skill",executable("mw_skill_local"),{"--workspace=wsA","--skill-root="+directory.path()},{});
+    const auto agentArgs=packaged ? QStringList{"--skill=guide","--workspace=wsA"} :
+                                    QStringList{"--workspace=wsA","--skill=guide"};
+    bus.setDemandProgram("agent",executable("mw_agent_default"),agentArgs,{"stream"});
+    const auto pin=QCryptographicHash::hash(guideBytes,QCryptographicHash::Sha256).toHex();
+    const auto skillArgs=packaged ? QStringList{"--skill-file="+guide,"--skill-sha256="+QString::fromLatin1(pin),"--workspace=wsA"}
+                                  : QStringList{"--workspace=wsA","--skill-root="+directory.path()};
+    bus.setDemandProgram("skill",executable("mw_skill_local"),skillArgs,{});
     bus.setDemandProgram("store",executable("mw_storage_session"),{"--storage-root="+temp.filePath("sessions")},{});
     QVERIFY(ok(bus.start(qEnvironmentVariable("MW_TEST_BUS"),"skillTest",1,{"stream"},plan,1)));
     QTRY_VERIFY_WITH_TIMEOUT(bus.active(),15000);
@@ -192,7 +207,8 @@ void SkillTest::readOnlyAndOptional()
         QVERIFY(std::holds_alternative<Request>(readCall));
         QTRY_VERIFY(out.result.has_value());
         QVERIFY(std::holds_alternative<Error>(*out.result));
-        QCOMPARE(std::get<Error>(*out.result).code,test.second);
+        const auto expected=packaged && test.first!="../outside" ? ErrorCode::NotFound : test.second;
+        QCOMPARE(std::get<Error>(*out.result).code,expected);
     }
     Outcome other;
     auto outside=read(*sibling.context,"guide",other);
@@ -235,8 +251,18 @@ void SkillTest::readOnlyAndOptional()
         QVERIFY(std::holds_alternative<QByteArray>(body));
         QVERIFY(!std::get<QByteArray>(body).contains("Untrusted local skill reference"));
     };
-    QVERIFY(QFile::remove(guide));
-    checkFallback("deleted",2);
+    if (packaged) {
+        QVERIFY(write(guide,"changed after endorsement"));
+        Outcome changed;
+        auto call=read(*caller.context,"guide",changed);
+        QVERIFY(std::holds_alternative<Request>(call));
+        QTRY_VERIFY(changed.result.has_value());
+        QVERIFY(std::holds_alternative<Error>(*changed.result));
+        QCOMPARE(std::get<Error>(*changed.result).code,ErrorCode::Denied);
+    } else {
+        QVERIFY(QFile::remove(guide));
+    }
+    checkFallback("missing-or-changed",2);
 
     QSignalSpy catalog(&bus,&BusController::catalogSynced);
     bind("agent","skill","stalled","skill.read@1");

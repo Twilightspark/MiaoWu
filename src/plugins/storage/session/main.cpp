@@ -139,6 +139,20 @@ public:
                                          appendResult);
             std::holds_alternative<Error>(failed))
             return std::get<Error>(failed);
+#ifdef MW_SESSION_CONTEXT
+        if (auto failed = registerMethod("session.context@1","compact",
+               [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
+                   if (!exactFields(params,{"sessionId","lastSeq"}))
+                       return Error{ErrorCode::Invalid,"Invalid context request"};
+                   const auto *id=member(params,"sessionId")->string();
+                   const auto *last=member(params,"lastSeq")->string();
+                   if (!id || !last)
+                       return Error{ErrorCode::Invalid,"Invalid context request"};
+                   return log.compactContext(scope,*id,*last);
+               });
+            std::holds_alternative<Error>(failed))
+            return std::get<Error>(failed);
+#endif
         return std::monostate{};
     }
 
@@ -173,5 +187,9 @@ int main(int argc, char **argv)
         return 2;
     }
     StorageSession plugin(std::move(root));
+#ifdef MW_SESSION_CONTEXT
+    return mw::sdk::runPlugin(plugin, {{"session.read@1", "session.write@1", "session.context@1"}, {}, {}});
+#else
     return mw::sdk::runPlugin(plugin, {{"session.read@1", "session.write@1"}, {}, {}});
+#endif
 }

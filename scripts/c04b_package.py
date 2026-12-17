@@ -32,15 +32,15 @@ def package(stage, output, platform, fixture_port, check=False):
                    "DeepSeek-Flash" if go else "Chat-Completions-Fixture", adapter, route, check)
 
 
-def package_remote(stage, output, platform, profile, plugin, executable, display, adapter, route, check):
+def package_remote(stage, output, platform, profile, plugin, executable, display, adapter, route, check,
+                   session="main"):
     suffix = ".exe" if platform == "windows" else ""
-    base_package(stage, output, platform)
+    base_package(stage, output, platform, remote=True)
     config = output / "profile-c03-chat-check.json"
     deploy = json.loads(config.read_text(encoding="utf-8"))
     if check:
         deploy["mode"] = "check"
     config.unlink()
-    (output / ("c03_model_fixture" + suffix)).unlink()
     for filename, value in (("chat-adapter.json", adapter), ("sse-routes.json", {adapter["connection"]: route})):
         write_json(output / filename, value)
 
@@ -70,6 +70,7 @@ def package_remote(stage, output, platform, profile, plugin, executable, display
         rows["gateway"]["secretEnv"] = [route["credentialEnv"]]
     slots["gateway"] = dict(slots["model"], plugin="system.model.sse", bindings={})
     rows["chat"]["options"]["model"]["value"] = display
+    rows["chat"]["options"]["session"]["value"] = session
     rows["chat"]["options"]["timeout-ms"] = {"type": "literal", "value": "100000"}
     config = output / f"profile-{profile}.json"
     write_json(config, deploy)
@@ -77,7 +78,7 @@ def package_remote(stage, output, platform, profile, plugin, executable, display
     mode = "--check-profile" if check else "--profile"
     (output / "prompts.txt").write_text("我家的猫叫小橘。请只回复名字。\n刚才那只猫叫什么？只回复名字。\n", encoding="utf-8")
     if platform == "windows":
-        for name in ("run-c03.cmd", "run-c03-win7.cmd", "test_chat.exe", "Qt5Test.dll"):
+        for name in ("run-c03.cmd", "run-c03-win7.cmd", "run-c03-native.ps1"):
             (output / name).unlink()
         (output / "profile.sha256").write_text(digest+"\n", encoding="ascii")
         (output / "chat.cmd").write_bytes(

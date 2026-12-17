@@ -4,6 +4,30 @@
 
 Qt Core 启动器支持 `--help`、`--version` 和 `--smoke-test`。直接启动在内核安装前报告诊断并返回 3。未知参数或多余参数返回 2。冒烟在 Qt Core 事件循环启动并退出后返回 0。
 
+## D、E 集成版
+
+当前可选组合覆盖离线帮助、会话搜索、受限文本查看、直连助手、自定义模型配置和按项目隔离的会话。D-M1 与 E-M1 的产品验收待完成。三端连续升级回退、正式桌面项目和分支入口、按模型窗口压缩、供应商缓存命中、知识问答与撤权联动、恢复后在应用内续聊仍需联合验证。
+
+| 入口 | 用法 |
+|---|---|
+| 能力管理 | 运行 `mw_ui_capabilities`，选择解压后的候选目录，输入配置名和已核对的 candidate.json SHA-256。C05、D01–D03、D05 聊天使用 `c05-trial`，独立查看使用 `d04-viewer`，自定义模型使用 `d-model` |
+| 离线扩展 | 从干净的 C05 试用目录分别运行 `scripts/d01_skill_package.py` 或 `scripts/d02_search_package.py`。D05 直连助手基于 D01，D03 查看器基于 D02。运行脚本时加 `--help` 查看参数。装配完成后再把已验证的外部 GGUF 放入需要它的候选目录 |
+| 模型配置 | 用 `python scripts/d_provider_presets.py list` 查看预设。仅 OpenCode Go 已有真实联调记录。自定义连接由 `scripts/d_model_package.py` 显示配置指纹，再以 `--approve` 装配。凭据通过命名环境变量提供 |
+| 项目会话 | `scripts/e01_project_package.py` 接受目录或项目 ID，支持 `--session` 与可选的 `--context-binaries`。自动摘录保留早期和近期用户原文片段以及日志序号 |
+| 离线维护 | 关闭工作区后，用 `mw_session_maintenance` 列出会话、建立分支和操作快照。用 `mw_knowledge`、`mw_memory` 管理带修订号的本地资料 |
+
+备份 v2 校验整份清单和逐文件摘要。旧版 v1 试验包需从原库重新导出。导出时提供最后一个参数可一并保存对应范围的知识和记忆。以下命令中的路径使用绝对路径，恢复目标需为新目录。
+
+```text
+mw_session_backup export user personal STORAGE OUTPUT STATE
+mw_session_backup restore user personal OUTPUT NEW_STORAGE
+mw_session_backup export project PROJECT_ID STORAGE PROJECT_OUTPUT STATE
+mw_session_backup restore project PROJECT_ID PROJECT_OUTPUT NEW_PROJECT_STORAGE
+mw_project bind-restored REGISTRY NEW_PROJECT_STORAGE NEW_FOLDER
+```
+
+构建后可用 Python 3.11 或更高版本运行 `scripts/verify_e01.py`、`scripts/verify_e03.py` 和 `scripts/verify_e04.py`，首个参数为平台构建目录下的 bin。用 `scripts/verify_de_compositions.py --help` 查看跨插件验收参数。
+
 ## 双工作区回声演示
 
 验收构建完成后运行 Windows 的 build/windows/stage/MiaoWu.exe --demo，或 Debian 的 build/debian/stage/MiaoWu --demo。两个窗口分别属于 wsA 和 wsB。点击「打开回声演示」，输入文字并发送。关闭任一窗口会回收其桌面、页面和回声进程，另一个窗口可以继续使用。

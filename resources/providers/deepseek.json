@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "deepseek",
+  "name": "DeepSeek",
+  "revision": "r1",
+  "product": "DeepSeek API 按量计费",
+  "source": "https://api-docs.deepseek.com/",
+  "status": "reference",
+  "models": {}
+}

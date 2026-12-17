@@ -24,12 +24,15 @@ using namespace mw::ui;
 class Desktop final : public Plugin {
 public:
     Desktop(QMap<QString,QString> aliases,QString workspace,QString testDir,
-            SurfaceComponents components,bool restorePage,bool autoPage)
-        : aliases_(std::move(aliases)),workspace_(std::move(workspace)),testDir_(std::move(testDir)),
+            SurfaceComponents components,bool restorePage,bool autoPage,QMap<QString,QString> pageEntries)
+        : aliases_(std::move(aliases)),pageEntries_(std::move(pageEntries)),
+          workspace_(std::move(workspace)),testDir_(std::move(testDir)),
           rebuildEvidence_(components == SurfaceComponents::Panels || restorePage),autoPage_(autoPage),wanted_(restorePage || autoPage),
           surface_([this](const QString &,const QString &caller,const QString &view,
                           const QString &action,JsonValue data) {
-            const auto alias = caller == pageOwner_ ? QStringLiteral("page") : aliases_.value(caller);
+            const auto extension = extraViews_.value(view);
+            const auto alias = extension.first == caller ? extension.second :
+                (caller == pageOwner_ ? QStringLiteral("page") : aliases_.value(caller));
             if (alias.isEmpty() || !context_ || requests_.size() >= 64)
                 return;
             const auto serial = ++serial_;
@@ -88,8 +91,15 @@ public:
                 if (const auto *data = field(event,"data"))
                     if (const auto *instance = field(*data,"instance"); instance && instance->string()) {
                         surface_.offline(*instance->string());
+                        for (auto it=extraViews_.begin();it!=extraViews_.end();) {
+                            if (it.value().first==*instance->string())
+                                it=extraViews_.erase(it);
+                            else
+                                ++it;
+                        }
                         if (*instance->string() == pageOwner_) {
                             pageOwner_.clear();
+                            pageView_.clear();
                             if (autoPage_) navigation_->show();
                             wanted_ = autoPage_;
                             if (autoPage_)
@@ -105,7 +115,9 @@ public:
             surface_.resetViews();
             ++connection_;
             requests_.clear();
+            extraViews_.clear();
             pageOwner_.clear();
+            pageView_.clear();
             if (autoPage_ && navigation_) navigation_->show();
             opening_ = sending_ = false;
         });
@@ -139,6 +151,8 @@ public:
                         openPage();
                 }
             }));
+            for (auto it=pageEntries_.cbegin();it!=pageEntries_.cend();++it)
+                addOptionalPage(it.key(),it.value());
             if (!testDir_.isEmpty()) {
                 QObject::connect(&testTimer_,&QTimer::timeout,&testTimer_,[this] { runTestAction(); });
                 testTimer_.start(25);
@@ -159,6 +173,47 @@ public:
     }
 
 private:
+    void addOptionalPage(const QString &alias,const QString &title)
+    {
+        auto *button=surface_.navigation(title);
+        button->setObjectName("page-entry-"+alias);
+        button->setEnabled(false);
+        button->hide();
+        handles_.push_back(context_->watch(alias,[button](bool available) {
+            button->setEnabled(available);
+            button->setVisible(available);
+        }));
+        QObject::connect(button,&QPushButton::clicked,button,[this,button,alias] {
+            if (!context_ || requests_.size()>=64)
+                return;
+            const auto serial=++serial_, generation=connection_;
+            button->setEnabled(false);
+            auto request=context_->call(alias,"open",JsonValue(JsonValue::Object{}),
+                [this,button,alias,serial,generation](Result<JsonValue> result) {
+                    requests_.erase(serial);
+                    if (connection_!=generation)
+                        return;
+                    button->setEnabled(true);
+                    const auto *value=std::get_if<JsonValue>(&result);
+                    const auto *id=value ? field(*value,"viewId") : nullptr;
+                    if (id && id->string()) {
+                        const auto owner=surface_.viewOwner(*id->string());
+                        if (!owner.isEmpty()) {
+                            extraViews_.insert(*id->string(),qMakePair(owner,alias));
+                            if (!testDir_.isEmpty())
+                                evidence("page-match",QString("open|"+alias).toUtf8());
+                        }
+                    } else if (const auto *error=std::get_if<Error>(&result)) {
+                        button->setToolTip(error->message);
+                    }
+                });
+            if (auto *started=std::get_if<Request>(&request))
+                requests_.emplace(serial,std::move(*started));
+            else
+                button->setEnabled(true);
+        });
+    }
+
     void setSendEnabled(bool enabled)
     {
         for (auto *button : surface_.findChildren<QPushButton *>("send"))
@@ -182,8 +237,10 @@ private:
                 navigation_->setEnabled(pageAvailable_);
                 if (const auto *value = std::get_if<JsonValue>(&completed)) {
                     const auto *id = field(*value,"viewId");
-                    if (id && id->string())
-                        pageOwner_ = surface_.viewOwner(*id->string());
+                    if (id && id->string()) {
+                        pageView_=*id->string();
+                        pageOwner_=surface_.viewOwner(pageView_);
+                    }
                 } else {
                     const auto code = std::get<Error>(completed).code;
                     if (autoPage_)
@@ -282,6 +339,8 @@ private:
     void runTestAction()
     {
         // 本地验收驱动只操作实际控件，业务数据仍走完整 MW/2 路径。
+        if (runOptionalPageTest())
+            return;
         QByteArray command;
         QString phase;
         for (const auto &candidate : {"close","cancel","draft","echo2","echo1","open"}) {
@@ -352,8 +411,56 @@ private:
         }
     }
 
+    bool runOptionalPageTest()
+    {
+        QFile control(testDir_+"/"+workspace_+".page-test");
+        if (!control.open(QIODevice::ReadOnly))
+            return false;
+        const auto command=control.read(1024).trimmed();
+        if (command.isEmpty() || command==lastTest_)
+            return true;
+        const auto parts=QString::fromUtf8(command).split('|');
+        if (parts.size()==2 && parts[0]=="open" && pageEntries_.contains(parts[1])) {
+            auto *button=surface_.findChild<QPushButton *>("page-entry-"+parts[1]);
+            if (button && button->isEnabled()) {
+                lastTest_=command;
+                button->click();
+            }
+        } else if (parts.size()==5 && parts[0]=="input" && validId(parts[2]) && validId(parts[3])) {
+            auto *root=optionalPageRoot(parts[1]);
+            auto *input=root ? root->findChild<QLineEdit *>(parts[2]) : nullptr;
+            auto *button=root ? root->findChild<QPushButton *>(parts[3]) : nullptr;
+            if (input && button && button->isEnabled()) {
+                lastTest_=command;
+                input->setText(parts[4]);
+                button->click();
+                evidence("page-match",command);
+            }
+        } else if (parts.size()==4 && parts[0]=="observe" && validId(parts[2])) {
+            auto *root=optionalPageRoot(parts[1]);
+            const auto *label=root ? root->findChild<QLabel *>(parts[2]) : nullptr;
+            if (label && label->text().contains(parts[3])) {
+                lastTest_=command;
+                evidence("page-match",command);
+            }
+        }
+        return true;
+    }
+
+    QWidget *optionalPageRoot(const QString &alias)
+    {
+        if (alias=="page" && !pageOwner_.isEmpty())
+            return surface_.viewRoot(pageOwner_,pageView_);
+        for (auto it=extraViews_.cbegin();it!=extraViews_.cend();++it)
+            if (it.value().second==alias)
+                return surface_.viewRoot(it.value().first,it.key());
+        return nullptr;
+    }
+
     QMap<QString,QString> aliases_;
-    QString workspace_,testDir_,pageOwner_,firstView_;
+    QMap<QString,QString> pageEntries_;
+    QMap<QString,QPair<QString,QString>> extraViews_;
+    QString workspace_,testDir_,pageOwner_,pageView_,firstView_;
     QPushButton *navigation_ = nullptr;
     QTimer testTimer_;
     QByteArray lastTest_,lastState_;
@@ -416,7 +523,7 @@ int main(int argc,char **argv)
     const auto arguments = app.arguments().mid(1);
     if (arguments == QStringList{"--check-surface"})
         return checkSurface();
-    QMap<QString,QString> aliases;
+    QMap<QString,QString> aliases,pageEntries;
     QSet<QString> calls;
     QString workspace,testDir;
     auto components = SurfaceComponents::Base;
@@ -450,14 +557,25 @@ int main(int argc,char **argv)
             testDir = argument.mid(12);
             continue;
         }
+        if (argument.startsWith("--page-entry-")) {
+            const auto parts=argument.mid(13).split('=');
+            if (parts.size()!=2 || !validId(parts[0]) || parts[0]=="page" || !validId(parts[1]) ||
+                pageEntries.size()>=8 || pageEntries.contains(parts[0]))
+                return 2;
+            auto title=parts[1];
+            pageEntries.insert(parts[0],title.replace('_',' '));
+            calls.insert(parts[0]);
+            continue;
+        }
         const auto parts = argument.split('=');
         if (parts.size() != 2 || !validId(parts[0]) || !validId(parts[1]) || aliases.contains(parts[0]))
             return 2;
         aliases.insert(parts[0],parts[1]);
         calls.insert(parts[1]);
     }
-    if ((restorePage || autoPage) && workspace.isEmpty())
+    if ((restorePage || autoPage || !pageEntries.isEmpty()) && workspace.isEmpty())
         return 2;
-    Desktop plugin(std::move(aliases),std::move(workspace),std::move(testDir),components,restorePage,autoPage);
+    Desktop plugin(std::move(aliases),std::move(workspace),std::move(testDir),components,restorePage,autoPage,
+                   std::move(pageEntries));
     return runPlugin(plugin,{{"ui.surface@1"},calls,{"system.offline"}});
 }
