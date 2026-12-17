@@ -25,6 +25,12 @@ def project_from_entry(tool, registry, folder, project_id):
 def enable_context(target, profile, binaries, suffix):
     rows = profile["packages"]
     store, agent = rows["store"], rows["agent"]
+    # An older C05 trial may predate token budgeting and safe KV prefix reuse.
+    model_name = "mw_model_local" + suffix
+    if rows["model"]["manifest"]["entry"] != model_name:
+        raise ValueError("Project context requires the offline model")
+    shutil.copy2(binaries / model_name, target / model_name)
+    rows["model"]["sha256"] = sha(target / model_name)
     store_name = "mw_storage_context" + suffix
     (target / store["manifest"]["entry"]).unlink()
     shutil.copy2(binaries / store_name, target / store_name)
@@ -41,6 +47,31 @@ def enable_context(target, profile, binaries, suffix):
     agent["options"]["context"] = {"type": "literal", "value": "on"}
     agent["grants"]["call"].append("context")
     profile["lock"]["slots"]["agent"]["bindings"]["context"] = "store"
+    store["manifest"]["provides"].append("session.manage@1")
+    store["grants"]["provide"].append("session.manage@1")
+    chat = rows["chat"]
+    chat_name = chat["manifest"]["entry"]
+    shutil.copy2(binaries / chat_name, target / chat_name)
+    chat["sha256"] = sha(target / chat_name)
+    chat["manifest"]["needs"]["manage"] = {"service": "session.manage@1", "required": True, "features": []}
+    chat["options"]["manage"] = {"type": "literal", "value": "on"}
+    chat["grants"]["call"].append("manage")
+    profile["lock"]["slots"]["chat"]["bindings"]["manage"] = "store"
+    service = "knowledge.answer@1"
+    executable = "mw_knowledge_answer" + suffix
+    shutil.copy2(binaries / executable, target / executable)
+    rows["answers"] = {
+        "manifest": {**store["manifest"], "entry": executable, "plugin": "knowledge.answer",
+                     "provides": [service], "activation": "demand", "needs": {}},
+        "sha256": sha(target / executable), "writer": False,
+        "options": {"state": {"type": "data-directory", "value": "state"}},
+        "grants": {"provide": [service], "call": [], "publish": [], "subscribe": []},
+    }
+    slots = profile["lock"]["slots"]
+    slots["answers"] = {**slots["store"], "plugin": "knowledge.answer", "bindings": {}}
+    slots["chat"]["bindings"]["answers"] = "answers"
+    chat["manifest"]["needs"]["answers"] = {"service": service, "required": True, "features": []}
+    chat["grants"]["call"].append("answers")
 
 
 def package(base, output, approval, project, session, context_binaries=None):

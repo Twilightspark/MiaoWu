@@ -300,6 +300,29 @@ int restoreScope(const QString &kind,const QString &scope,const QString &source,
     stage.setAutoRemove(false);
     return 0;
 }
+
+int restoreProfile(const QString &kind,const QString &scope,const QString &source,const QString &requested)
+{
+    const QFileInfo dest(requested);
+    const auto parent=dest.absoluteDir();
+    if (!dest.isAbsolute() || dest.exists() || dest.isSymLink() || !parent.exists() ||
+        parent.canonicalPath()!=parent.absolutePath() || parent.absolutePath().startsWith("//"))
+        return fail("Profile restore requires a new directory under a local canonical parent");
+    QTemporaryDir staging(parent.filePath(".mw-profile-XXXXXX"));
+    if (!staging.isValid())
+        return fail("Cannot stage profile recovery");
+    const auto sessions=staging.filePath("sessions");
+    const int result=restoreScope(kind,scope,source,sessions);
+    if (result)
+        return result;
+    if (QFileInfo::exists(sessions+"/state") && !QDir().rename(sessions+"/state",staging.filePath("state")))
+        return fail("Cannot stage profile catalogs");
+    if (QFileInfo::exists(requested) || QFileInfo(requested).isSymLink() ||
+        !QDir().rename(staging.path(),requested))
+        return fail("Cannot publish a new profile");
+    staging.setAutoRemove(false);
+    return 0;
+}
 }
 
 int main(int argc,char **argv)
@@ -308,12 +331,15 @@ int main(int argc,char **argv)
     const auto args=app.arguments();
     const bool exporting=(args.size()==6 || args.size()==7) && args.at(1)=="export";
     const bool restoring=args.size()==6 && args.at(1)=="restore";
-    if ((!exporting && !restoring) ||
+    const bool profile=args.size()==6 && args.at(1)=="restore-profile";
+    if ((!exporting && !restoring && !profile) ||
         !scopeMatches(args.at(2),args.at(3))) {
         std::fputs("Usage: mw_session_backup export user|project SCOPE STORAGE OUTPUT [STATE] | "
-                   "restore user|project SCOPE INPUT NEW_STORAGE\n",stderr);
+                   "restore user|project SCOPE INPUT NEW_STORAGE | restore-profile user|project SCOPE INPUT NEW_PROFILE\n",stderr);
         return 2;
     }
+    if (profile)
+        return restoreProfile(args.at(2),args.at(3),args.at(4),args.at(5));
     return exporting ? exportScope(args.at(2),args.at(3),args.at(4),args.at(5),
                                    args.size()==7 ? args.at(6) : QString{}) :
         restoreScope(args.at(2),args.at(3),args.at(4),args.at(5));

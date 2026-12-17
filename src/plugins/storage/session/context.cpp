@@ -1,4 +1,6 @@
 #include "plugins/storage/session/session_log.h"
+#include <QRegularExpression>
+#include <algorithm>
 
 namespace mw::storage::session {
 namespace {
@@ -61,7 +63,9 @@ core::Result<core::JsonValue> SessionLog::compactContext(const QString &scope,co
         return Error{ErrorCode::Unavailable,"Cannot read chat history for context selection"};
     const auto limit=index.last-recentRecords;
     QSet<QString> unfinished;
-    QStringList earliest,current,latest;
+    QStringList earliest,current,latest,priority;
+    const QRegularExpression marker(QStringLiteral("^(?:constraint|correction|pending|约束|更正|待办)[:：]"),
+                                    QRegularExpression::CaseInsensitiveOption);
     quint64 cutoff=0;
     for (quint64 seq=1;seq<=limit;++seq) {
         const auto loaded=readIndexedEvent(file,index,sessionId,seq);
@@ -70,7 +74,8 @@ core::Result<core::JsonValue> SessionLog::compactContext(const QString &scope,co
         const auto &event=std::get<Event>(loaded);
         if (event.kind=="user") {
             unfinished.insert(event.turnId);
-            current.append(QStringLiteral("#%1 %2").arg(sequence(seq),excerpt(event.text)));
+            const auto line=QStringLiteral("#%1 %2").arg(sequence(seq),excerpt(event.text));
+            current.append(line);
             if (current.size()>6)
                 current.removeAt(2);
         } else if (!unfinished.remove(event.turnId)) {
@@ -80,7 +85,11 @@ core::Result<core::JsonValue> SessionLog::compactContext(const QString &scope,co
             continue;
         cutoff=seq;
         for (const auto &line : current) {
-            if (earliest.size()<2)
+            if (marker.match(line.section(' ',1)).hasMatch()) {
+                priority.append(line);
+                if (priority.size()>8)
+                    priority.removeFirst();
+            } else if (earliest.size()<2)
                 earliest.append(line);
             else {
                 latest.append(line);
@@ -99,7 +108,11 @@ core::Result<core::JsonValue> SessionLog::compactContext(const QString &scope,co
     if (const auto *error=std::get_if<Error>(&digest))
         return *error;
     const auto through=sequence(cutoff);
-    const auto summary=(earliest+latest).join('\n');
+    auto selected=earliest+priority+latest;
+    std::sort(selected.begin(),selected.end(),[](const QString &a,const QString &b) {
+        return a.section(' ',0,0).mid(1).toULongLong()<b.section(' ',0,0).mid(1).toULongLong();
+    });
+    const auto summary=selected.join('\n');
     const auto published=checkpoint(scope,sessionId,through,previous,std::get<QString>(digest),summary);
     if (const auto *error=std::get_if<Error>(&published))
         return *error;

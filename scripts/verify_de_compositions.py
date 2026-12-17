@@ -35,9 +35,10 @@ def check(binaries, archive, weight, approval, work, auto_context=False):
         tool = binaries / ("mw_project" + suffix)
 
         def inspect(candidate, profile, pin, expected=0):
-            result = subprocess.run([manager, "--inspect", candidate, profile, pin], capture_output=True)
-            if result.returncode != expected:
-                raise RuntimeError(f"Inspection of {candidate.name}: {result.returncode} {result.stderr!r}")
+            for mode in ("--inspect", "--check-ui"):
+                result = subprocess.run([manager, mode, candidate, profile, pin], capture_output=True, timeout=90)
+                if result.returncode != expected:
+                    raise RuntimeError(f"Inspection of {candidate.name}: {result.returncode} {result.stderr!r}")
 
         direct = root / "direct"
         direct_package(base, binaries, direct, approval)
@@ -56,6 +57,9 @@ def check(binaries, archive, weight, approval, work, auto_context=False):
         project_package(base, project_a, approval, project, "main", context)
         project_package(base, project_b, approval, project, "main", context)
         project_pin = sha(project_a / "candidate.json")
+        if auto_context:
+            model = "mw_model_local" + suffix
+            assert sha(project_a / model) == sha(binaries / model)
         assert project_pin == sha(project_b / "candidate.json")
         for candidate, profile, pin in ((base, "c05-trial", approval),
                                         (direct, "c05-trial", direct_pin),

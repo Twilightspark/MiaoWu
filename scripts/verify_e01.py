@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 
 def run(binary, *args, expected=0):
@@ -119,6 +120,35 @@ def check(binaries, work_directory):
         dialogue.write_bytes(original.replace(b"project constraint", b"project correction"))
         run(sessions, "compact-context", storage, scope, "long-chat", "72", expected=3)
         print("E02 automatic=PASS complete prefixes, revision reuse, stale snapshot and changed journal")
+
+        # Wait for the compactor to hold the real writer lock before interrupting it.
+        dialogue.write_bytes(original)
+        with dialogue.open("ab") as stream:
+            for seq in range(73, 20001):
+                row = dict(sessionId="long-chat", seq=str(seq), operationId=f"long-op-{seq}",
+                           turnId=f"long-turn-{(seq+1)//2}", kind="user" if seq%2 else "assistant",
+                           text="synthetic interruption check")
+                stream.write(json.dumps(row).encode("ascii")+b"\n")
+        saved = dialogue.read_bytes()
+        with subprocess.Popen([sessions, "compact-context", storage, scope, "long-chat", "20000"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as writer:
+            try:
+                time.sleep(0.06)
+                for _ in range(40):
+                    contender = subprocess.run([sessions, "list", storage, scope], capture_output=True)
+                    if contender.returncode == 3 and b"BUSY" in contender.stderr:
+                        break
+                    if writer.poll() is not None:
+                        raise AssertionError("Compactor exited before the lock was observed")
+                else:
+                    raise AssertionError("Writer lock was not observed")
+            finally:
+                writer.kill()
+                writer.wait(timeout=10)
+        assert dialogue.read_bytes() == saved
+        assert run(sessions, "read-checkpoint", storage, scope, "long-chat") == second
+        assert run(sessions, "compact-context", storage, scope, "long-chat", "20000")["through"] == "19988"
+        print("E02 interruption=PASS concurrent writer refused, previous snapshot intact, retry published")
 
 
 if __name__ == "__main__":

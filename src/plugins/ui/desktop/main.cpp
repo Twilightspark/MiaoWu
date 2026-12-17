@@ -439,6 +439,8 @@ private:
         } else if (parts.size()==4 && parts[0]=="observe" && validId(parts[2])) {
             auto *root=optionalPageRoot(parts[1]);
             const auto *label=root ? root->findChild<QLabel *>(parts[2]) : nullptr;
+            if (label && !label->text().isEmpty() && !label->text().contains(parts[3]))
+                trace("unmatched-"+parts[2].toLatin1()+"-"+QByteArray::number(label->text().size()));
             if (label && label->text().contains(parts[3])) {
                 lastTest_=command;
                 evidence("page-match",command);

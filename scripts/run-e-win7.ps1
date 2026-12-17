@@ -129,6 +129,11 @@ try {
         Invoke-Rejected 'mw_session_backup.exe' @('restore',$pair[0],$pair[1],$damaged,$restore)
         if (Test-Path -LiteralPath $restore) { throw 'Incomplete restore published a directory' }
         Invoke-NoOutput 'mw_session_backup.exe' @('restore',$pair[0],$pair[1],$bundle,$restore)
+        $profileRoot = Join-Path $root ($pair[0]+'-profile')
+        Invoke-NoOutput 'mw_session_backup.exe' @('restore-profile',$pair[0],$pair[1],$bundle,$profileRoot)
+        Invoke-Rejected 'mw_session_backup.exe' @('restore-profile',$pair[0],$pair[1],$bundle,$profileRoot)
+        if (!(Test-Path (Join-Path $profileRoot 'sessions\restore-receipt.json')) -or
+            !(Test-Path (Join-Path $profileRoot 'state'))) { throw 'Profile not ready' }
         $only = @(Get-ChildItem (Join-Path $restore 'v1') | Where-Object { $_.PSIsContainer })
         if ($only.Length -ne 1 -or $only[0].Name -ne $pair[1]) { throw 'Backup crossed scope' }
         $revision = if ($pair[0] -eq 'project') { $projectMemory['revision'] } else { $userMemory['revision'] }
@@ -142,6 +147,30 @@ try {
         }
     }
     'E04 scoped backup PASS'
+    $stream = New-Object IO.StreamWriter($long,$true,$utf8)
+    try {
+        for ($seq=73; $seq -le 20000; ++$seq) {
+            $kind = if ($seq % 2) { 'user' } else { 'assistant' }
+            $turn = [Math]::Ceiling($seq / 2)
+            $stream.Write($json.Serialize(@{sessionId='longchat'; turnId="long$turn"; operationId="longop$seq";
+                seq=[string]$seq; kind=$kind; text='interrupt test'})+$newline)
+        }
+    } finally { $stream.Close() }
+    $saved = [IO.File]::ReadAllText($long,$utf8)
+    $writer = Start-Process -FilePath (Join-Path $root 'mw_session_maintenance.exe') -WindowStyle Hidden -PassThru -ArgumentList @('compact-context',('"' + $store + '"'),$id,'longchat','20000')
+    try {
+        Start-Sleep -Milliseconds 200
+        Invoke-Rejected 'mw_session_maintenance.exe' @('list',$store,$id)
+        if ($writer.HasExited) { throw 'Missed the compaction window' }
+    } finally {
+        if (!$writer.HasExited) { $writer.Kill() }
+        $writer.WaitForExit()
+    }
+    $prior = Invoke-Receipt 'mw_session_maintenance.exe' @('read-checkpoint',$store,$id,'longchat')
+    if ($prior['version'] -ne $second['version'] -or [IO.File]::ReadAllText($long,$utf8) -ne $saved) { throw 'Interrupted state changed' }
+    $retry = Invoke-Receipt 'mw_session_maintenance.exe' @('compact-context',$store,$id,'longchat','20000')
+    if ($retry['through'] -ne '19988') { throw 'Compaction did not recover' }
+    'E02 interruption PASS'
     exit 0
 } catch {
     Write-Output $_.ToString()

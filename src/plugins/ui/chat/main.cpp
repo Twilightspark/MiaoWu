@@ -30,12 +30,15 @@ QString excerpt(const QString &value)
 
 class Chat final : public Plugin {
 public:
-    explicit Chat(QString workspace,QString session,QString model,int timeoutMs)
-        : workspace_(std::move(workspace)),session_(std::move(session)),model_(std::move(model)),timeoutMs_(timeoutMs)
+    explicit Chat(QString workspace,QString session,QString model,int timeoutMs,bool manage)
+        : workspace_(std::move(workspace)),session_(std::move(session)),model_(std::move(model)),
+          timeoutMs_(timeoutMs),manage_(manage)
     {
         flush_.setInterval(50);
         flush_.setSingleShot(true);
         QObject::connect(&flush_,&QTimer::timeout,&flush_,[this] { patch(); });
+        refreshSource_.setInterval(1500);
+        QObject::connect(&refreshSource_,&QTimer::timeout,&refreshSource_,[this] { lookup(); });
     }
     Result<void> activate(Context &context) override
     {
@@ -96,6 +99,8 @@ private:
         toolAvailable_ = toolMounted_ = toolBusy_ = false;
         toolResult_.clear();
         more_ = opening_ = busy_ = patching_ = dirty_ = false;
+        switching_=false;
+        clearSource();
     }
     void call(const QString &alias,const QString &method,JsonValue params,Done done,const QString &parent = {},int timeout = 30000)
     {
@@ -129,6 +134,15 @@ private:
                 QString::fromUtf8(u8"迪迪 · 模型配置 ")+model_+
                 QString::fromUtf8(u8" · 最多带入近期 12 个完整轮次，模型窗口可能更短")));
             children.push_back(button("retry",QString::fromUtf8(u8"核对或重试上次发送")));
+        }
+        if (manage_) {
+            children.push_back(node("label@1","sessionName",workspace_+" / "+session_));
+            children.push_back(button("directory",QString::fromUtf8(u8"会话列表")));
+            children.push_back(button("selectSession",QString::fromUtf8(u8"打开或新建 · 输入会话 ID")));
+            children.push_back(button("fork",QString::fromUtf8(u8"分支 · 输入新 ID 和截止序号")));
+            children.push_back(button("knowledge",QString::fromUtf8(u8"查知识 · 输入关键词")));
+            children.push_back(button("memory",QString::fromUtf8(u8"查记忆")));
+            children.push_back(node("label@1","citation",citation_));
         }
         if (toolAvailable_) {
             children.push_back(button("toolEcho",QString::fromUtf8(u8"使用回声工具")));
@@ -208,6 +222,94 @@ private:
             },invoke.id,invoke.timeoutMs);
         },invoke.id,invoke.timeoutMs);
     }
+    void clearSource()
+    {
+        refreshSource_.stop();
+        ++lookupSerial_;
+        looking_=false;
+        citation_.clear();
+    }
+    void lookup()
+    {
+        if (looking_ || view_.isEmpty())
+            return;
+        looking_=true;
+        call("answers","ask",obj({{"query",str(keyword_)},{"kind",str(sourceKind_)}}),
+            [this,serial=lookupSerial_](Result<JsonValue> result) {
+                if (serial!=lookupSerial_)
+                    return;
+                looking_=false;
+                const auto *data=std::get_if<JsonValue>(&result);
+                QString answer=QString::fromUtf8(u8"资料不可用");
+                if (data && exact(*data,0))
+                    answer=QString::fromUtf8(u8"未找到有效来源");
+                else if (data && exact(*data,4) && !get(*data,"quote").isEmpty())
+                    answer=get(*data,"quote")+"\n["+sourceKind_+"/"+get(*data,"id")+" @ "+
+                           get(*data,"revision")+" · UTF-16 "+get(*data,"offset")+"]";
+                if (citation_!=answer) {
+                    citation_=answer;
+                    schedule();
+                }
+            },{},1200);
+    }
+    void selectSession(const QString &name)
+    {
+        clearSource();
+        ++turnSerial_;
+        session_=name;
+        preview_.clear();
+        history_.clear();
+        retryTurn_.clear();
+        retryText_.clear();
+        after_="0";
+        more_=false;
+        status_=QString::fromUtf8(u8"当前会话 · ")+name;
+        schedule();
+        load("0");
+    }
+
+    void manage(const QString &action,const QString &input,Responder &reply)
+    {
+        if (busy_ || switching_ || toolBusy_ || !retryTurn_.isEmpty()) {
+            reply.error(ErrorCode::Busy,"Resolve the current operation before switching");
+            return;
+        }
+        const auto args=input.simplified().split(' ');
+        const auto name=args.first();
+        if (action!="directory" && (!id(name) || name.size()>80 || args.size()!=(action=="fork" ? 2 : 1))) {
+            status_=QString::fromUtf8(u8"请输入会话 ID，例如 notes。分支示例为 notes 2");
+            schedule();
+            reply.result(obj());
+            return;
+        }
+        reply.result(obj());
+        if (action=="selectSession") {
+            selectSession(name);
+            return;
+        }
+        switching_=true;
+        auto params=action=="fork" ? obj({{"source",str(session_)},{"target",str(name)},
+                                          {"through",str(args.last())}}) : obj();
+        call("manage",action,std::move(params),[this,action,name](Result<JsonValue> result) {
+            switching_=false;
+            const auto *data=std::get_if<JsonValue>(&result);
+            if (data && action=="fork" && get(*data,"target")==name) {
+                selectSession(name);
+                return;
+            }
+            const auto *items=data ? field(*data,"sessions") : nullptr;
+            if (items && items->array()) {
+                QStringList names;
+                for (const auto &item : *items->array())
+                    if (item.string())
+                        names.append(*item.string());
+                status_=names.isEmpty() ? QString::fromUtf8(u8"暂无已保存会话") : excerpt(names.join(" · "));
+            } else {
+                status_=QString::fromUtf8(u8"操作失败，请核对会话名和已完成轮次的序号");
+            }
+            schedule();
+        });
+    }
     void act(InvokeContext &invoke,const JsonValue &args,Responder &reply)
     {
         if (invoke.caller != owner_ || invoke.scope != scope_) {
@@ -221,6 +323,30 @@ private:
         const auto *values = field(args,"values");
         const auto *message = values ? string(*values,"message") : nullptr;
         const auto action = get(args,"action");
+        if (manage_ && exact(args,3) && message && exact(*values,1) &&
+            (action=="knowledge" || action=="memory")) {
+            clearSource();
+            keyword_=message->trimmed();
+            sourceKind_=action;
+            reply.result(obj());
+            if (keyword_.isEmpty() || keyword_.size()>128) {
+                citation_=QString::fromUtf8(u8"请输入 1 至 128 个字符的关键词");
+            } else {
+                lookup();
+                refreshSource_.start();
+            }
+            schedule();
+            return;
+        }
+        if (manage_ && exact(args,3) && message && exact(*values,1) &&
+            (action=="directory" || action=="fork" || action=="selectSession")) {
+            manage(action,*message,reply);
+            return;
+        }
+        if (switching_ && action!="change") {
+            reply.error(ErrorCode::Busy,"Session selection in progress");
+            return;
+        }
         if (!exact(args,3) || !values || !exact(*values,1) || !message ||
             (action != "change" && action != "send" && action != "cancel" &&
              action != "refresh" && action != "next" && action != "retry" && action != "toolEcho")) {
@@ -402,6 +528,8 @@ private:
                     const auto kind = get(event,"kind");
                     const auto turn = get(event,"turnId");
                     after_ = get(event,"seq");
+                    if (manage_)
+                        history_+="#"+after_+" ";
                     if (kind == "user") {
                         if (!unfinished.isEmpty())
                             history_ += QString::fromUtf8(u8"[未完成]\n");
@@ -438,6 +566,10 @@ private:
         }
         auto label = [](QString id,const QString &text) { return obj({{"id",str(std::move(id))},{"text",str(text)}}); };
         JsonValue::Array changes{label("status",status_),label("answer",preview_),label("history",history_)};
+        if (manage_)
+            changes.push_back(label("sessionName",workspace_+" / "+session_));
+        if (manage_)
+            changes.push_back(label("citation",citation_));
         if (toolMounted_)
             changes.push_back(label("toolResult",toolResult_));
         call("surface","patch",obj({{"viewId",str(view)},{"base",str(revision_)},
@@ -474,6 +606,12 @@ private:
     QString status_ = QString::fromUtf8(u8"就绪"), retryTurn_, retryText_;
     QString toolResult_, toolOperation_, toolText_;
     const int timeoutMs_;
+    const bool manage_;
+    bool switching_=false;
+    QTimer refreshSource_;
+    QString keyword_,sourceKind_,citation_;
+    quint64 lookupSerial_=0;
+    bool looking_=false;
     bool toolAvailable_ = false, toolMounted_ = false, toolBusy_ = false;
     QTimer flush_;
     quint64 generation_ = 0, requestSerial_ = 0, turnSerial_ = 0, historySerial_ = 0;
@@ -489,7 +627,12 @@ int main(int argc,char **argv)
     QString workspace, session, model;
     int timeoutMs = 30000;
     bool timeoutSet = false;
+    bool manage=false;
     for (const auto &argument : app.arguments().mid(1)) {
+        if (argument=="--manage=on" && !manage) {
+            manage=true;
+            continue;
+        }
         const auto equals = argument.indexOf('=');
         const auto key = argument.left(equals);
         const auto value = argument.mid(equals+1);
@@ -510,7 +653,7 @@ int main(int argc,char **argv)
     }
     if (workspace.isEmpty() || session.isEmpty())
         return 2;
-    Chat chat(workspace,session,model,timeoutMs);
-    return runPlugin(chat,{{"ui.view.chat@1"},{"surface","read","agent","tool"},
+    Chat chat(workspace,session,model,timeoutMs,manage);
+    return runPlugin(chat,{{"ui.view.chat@1"},{"surface","read","agent","tool","manage","answers"},
                           model.isEmpty() ? QSet<QString>{} : QSet<QString>{"system.offline"},{}});
 }

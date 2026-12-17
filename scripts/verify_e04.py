@@ -99,6 +99,12 @@ def check(binaries, work_directory):
                 assert run(registry_tool, "resolve", registry, project) == binding
                 run(registry_tool, "bind-restored", registry, restored, root, expected=3)
             run(backup, "restore", kind, scope, bundle, restored, expected=3)
+            profile = root / f"{kind}-profile"
+            subprocess.run([backup, "restore-profile", kind, scope, bundle, profile], check=True)
+            assert (profile / "sessions/restore-receipt.json").is_file()
+            assert not (profile / "sessions/state").exists()
+            assert sorted(p.name for p in (profile / "state").iterdir()) == sorted(document["state"])
+            run(backup, "restore-profile", kind, scope, bundle, profile, expected=3)
         print("E04=PASS separate scope and catalog recovery, missing-file refusal and journal verification")
 
 

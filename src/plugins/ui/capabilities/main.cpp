@@ -164,8 +164,12 @@ public:
         launch_.setEnabled(false);
         connect(browse,&QPushButton::clicked,this,[this] {
             const auto selected=QFileDialog::getExistingDirectory(this,tr("Choose a candidate"),directory_.text());
-            if (!selected.isEmpty())
+            if (!selected.isEmpty()) {
+                approval_.clear();
                 directory_.setText(selected);
+                const auto profiles=QDir(selected).entryList({"profile-*.json"},QDir::Files|QDir::NoSymLinks);
+                profile_.setText(profiles.size()==1 ? profiles.first().mid(8).chopped(5) : QString{});
+            }
         });
         for (auto *field : {&directory_,&profile_,&approval_})
             connect(field,&QLineEdit::textChanged,this,[this] {
@@ -215,6 +219,22 @@ public:
             stopped(status==QProcess::NormalExit && code==0 ? tr("Workspace closed.") :
                     tr("Workspace exited with code %1.").arg(code));
         });
+    }
+
+    bool checkWidgets(const QString &directory,const QString &profile,const QString &pin)
+    {
+        directory_.setText(directory);
+        profile_.setText(profile);
+        approval_.setText(pin);
+        inspect_.click();
+        if (!launch_.isEnabled() || inventory_.topLevelItemCount()==0 || output_.isVisible())
+            return false;
+        diagnostics_.click();
+        if (!output_.isVisible())
+            return false;
+        diagnostics_.click();
+        approval_.clear();
+        return !launch_.isEnabled() && !output_.isVisible() && !inventory_.topLevelItemCount();
     }
 
 protected:
@@ -284,6 +304,15 @@ int main(int argc,char **argv)
 {
     QApplication app(argc,argv);
     const auto args=app.arguments();
+    if (args.size()==5 && args.at(1)=="--check-ui") {
+        Window window;
+        window.show();
+        app.processEvents();
+        if (!window.checkWidgets(args.at(2),args.at(3),args.at(4)))
+            return 3;
+        std::puts("Capabilities inventory, diagnostics and invalidation PASS");
+        return 0;
+    }
     if (args.size()==5 && args.at(1)=="--inspect") {
         Candidate candidate;
         const auto error=checkCandidate(args.at(2),args.at(3),args.at(4),candidate);

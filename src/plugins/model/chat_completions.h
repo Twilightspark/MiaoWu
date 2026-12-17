@@ -58,7 +58,8 @@ public:
             (refusal && refusal->type() != JsonValue::Type::Null && (!refusal->string() || !refusal->string()->isEmpty())) ||
             present(*delta,"function_call"))
             return reject("Chat Completions tool call or refusal unsupported");
-        if (const auto *role = field(*delta,"role"); role && (!role->string() || *role->string() != "assistant"))
+        if (const auto *role = field(*delta,"role"); role && role->type()!=JsonValue::Type::Null &&
+            (!role->string() || *role->string() != "assistant"))
             return reject("Invalid Chat Completions role");
         if (const auto *content = field(*delta,"content"); content && content->type() != JsonValue::Type::Null) {
             if (!content->string())

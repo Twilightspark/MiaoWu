@@ -10,6 +10,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QUuid>
 
 #include <cstdio>
@@ -72,6 +73,8 @@ public:
 
     ~Proof()
     {
+        if (interactive_)
+            QFile::remove(control_+"page-test");
         if (process_.state()!=QProcess::NotRunning) {
             if (QFileInfo::exists(data_+"/controls")) {
                 QFile request(control_+"command-close");
@@ -84,6 +87,148 @@ public:
             }
         }
         QFile::remove(profile_);
+    }
+
+    void pageAction(const QByteArray &command)
+    {
+        write(control_+"page-test",command);
+        if (!wait([&] { return read(control_+"page-match")==command; },30000)) {
+            std::fprintf(stderr,"action failed %s\n",command.constData());
+            require(false,"page action failed");
+        }
+        QFile::remove(control_+"page-test");
+        QFile::remove(control_+"page-match");
+    }
+
+    QJsonObject tool(const QString &name,const QStringList &args)
+    {
+        QProcess p;
+        p.setWorkingDirectory(root_);
+        p.start(exe(name),args);
+        require(p.waitForFinished(30000) && p.exitCode()==0,"project maintenance failed");
+        return QJsonDocument::fromJson(p.readAllStandardOutput()).object();
+    }
+
+    void project()
+    {
+        interactive_=true;
+        const auto scope=QStringLiteral("p-")+QString(32,'a');
+        data_=root_+"/check-data/profiles/"+name_;
+        control_=data_+"/controls/"+scope+".";
+        const auto storage=data_+"/sessions";
+        const auto state=data_+"/state";
+        journal_=storage+"/v1/"+scope+"/main.jsonl";
+        require(!QFileInfo::exists(data_) && QDir().mkpath(state) &&
+                QDir().mkpath(QFileInfo(journal_).absolutePath()),"cannot prepare project data");
+        const auto doc=data_+"/example.txt";
+        write(doc,"Project colour: saffron");
+        const auto revision=tool("mw_knowledge",{"put",state,scope,"colour","new",doc}).value("revision").toString();
+        write(doc,"Project style: compact");
+        tool("mw_memory",{"put",state,scope,"style","new",doc});
+        auto seed=[&](int last) {
+            for (int seq=rows_+1;seq<=last;++seq) {
+                const auto number=QString::number(seq);
+                QString text="OK";
+                if (seq==1)
+                    text="Keep the project code 42.";
+                else if (seq==13)
+                    text="Correction: the new project code is 43.";
+                else if (seq==5)
+                    text="Pending: deliver the draft.";
+                else if (seq%2 && seq>=7 && seq<=19)
+                    text=QStringLiteral(" 1234").repeated(700);
+                QJsonObject row{{"seq",number},{"sessionId","main"},{"turnId","seed"+QString::number((seq+1)/2)},
+                                {"operationId","op"+number},{"kind",seq%2 ? "user" : "assistant"},{"text",text}};
+                snapshot_+=QJsonDocument(row).toJson(QJsonDocument::Compact)+'\n';
+            }
+            rows_=last;
+            write(journal_,snapshot_);
+        };
+        seed(32);
+        start("project");
+        pageAction("input|page|message|knowledge|colour");
+        pageAction("observe|page|citation|saffron");
+        tool("mw_knowledge",{"revoke",state,scope,"colour",revision});
+        pageAction(QString::fromUtf8(u8"observe|page|citation|未找到有效来源").toUtf8());
+        pageAction("input|page|message|memory|style");
+        pageAction("observe|page|citation|compact");
+        pageAction("input|page|message|fork|branch 4");
+        pageAction("observe|page|sessionName|branch");
+        pageAction("input|page|message|directory|list");
+        pageAction("observe|page|status|branch");
+        pageAction("input|page|message|selectSession|main");
+        pageAction("observe|page|sessionName|main");
+        require(!turn("compact-1",QString::fromUtf8(u8"只回复一个字：好")).isEmpty(),"first context turn failed");
+        stop();
+        const auto first=read(journal_+".checkpoint");
+        require(first.contains("#13 Correction") && first.contains("#5 Pending") &&
+                first.contains("#1 Keep") && !first.contains("saffron"),"context validation failed");
+        seed(48);
+        start("project");
+        require(!turn("compact-2",QString::fromUtf8(u8"只回复一个字：是")).isEmpty(),"second context turn failed");
+        stop();
+        const auto second=read(journal_+".checkpoint");
+        require(second!=first && second.contains("#13 Correction") && second.contains("#5 Pending") &&
+                second.contains("#1 Keep") && !second.contains("saffron"),"checkpoint stale");
+        const auto bundle=data_+"/export.json";
+        tool("mw_session_backup",{"export","project",scope,storage,bundle,state});
+        const auto before=data_+"-before";
+        require(QDir().rename(data_,before),"stage recovery");
+        tool("mw_session_backup",{"restore-profile","project",scope,before+"/export.json",data_});
+        start("project");
+        pageAction("observe|page|history|Pending");
+        pageAction("input|page|message|memory|style");
+        pageAction("observe|page|citation|compact");
+        require(!turn("recovered",QString::fromUtf8(u8"只回复一个字：好")).isEmpty(),"recovered chat failed");
+        stop();
+        for (const auto &directory : {data_,before}) {
+            QElapsedTimer elapsed;
+            elapsed.start();
+            while (QFileInfo::exists(directory) && !QDir(directory).removeRecursively()) {
+                require(elapsed.elapsed()<5000,"cannot release project data");
+                QThread::msleep(100);
+            }
+        }
+        std::puts("E project PASS");
+    }
+
+    void extensions()
+    {
+        interactive_=true;
+        data_=root_+"/check-data/profiles/"+name_;
+        control_=data_+"/controls/personal.";
+        journal_=data_+"/sessions/v1/personal/main.jsonl";
+        require(!QFileInfo::exists(data_),"test directory already exists");
+        require(QDir().mkpath(data_+"/controls"),"cannot create isolated control directory");
+        smoke();
+        start("base");
+        require(!turn("original",QString::fromUtf8(u8"只回复一个字：好")).isEmpty(),"empty initial answer");
+        stop();
+        start("help");
+        require(!turn("help",QString::fromUtf8(u8"只回复一个字：是")).isEmpty(),"empty help answer");
+        stop();
+        start("direct");
+        require(!turn("direct",QString::fromUtf8(u8"只回复一个字：对")).isEmpty(),"empty direct answer");
+        stop();
+        auto action=[this](const QByteArray &command) { pageAction(command); };
+        start("search");
+        action("open|search");
+        action(QString::fromUtf8(u8"input|search|query|search|只回复").toUtf8());
+        action("observe|search|matches|#1");
+        stop();
+        start("viewer");
+        action("open|viewer");
+        action("observe|viewer|document|DE-M1");
+        stop();
+        start("search");
+        action("open|search");
+        stop();
+        start("base");
+        require(!turn("rollback",QString::fromUtf8(u8"只回复一个字：好")).isEmpty(),"empty rollback answer");
+        stop();
+        require(rows_==8 && read(journal_)==snapshot_,"history changed on rollback");
+        require(QDir(data_).removeRecursively(),"cannot release test data");
+        std::puts("D lifecycle PASS");
     }
 
     void run()
@@ -203,12 +348,17 @@ private:
     {
         require(process_.state()==QProcess::NotRunning && read(journal_)==snapshot_,"launch with unexpected live process or journal");
         clearControls();
-        const auto descriptor = config(candidate);
+        auto descriptor = config(candidate);
         require(!descriptor.isEmpty(),"missing candidate descriptor");
+        if (interactive_) {
+            auto profile=QJsonDocument::fromJson(descriptor).object();
+            profile.insert("mode","interactive-check");
+            descriptor=QJsonDocument(profile).toJson(QJsonDocument::Compact);
+        }
         write(profile_,descriptor);
         output_.clear();
         errors_.clear();
-        process_.start(exe("MiaoWu"),{"--profile",name_,QString::fromLatin1(hash(descriptor))});
+        process_.start(exe("MiaoWu"),{interactive_ ? "--check-profile" : "--profile",name_,QString::fromLatin1(hash(descriptor))});
         require(process_.waitForStarted(10000),"launcher did not start");
         std::printf("profile %s sha256=%s journal_before=%d\n",qPrintable(candidate),hash(descriptor).constData(),rows_);
         std::fflush(stdout);
@@ -305,6 +455,7 @@ private:
     QList<QByteArray> prompts_;
     QStringList turns_;
     int rows_ = 0;
+    bool interactive_ = false;
 };
 }
 
@@ -313,11 +464,18 @@ int main(int argc,char **argv)
     QCoreApplication app(argc,argv);
     QCoreApplication::setApplicationName("MiaoWu");
     try {
-        require(argc==2,"usage: c05_verify ACCEPTANCE_DIRECTORY");
+        const bool extensions=argc==3 && app.arguments().at(2)=="--extensions";
+        const bool project=argc==3 && app.arguments().at(2)=="--project";
+        require(argc==2 || extensions || project,"usage: c05_verify ACCEPTANCE_DIRECTORY [--extensions|--project]");
         const auto directory = QFileInfo(app.arguments().at(1)).canonicalFilePath();
         require(!directory.isEmpty(),"acceptance directory missing");
         Proof proof(directory);
-        proof.run();
+        if (project)
+            proof.project();
+        else if (extensions)
+            proof.extensions();
+        else
+            proof.run();
         return 0;
     } catch (const std::exception &error) {
         std::fprintf(stderr,"C05=FAIL %s\n",error.what());

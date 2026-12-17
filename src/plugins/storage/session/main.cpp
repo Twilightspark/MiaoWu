@@ -140,6 +140,25 @@ public:
             std::holds_alternative<Error>(failed))
             return std::get<Error>(failed);
 #ifdef MW_SESSION_CONTEXT
+        if (auto failed=registerMethod("session.manage@1","directory",
+                [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
+                    if (!exactFields(params,{}))
+                        return invalid("Directory takes no arguments");
+                    return log.directory(scope);
+                }); std::holds_alternative<Error>(failed))
+            return std::get<Error>(failed);
+        if (auto failed=registerMethod("session.manage@1","fork",
+                [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
+                    if (!exactFields(params,{"source","target","through"}))
+                        return invalid("Invalid branch request");
+                    const auto *from=member(params,"source")->string();
+                    const auto *to=member(params,"target")->string();
+                    const auto *through=member(params,"through")->string();
+                    if (!from || !to || !through)
+                        return invalid("Invalid branch fields");
+                    return log.fork(scope,*from,*to,*through);
+                }); std::holds_alternative<Error>(failed))
+            return std::get<Error>(failed);
         if (auto failed = registerMethod("session.context@1","compact",
                [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
                    if (!exactFields(params,{"sessionId","lastSeq"}))
@@ -188,7 +207,8 @@ int main(int argc, char **argv)
     }
     StorageSession plugin(std::move(root));
 #ifdef MW_SESSION_CONTEXT
-    return mw::sdk::runPlugin(plugin, {{"session.read@1", "session.write@1", "session.context@1"}, {}, {}});
+    return mw::sdk::runPlugin(plugin, {{"session.read@1", "session.write@1", "session.context@1",
+                                        "session.manage@1"}, {}, {}});
 #else
     return mw::sdk::runPlugin(plugin, {{"session.read@1", "session.write@1"}, {}, {}});
 #endif

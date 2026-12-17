@@ -483,7 +483,7 @@ void ModelTest::sseTransport()
                 histories << *history;
                 const auto chinese = QString::fromUtf8(u8"小橘").toUtf8();
                 auto reply = success + "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[],\"refusal\":\"\"}}]}\r\n\r\n";
-                reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\""+chinese+"\",\"reasoning_content\":\"hidden\"},\"finish_reason\":null}]}\n\n";
+                reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\""+chinese+"\",\"role\":null,\"reasoning_content\":\"hidden\"},\"finish_reason\":null}]}\n\n";
                 if (behavior == ChatHold) { socket->write(reply); return; }
                 if (behavior == ChatError)
                     reply += "data: {\"error\":{\"message\":\"private-provider-error\"}}\n\n";
@@ -548,13 +548,19 @@ void ModelTest::sseTransport()
     tlsRoute["fixture"] = JsonValue(false);
     auto chatRoute = *approved.object();
     chatRoute["caller"] = str("model");
-    const bool go = qEnvironmentVariableIsSet("MW_TEST_C04B_GO");
-    if (go) {
-        chatRoute["endpoint"] = str("https://opencode.ai/inference/go/openai/v1/chat/completions");
-        chatRoute["credentialEnv"] = str("MW_MODEL_SECRET_OPENCODE_GO");
-        chatRoute["model"] = str("deepseek-v4.1-flash");
+    const auto provider = qEnvironmentVariable("MW_TEST_PROVIDER",
+        qEnvironmentVariableIsSet("MW_TEST_C04B_GO") ? QStringLiteral("OPENCODE_GO") : QString{});
+    const bool go = provider=="OPENCODE_GO";
+    const bool online = !provider.isEmpty();
+    QVERIFY(!online || go || provider=="MIMO" || provider=="DEEPSEEK");
+    if (online) {
+        chatRoute["endpoint"] = str(go ? "https://opencode.ai/inference/go/openai/v1/chat/completions" :
+            provider=="MIMO" ? "https://api.xiaomimimo.com/v1/chat/completions" :
+                               "https://api.deepseek.com/chat/completions");
+        chatRoute["credentialEnv"] = str("MW_MODEL_SECRET_"+provider);
+        chatRoute["model"] = str(go ? "deepseek-v4.1-flash" : provider=="MIMO" ? "mimo-v2.6-flash" : "deepseek-v4-flash");
         chatRoute["fixture"] = JsonValue(false);
-        chatRoute["openCodeGo"] = JsonValue(true);
+        chatRoute["openCodeGo"] = JsonValue(go);
         chatRoute["maxOutput"] = number(512);
         chatRoute["timeoutMs"] = number(90000);
         chatRoute["idleMs"] = number(45000);
@@ -594,7 +600,7 @@ void ModelTest::sseTransport()
     plan["foreign"].scope="wsB";
     plan["client"].bindings.insert("isolated",Binding{"model.sse@1","isolated",{},std::nullopt,true});
     const QStringList args{"--profiles="+config.fileName(),"--profiles-sha256="+QString::fromLatin1(hash)};
-    bus.setDemandProgram("sse",executable("mw_sse_gateway"),args,{"stream"},{"MW_MODEL_SECRET_C04A_TLS","MW_MODEL_SECRET_OPENCODE_GO"});
+    bus.setDemandProgram("sse",executable("mw_sse_gateway"),args,{"stream"},{"MW_MODEL_SECRET_C04A_TLS",online ? "MW_MODEL_SECRET_"+provider : QStringLiteral("MW_MODEL_SECRET_OPENCODE_GO")});
     bus.setDemandProgram("isolated",executable("mw_sse_gateway"),args,{"stream"});
     Caller first, other, foreign;
     PluginHost primary(first,{{},{"sse","isolated","chat"},{},{}},[](const JsonValue &){return true;},[](int){});
@@ -721,13 +727,13 @@ void ModelTest::sseTransport()
     const auto followup = chatMessage("user",QString::fromUtf8(u8"刚才那只猫叫什么？只回复名字。"));
     const auto chatCall = [&](Outcome &answer,JsonValue::Array input) {
         return first.context->call("chat","generate",object({{"turnId",str("turn")},{"messages",JsonValue(std::move(input))}}),
-            [&answer](Result<JsonValue> result) { ++answer.terminals; answer.value = std::move(result); },go ? 95000 : 8000,{},
+            [&answer](Result<JsonValue> result) { ++answer.terminals; answer.value = std::move(result); },online ? 95000 : 8000,{},
             [&answer](quint64,const JsonValue &part) { if (const auto *text = string(part,"text")) answer.chunks << *text; });
     };
     behavior = Chat;
     QString previous;
     const auto fact = QString::fromUtf8(u8"小橘");
-    const int replyWaitMs = go ? 100000 : 10000;
+    const int replyWaitMs = online ? 100000 : 10000;
     for (int round=0; round<2; ++round) {
         Outcome answer;
         QElapsedTimer clock;
@@ -743,9 +749,9 @@ void ModelTest::sseTransport()
         QVERIFY(finish && *finish == "stop");
         previous = answer.chunks.join("");
         QVERIFY(previous.contains(fact) && !previous.contains("hidden"));
-        qInfo() << "C04b" << (go ? "OpenCode Go" : "fixture") << "round" << round+1 << "ms" << clock.elapsed();
+        qInfo() << "C04b" << (online ? provider : "fixture") << "round" << round+1 << "ms" << clock.elapsed();
     }
-    if (!go) {
+    if (!online) {
         QCOMPARE(histories.size(),2);
         const auto &history = *histories.back().array();
         QCOMPARE(history.size(),size_t(3));

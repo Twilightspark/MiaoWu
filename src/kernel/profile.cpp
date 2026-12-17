@@ -253,7 +253,8 @@ int runProfile(const QString &name, const QByteArray &digest, bool check)
         return 3;
     }
     const auto config = QJsonDocument::fromJson(bytes).object();
-    if (config.value("mode").toString() != (check ? "check" : "installed"))
+    const bool interactiveCheck=check && config.value("mode").toString()=="interactive-check";
+    if (!interactiveCheck && config.value("mode").toString() != (check ? "check" : "installed"))
         return 3;
     QCoreApplication::setApplicationName(QStringLiteral("MiaoWu"));
     const auto user = check ? root+"/check-data" : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -300,7 +301,7 @@ int runProfile(const QString &name, const QByteArray &digest, bool check)
         std::printf("activated epoch %llu\n",static_cast<unsigned long long>(epoch));
         std::fflush(stdout);
         ready = true;
-        if (!check)
+        if (!check || interactiveCheck)
             return;
         if (!firstEpoch) {
             firstEpoch = epoch;
@@ -311,7 +312,7 @@ int runProfile(const QString &name, const QByteArray &digest, bool check)
     });
     QObject::connect(&bus,&GenerationController::peerUnavailable,app,[&](const QString &slot) {
         if (slot == plan->entry) {
-            failed = check || !ready;
+            failed = (check && !interactiveCheck) || !ready;
             bus.stop();
         }
     });
@@ -340,7 +341,7 @@ int runProfile(const QString &name, const QByteArray &digest, bool check)
     if (failed)
         return 1;
     if (check)
-        QTimer::singleShot(30000,app,[&] { failed = true; bus.stop(); });
+        QTimer::singleShot(interactiveCheck ? 360000 : 30000,app,[&] { failed = true; bus.stop(); });
     return app->exec();
 }
 } // namespace mw::kernel

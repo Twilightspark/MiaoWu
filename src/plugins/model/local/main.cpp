@@ -75,9 +75,16 @@ public:
     }
     ~Engine()
     {
+        cache_.reset();
         model_.reset();
         if (supported_)
             llama_backend_free();
+    }
+
+    void invalidate()
+    {
+        cache_.reset();
+        previous_.clear();
     }
 
     Result<void> infer(const JsonValue::Array &messages,Abort &abort,const Fragment &fragment)
@@ -110,17 +117,29 @@ public:
         }
         for (const auto &entry : encoded)
             chat.push_back({entry.first.constData(),entry.second.constData()});
-        const auto length = llama_chat_apply_template(templ,chat.data(),chat.size(),true,nullptr,0);
-        if (length <= 0 || length > int(bodyLimit)*2)
-            return Error{ErrorCode::Unsupported,"Cannot format model chat template"};
-        QByteArray prompt(length+1, '\0');
-        if (llama_chat_apply_template(templ,chat.data(),chat.size(),true,prompt.data(),prompt.size()) != length)
-            return Error{ErrorCode::Internal,"Cannot format model prompt"};
         const auto *vocab = llama_model_get_vocab(model_.get());
         std::vector<llama_token> tokens(contextSize-maxGenerated);
-        const auto count = llama_tokenize(vocab,prompt.constData(),length,tokens.data(),tokens.size(),true,true);
-        if (count <= 0)
-            return Error{ErrorCode::Invalid,"Local model window exceeded or tokenization failed"};
+        int count=0;
+        for (;;) {
+            const auto length=llama_chat_apply_template(templ,chat.data(),chat.size(),true,nullptr,0);
+            if (length<=0 || length>int(bodyLimit)*2)
+                return Error{ErrorCode::Unsupported,"Cannot format model chat template"};
+            QByteArray prompt(length+1,'\0');
+            if (llama_chat_apply_template(templ,chat.data(),chat.size(),true,prompt.data(),prompt.size())!=length)
+                return Error{ErrorCode::Internal,"Cannot format model prompt"};
+            count=llama_tokenize(vocab,prompt.constData(),length,tokens.data(),tokens.size(),true,true);
+            if (count>0)
+                break;
+            // Remove only whole historical exchanges. Keep the summary and the current input.
+            auto pair=chat.begin();
+            while (pair+1<chat.end() && !(QByteArray(pair->role)=="user" &&
+                                           QByteArray((pair+1)->role)=="assistant"))
+                ++pair;
+            if (pair+1>=chat.end()-1 || abort.stopped())
+                return abort.stopped() ? abort.error() : Error{ErrorCode::Invalid,"Local model window exceeded"};
+            chat.erase(pair,pair+2);
+        }
+        tokens.resize(count);
         if (abort.stopped())
             return abort.error();
 
@@ -130,14 +149,27 @@ public:
         params.n_ubatch = 128;
         params.n_threads = qBound(1,QThread::idealThreadCount(),4);
         params.n_threads_batch = params.n_threads;
-        const std::unique_ptr<llama_context,decltype(&llama_free)> context(
-            llama_init_from_model(model_.get(),params),llama_free);
+        auto context=std::move(cache_);
+        int prefix=0;
+        if (context) {
+            while (prefix<count && prefix<int(previous_.size()) && tokens[prefix]==previous_[prefix])
+                ++prefix;
+        } else {
+            context.reset(llama_init_from_model(model_.get(),params));
+        }
         if (!context)
             return Error{ErrorCode::Unavailable,"Cannot allocate local model context"};
+        int reused=qMin(prefix,count-1);
+        if (!reused || !llama_kv_cache_seq_rm(context.get(),-1,reused,-1)) {
+            llama_kv_cache_clear(context.get());
+            reused=0;
+        }
+        std::fprintf(stderr,"local-model: prefix_tokens=%d reused_tokens=%d dropped_pairs=%zu\n",
+                     prefix,reused,(messages.size()-chat.size())/2);
         llama_set_abort_callback(context.get(),[](void *state) {
             return static_cast<Abort *>(state)->stopped();
         },&abort);
-        for (int offset=0; offset<count; offset+=int(params.n_batch)) {
+        for (int offset=reused; offset<count; offset+=int(params.n_batch)) {
             const auto length = qMin(count-offset,int(params.n_batch));
             if (llama_decode(context.get(),llama_batch_get_one(tokens.data()+offset,length)) != 0)
                 return abort.stopped() ? abort.error() : Error{ErrorCode::Internal,"Local prompt evaluation failed"};
@@ -159,6 +191,9 @@ public:
                     return Error{ErrorCode::Protocol,"Local model returned incomplete text"};
                 std::fprintf(stderr,"local-model: prompt_tokens=%d output_tokens=%d first_ms=%lld total_ms=%lld\n",
                              count,i,static_cast<long long>(firstMs),static_cast<long long>(elapsed.elapsed()));
+                llama_set_abort_callback(context.get(),nullptr,nullptr);
+                previous_=std::move(tokens);
+                cache_=std::move(context);
                 return std::monostate{};
             }
             QByteArray piece(256,'\0');
@@ -222,6 +257,8 @@ private:
     QString weights_;
     const bool supported_;
     std::unique_ptr<llama_model,decltype(&llama_model_free)> model_{nullptr,llama_model_free};
+    std::unique_ptr<llama_context,decltype(&llama_free)> cache_{nullptr,llama_free};
+    std::vector<llama_token> previous_;
 };
 
 class Provider final : public Plugin {
@@ -265,6 +302,7 @@ public:
     void deactivate(StopReason) override
     {
         stop();
+        engine_.invalidate();
         method_.reset();
         disconnect_.reset();
     }
@@ -284,6 +322,11 @@ private:
             bytes->size() > bodyLimit || !messages || !messages->array() || messages->array()->empty()) {
             reply.error(ErrorCode::Invalid,"Invalid local model request");
             return;
+        }
+        if (scope_!=invoke.scope || caller_!=invoke.caller) {
+            engine_.invalidate();
+            scope_=invoke.scope;
+            caller_=invoke.caller;
         }
         job_ = std::make_shared<Job>(invoke,reply);
         try {
@@ -350,13 +393,14 @@ private:
     }
 
     Engine engine_;
+    QString scope_,caller_;
     QTimer timer_;
     std::optional<Handle> method_, disconnect_;
     std::shared_ptr<Job> job_;
     std::thread worker_;
 };
 
-int probe(const QString &weights)
+int probe(const QString &weights,bool longWindow)
 {
     Engine model(weights);
     JsonValue::Array history{
@@ -376,6 +420,13 @@ int probe(const QString &weights)
     };
     if (!generate())
         return 1;
+    if (longWindow) {
+        for (int i=0;i<2;++i) {
+            history.insert(history.begin(),message("assistant","OK"));
+            history.insert(history.begin(),message("user",QStringLiteral(" 1234").repeated(2100)));
+        }
+        model.invalidate();
+    }
     history.push_back(message("user",QString::fromUtf8(u8"刚才我说猫叫什么？只回复名字。")));
     if (!generate())
         return 1;
@@ -388,13 +439,13 @@ int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
     const auto args = app.arguments().mid(1);
-    const bool diagnostics = args.size() == 2 && args.first() == "--probe";
+    const bool diagnostics = args.size() == 2 && (args.first()=="--probe" || args.first()=="--probe-window");
     llama_log_set([](ggml_log_level level,const char *text,void *verbose) {
         if (verbose && level >= GGML_LOG_LEVEL_WARN)
             std::fputs(text,stderr);
     },diagnostics ? &app : nullptr);
-    if (args.size() == 2 && args.first() == "--probe")
-        return probe(QFileInfo(args.last()).absoluteFilePath());
+    if (diagnostics)
+        return probe(QFileInfo(args.last()).absoluteFilePath(),args.first()=="--probe-window");
     if (args.size() != 1 || !args.first().startsWith("--weights=") ||
         !QFileInfo(args.first().mid(10)).isAbsolute())
         return 2;
