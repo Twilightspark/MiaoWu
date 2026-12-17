@@ -98,6 +98,50 @@ struct Controller::Runtime {
         return id;
     }
 
+    void recoverJournal()
+    {
+        call("taskWrite","recover",object(),[this](Result<JsonValue> result) {
+            const auto *error = std::get_if<Error>(&result);
+            if (!error) {
+                ready = true;
+                return;
+            }
+            // A startup peer may see the binding before demand activation is available.
+            if (error->code == ErrorCode::Unavailable || error->code == ErrorCode::Busy)
+                QTimer::singleShot(500,[this,current = epoch,live = std::weak_ptr<int>(alive)] {
+                    if (!live.expired() && epoch == current && !ready)
+                        recoverJournal();
+                });
+        });
+    }
+
+    void dispatchControl(const QString &method,const InvokeContext &invoke,const JsonValue &params,
+                         const Responder &out,int remaining)
+    {
+        if (invoke.cancelled())
+            return;
+        if (ready) {
+            if (method == "start")
+                begin(params,out);
+            else
+                control(method,params,out);
+            return;
+        }
+        if (remaining <= 0) {
+            out.error(ErrorCode::Unavailable,"Task journal is recovering");
+            return;
+        }
+        // A fast desktop can submit before the first successful recovery.
+        QTimer::singleShot(100,[this,current = epoch,live = std::weak_ptr<int>(alive),
+                                method,invoke,params,out,remaining] {
+            if (live.expired() || current != epoch) {
+                out.error(ErrorCode::Unavailable,"Task binding changed");
+                return;
+            }
+            dispatchControl(method,invoke,params,out,remaining-1);
+        });
+    }
+
     Result<void> activate()
     {
         for (const QString method : {"start","stop","resume"}) {
@@ -106,14 +150,7 @@ struct Controller::Runtime {
                     out.error(ErrorCode::Denied,"Work control is outside the project grant");
                     return;
                 }
-                if (!ready) {
-                    out.error(ErrorCode::Unavailable,"Task journal is recovering");
-                    return;
-                }
-                if (method == "start")
-                    begin(params,out);
-                else
-                    control(method,params,out);
+                dispatchControl(method,invoke,params,out,qMin(20,invoke.timeoutMs/100));
             });
             if (const auto *error = std::get_if<Error>(&registration))
                 return *error;
@@ -126,7 +163,7 @@ struct Controller::Runtime {
         handles.push_back(context.watch("taskWrite",[this](bool bound) {
             reset();
             if (bound)
-                call("taskWrite","recover",object(),[this](Result<JsonValue> value) { ready = std::holds_alternative<JsonValue>(value); });
+                recoverJournal();
         }));
         return std::monostate{};
     }

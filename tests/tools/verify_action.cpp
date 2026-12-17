@@ -447,11 +447,11 @@ void Test::interruptions()
             QTRY_VERIFY(errorCode(submitted,ErrorCode::UnknownOutcome));
         } else if (point != "window")
             QTRY_VERIFY(rig.observer.reached);
-        if (point != "failedAudit") {
-            rig.request("get",lookup("op1"),query);
-            QTRY_VERIFY(query);
-            QVERIFY(!stateOf(query).isEmpty());
-        }
+        rig.request("get",lookup("op1"),query);
+        QTRY_VERIFY(query);
+        QVERIFY(!stateOf(query).isEmpty());
+        if (point == "failedAudit")
+            QCOMPARE(stateOf(query),QString("needsReview"));
         QCOMPARE(rig.observer.reads,reads);
         if (point == "busExit") {
             rig.supervisor.terminate("system.bus");

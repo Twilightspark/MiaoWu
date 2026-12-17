@@ -40,6 +40,7 @@ private:
     QString page_ = "0",next_ = "0",eventNext_ = "0",evidence_;
     Json current_;
     Json::Array rows_;
+    bool listLoaded_ = false;
     quint64 epoch_ = 0,selectEpoch_ = 0;
     Call call_;
     Changed changed_;

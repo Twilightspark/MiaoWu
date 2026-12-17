@@ -90,6 +90,8 @@ QString TaskPanel::mountKey() const
 
 QString TaskPanel::listing() const
 {
+    if (!listLoaded_)
+        return {};
     if (rows_.empty())
         return zh(u8"此会话暂无任务。分支继承的任务号可在历史中查看。");
     QStringList entries;
@@ -167,7 +169,7 @@ void TaskPanel::changeSession(const QString &session)
     ++epoch_;
     ++selectEpoch_;
     poll_.stop();
-    visible_ = listBusy_ = getBusy_ = controlBusy_ = more_ = eventMore_ = false;
+    visible_ = listLoaded_ = listBusy_ = getBusy_ = controlBusy_ = more_ = eventMore_ = false;
     session_ = session;
     goal_ = goalRef_ = focus_ = status_ = evidence_ = QString{};
     page_ = next_ = eventNext_ = "0";
@@ -187,7 +189,7 @@ void TaskPanel::open()
 {
     ++epoch_;
     visible_ = true;
-    listBusy_ = getBusy_ = controlBusy_ = false;
+    listLoaded_ = listBusy_ = getBusy_ = controlBusy_ = false;
     poll_.start();
     list();
     inspect();
@@ -209,6 +211,7 @@ void TaskPanel::list()
             if (!items || !items->array() || items->array()->size() > 5 || !more || !more->boolean() ||
                 !task::cursor(*value,"next")) {
                 rows_.clear();
+                listLoaded_ = more_ = false;
                 status_ = zh(u8"任务列表暂不可用。");
                 changed_();
                 return;
@@ -216,6 +219,7 @@ void TaskPanel::list()
             if (status_ == zh(u8"任务列表暂不可用。"))
                 status_.clear();
             rows_.clear();
+            listLoaded_ = true;
             for (const auto &item : *items->array())
                 if (matching(item,session_))
                     rows_.push_back(item);
@@ -329,6 +333,8 @@ void TaskPanel::start()
                 list();
             } else {
                 status_ = zh(u8"任务未确认，请用同一提问重试受理。");
+                if (const auto *error = std::get_if<Error>(&result))
+                    status_ += " "+QString::fromLatin1(errorCodeName(error->code));
                 changed_();
             }
         });

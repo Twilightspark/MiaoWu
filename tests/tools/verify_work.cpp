@@ -6,6 +6,8 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
 #include <QSaveFile>
@@ -99,11 +101,11 @@ public:
                     QByteArray output;
                     if (mode == Prose)
                         output = answer("{\"name\":\"readSnapshot\",\"resourceId\":\"quarter\"}");
-                    else if (mode == CompleteTask)
+                    else if (mode == CompleteTask && field(*value,"tools"))
                         output = answer(QString::fromUtf8(u8"已核对上一阶段的计划和本轮处理范围。"));
                     else if (mode == Loop || field(*value,"tools"))
                         output = proposal();
-                    else if (mode == Task)
+                    else if (mode == Task || mode == CompleteTask)
                         output = answer(QString::fromUtf8(u8"先确认所选资料，再核对第二行。"));
                     else
                         output = answer(finalText);
@@ -230,56 +232,111 @@ void WorkTest::nativeTaskView()
     const auto *desktop = slotTable ? field(*slotTable,"desktop") : nullptr;
     const auto workspace = desktop ? string(*desktop,"scope") : QString{};
     QVERIFY(id(workspace));
-    const auto controls = package.filePath("check-data/profiles/f06-check/controls/"+workspace);
-    const auto pageCommand = controls+".page-test", match = controls+".page-match";
-    QVERIFY(!QFile::exists(controls+".ready"));
-    QProcess launcher;
-    launcher.setWorkingDirectory(folder);
-    launcher.setProcessChannelMode(QProcess::MergedChannels);
-    launcher.start(package.filePath(
-#ifdef Q_OS_WIN
-        "MiaoWu.exe"
-#else
-        "MiaoWu"
-#endif
-    ),{"--check-profile","f06-check",hash(bytes)});
-    QVERIFY(launcher.waitForStarted(7000));
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(controls+".ready"),15000);
     const auto write = [](const QString &path,const QByteArray &data) {
         QSaveFile file(path);
         return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
     };
-    const auto seen = [&](const QByteArray &expected) {
-        QFile file(match);
-        return file.open(QIODevice::ReadOnly) && file.readAll() == expected;
+    Endpoint endpoint;
+    QVERIFY(endpoint.listen(QHostAddress::LocalHost));
+    QFile routes(package.filePath("model-routes.json"));
+    QVERIFY(routes.open(QIODevice::ReadOnly));
+    auto route = QJsonDocument::fromJson(routes.readAll()).object().value("f04route").toObject();
+    route["fixture"] = true;
+    route["credentialEnv"] = "";
+    route["endpoint"] = QString("http://127.0.0.1:%1/chat/completions").arg(endpoint.serverPort());
+    const auto local = QJsonDocument(QJsonObject{{"f04route",route}}).toJson();
+    QVERIFY(write(package.filePath("native-routes.json"),local));
+    QFile previous(package.filePath("profile-f04-work.json"));
+    QVERIFY(previous.open(QIODevice::ReadOnly));
+    const auto baseline = QJsonDocument::fromJson(previous.readAll()).object();
+    const auto native = QJsonDocument::fromJson(bytes).object();
+    QByteArray log;
+    const auto exercise = [&](bool tasks,bool restored) {
+        const QString name = tasks ? "f06-native" : "f04-native";
+        auto config = tasks ? native : baseline;
+        config["mode"] = "interactive-check";
+        auto packages = config["packages"].toObject();
+        packages["desktop"] = native.value("packages").toObject().value("desktop");
+        auto gateway = packages["gateway"].toObject();
+        gateway.remove("secretEnv");
+        auto options = gateway["options"].toObject();
+        options["profiles"] = QJsonObject{{"type","resource-file"},{"value","native-routes.json"}};
+        options["profiles-sha256"] = QJsonObject{{"type","literal"},{"value",hash(local)}};
+        gateway["options"] = options;
+        packages["gateway"] = gateway;
+        config["packages"] = packages;
+        const auto data = QJsonDocument(config).toJson();
+        QVERIFY(write(package.filePath("profile-"+name+".json"),data));
+        const auto controls = package.filePath("check-data/profiles/"+name+"/controls/"+workspace);
+        if (restored) {
+            QVERIFY(QFile::remove(controls+".command-close"));
+            QVERIFY(QFile::remove(controls+".ready"));
+            QVERIFY(QFile::remove(controls+".page-match"));
+        }
+        const auto pageCommand = controls+".page-test", match = controls+".page-match";
+        QVERIFY(!QFile::exists(controls+".ready"));
+        QProcess launcher;
+        launcher.setWorkingDirectory(folder);
+        launcher.setProcessChannelMode(QProcess::MergedChannels);
+        launcher.start(package.filePath(
+#ifdef Q_OS_WIN
+            "MiaoWu.exe"
+#else
+            "MiaoWu"
+#endif
+        ),{"--check-profile",name,hash(data)});
+        QVERIFY(launcher.waitForStarted(7000));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(controls+".ready"),15000);
+        const auto seen = [&](const QByteArray &expected) {
+            QFile file(match);
+            return file.open(QIODevice::ReadOnly) && file.readAll() == expected;
+        };
+        const auto command = [&](const QByteArray &expected) {
+            QVERIFY(write(pageCommand,expected));
+            QTRY_VERIFY2_WITH_TIMEOUT(seen(expected),expected.constData(),10000);
+        };
+        const auto question = tasks ? "FM1-task" : "FM1-baseline";
+        if (!restored) {
+            endpoint.mode = Endpoint::Prose;
+            command(QByteArray("input|page|message|send|")+question);
+            command(u8"observe|page|status|已保存");
+        }
+        command(QByteArray("observe|page|history|")+question);
+        if (tasks) {
+            command("input|page|message|taskOpen|");
+            if (!restored) {
+                command(u8"observe|page|taskList|暂无任务");
+                endpoint.mode = Endpoint::CompleteTask;
+                command("input|page|message|taskStart|");
+            }
+            command(u8"observe|page|taskDetail|已完成");
+            command(u8"observe|page|taskDetail|已确认 2/2");
+            command("input|page|message|closeChat|");
+            QVERIFY(QFile::remove(pageCommand));
+            QVERIFY(QFile::remove(controls+".ready"));
+            QVERIFY(write(controls+".command-open","open"));
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(controls+".ready"),10000);
+            command("input|page|message|taskOpen|reopened");
+            command(u8"observe|page|taskDetail|已完成");
+        }
+        QVERIFY(QFile::remove(pageCommand));
+        QVERIFY(write(controls+".command-close","close"));
+        QVERIFY(launcher.waitForFinished(15000));
+        const auto output = launcher.readAll();
+        log += output;
+        QVERIFY(write(package.filePath("F06-native-profile.txt"),log));
+        QCOMPARE(launcher.exitStatus(),QProcess::NormalExit);
+        QCOMPARE(launcher.exitCode(),0);
+        QVERIFY(output.contains("activated epoch 1") && output.contains("stopped residual=0"));
+        qInfo() << name << "restored" << restored << "requests" << endpoint.bodies.size();
     };
-    const QByteArray open = "input|page|message|taskOpen|";
-    const QByteArray observe = "observe|page|taskSession|main";
-    const QByteArray close = "input|page|message|closeChat|";
-    QVERIFY(write(pageCommand,open));
-    QTRY_VERIFY_WITH_TIMEOUT(seen(open),10000);
-    QVERIFY(write(pageCommand,observe));
-    QTRY_VERIFY_WITH_TIMEOUT(seen(observe),10000);
-    QVERIFY(write(pageCommand,close));
-    QTRY_VERIFY_WITH_TIMEOUT(seen(close),10000);
-    QVERIFY(QFile::remove(pageCommand));
-    QVERIFY(QFile::remove(controls+".ready"));
-    QVERIFY(write(controls+".command-open","open"));
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(controls+".ready"),10000);
-    const auto reopen = open + "reopened";
-    QVERIFY(write(pageCommand,reopen));
-    QTRY_VERIFY_WITH_TIMEOUT(seen(reopen),10000);
-    QVERIFY(write(pageCommand,observe));
-    QTRY_VERIFY_WITH_TIMEOUT(seen(observe),10000);
-    QVERIFY(QFile::remove(pageCommand));
-    QVERIFY(write(controls+".command-close","close"));
-    QVERIFY(launcher.waitForFinished(15000));
-    const auto output = launcher.readAll();
-    QVERIFY(write(package.filePath("F06-native-profile.txt"),output));
-    QCOMPARE(launcher.exitStatus(),QProcess::NormalExit);
-    QCOMPARE(launcher.exitCode(),0);
-    QVERIFY(output.contains("activated epoch 1") && output.contains("stopped residual=0"));
-    qInfo() << "F06 native task pane opened, closed and reopened with unchanged workspace";
+    exercise(false,false);
+    QCOMPARE(endpoint.bodies.size(),1);
+    exercise(true,false);
+    QCOMPARE(endpoint.bodies.size(),4);
+    exercise(true,true);
+    exercise(false,true);
+    QCOMPARE(endpoint.bodies.size(),4);
 }
 
 void WorkTest::online()
@@ -765,8 +822,8 @@ void WorkTest::run(bool live,bool changedRoute,bool tasks)
         startTurn("deny-read");
         QTRY_VERIFY(prompt());
         approve(false);
-        QTRY_VERIFY(done());
-        QVERIFY(!ready());
+        // The preceding turn can still display both "saved" and its local preview.
+        QTRY_VERIFY(done() && !ready() && desktop.labels.value("history").contains("deny-read"));
         QCOMPARE(endpoint.bodies.size(),3);
         startTurn("deny-send");
         QTRY_VERIFY(prompt());

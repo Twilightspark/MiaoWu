@@ -66,6 +66,8 @@ def package(base, approval, binaries, output, workspace, source, tls=None, qt_te
         for key in ("desktop", "chat"):
             rows[key]["options"]["workspace"] = options(workspace=workspace)["workspace"]
         chat = rows["chat"]
+        # Work grants bind the caller instance to the chat slot at startup.
+        chat["manifest"]["activation"] = "startup"
         chat["options"].update(options(work="on", model="DeepSeek-v4-flash"))
         shutil.copy2(binaries / chat["manifest"]["entry"], stage / chat["manifest"]["entry"])
         chat["sha256"] = sha(stage / chat["manifest"]["entry"])
