@@ -1,4 +1,4 @@
-find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test Widgets)
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test Widgets Network)
 add_executable(test_tool test_tool.cpp)
 set_target_properties(test_tool PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 target_link_libraries(test_tool PRIVATE mw_bus_controller mw_approval mw_surface Qt5::Test)
@@ -7,7 +7,45 @@ set(tool_env "QT_QPA_PLATFORM=offscreen;MW_TEST_BUS=$<TARGET_FILE:mw_system_bus>
 add_test(NAME tool_contract COMMAND test_tool -o "${PROJECT_BINARY_DIR}/test-reports/tool_contract.txt,txt")
 set_tests_properties(tool_contract PROPERTIES TIMEOUT 180
     WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports" ENVIRONMENT "${tool_env}")
+
+add_executable(verify_snapshot verify_snapshot.cpp)
+set_target_properties(verify_snapshot PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(verify_snapshot PRIVATE mw_bus_controller mw_sdk Qt5::Test)
+if(WIN32)
+    target_compile_definitions(verify_snapshot PRIVATE _WIN32_WINNT=0x0601)
+endif()
+add_dependencies(verify_snapshot mw_tool_snapshot mw_system_bus)
+add_test(NAME snapshot_contract COMMAND verify_snapshot -o "${PROJECT_BINARY_DIR}/test-reports/snapshot_contract.txt,txt")
+set_tests_properties(snapshot_contract PROPERTIES TIMEOUT 180
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports")
+
+add_executable(verify_action verify_action.cpp)
+set_target_properties(verify_action PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(verify_action PRIVATE mw_bus_controller mw_action_approval Qt5::Test)
+add_dependencies(verify_action mw_tool_snapshot mw_tool_action mw_action_journal mw_ui_action_approval mw_system_bus)
+add_test(NAME action_contract COMMAND verify_action -o "${PROJECT_BINARY_DIR}/test-reports/action_contract.txt,txt")
+set_tests_properties(action_contract PROPERTIES TIMEOUT 180
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_executable(verify_work verify_work.cpp)
+set_target_properties(verify_work PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(verify_work PRIVATE mw_bus_controller mw_action_approval Qt5::Test Qt5::Network)
+add_dependencies(verify_work mw_tool_snapshot mw_tool_action mw_action_journal mw_ui_action_approval mw_system_bus
+                 mw_ui_chat mw_agent_work mw_model_openai_chat mw_sse_gateway mw_storage_session mw_storage_context
+                 mw_storage_task mw_project)
+add_test(NAME work_contract COMMAND verify_work protocol routeChange taskViews -o "${PROJECT_BINARY_DIR}/test-reports/work_contract.txt,txt")
+set_tests_properties(work_contract PROPERTIES TIMEOUT 180
+    WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_executable(verify_tasks verify_tasks.cpp)
+set_target_properties(verify_tasks PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(verify_tasks PRIVATE mw_bus_controller mw_sdk Qt5::Test)
+add_dependencies(verify_tasks mw_storage_task mw_agent_work mw_system_bus mw_storage_session)
+add_test(NAME task_contract COMMAND verify_tasks -o "${PROJECT_BINARY_DIR}/test-reports/task_contract.txt,txt")
+set_tests_properties(task_contract PROPERTIES TIMEOUT 180 WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/test-reports")
 if(TARGET mw_process_guard)
+    add_dependencies(verify_snapshot mw_process_guard)
+    add_dependencies(verify_action mw_process_guard)
+    add_dependencies(verify_work mw_process_guard)
+    add_dependencies(verify_tasks mw_process_guard)
     add_dependencies(test_tool mw_process_guard)
     if(WIN32)
         add_test(NAME tool_legacy COMMAND test_tool -o "${PROJECT_BINARY_DIR}/test-reports/tool_legacy.txt,txt")

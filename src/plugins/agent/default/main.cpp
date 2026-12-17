@@ -1,9 +1,15 @@
 #include "plugins/model/stream_contract.h"
+#include "contracts/model_share.h"
+#ifdef MW_AGENT_WORK
+#include "contracts/task.h"
+#include "plugins/agent/work/controller.h"
+#endif
 #include "sdk/plugin_host.h"
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QMap>
 #include <QTimer>
+#include <QUuid>
 #include <functional>
 #include <vector>
 
@@ -20,6 +26,12 @@ QString get(const JsonValue &data,const QString &key)
 }
 
 class Agent final : public Plugin {
+public:
+    struct ProjectWork {
+        QString client, resource, sha;
+        bool tasks = false, taskRead = false;
+    };
+private:
     struct Exchange {
         QString user,assistant;
         quint64 completedAt;
@@ -36,12 +48,14 @@ class Agent final : public Plugin {
         std::optional<Request> request;
         quint64 step = 0;
         bool userAttempted = false, userConfirmed = false, terminal = false;
+        QString actionId, callId;
+        bool waitingForSelection = false;
     };
     using Work = std::shared_ptr<Turn>;
     using Done = std::function<void(const Work &,Result<JsonValue>)>;
 public:
-    explicit Agent(QString workspace,QString skill,bool context)
-        : workspace_(std::move(workspace)),skill_(std::move(skill)),compact_(context)
+    explicit Agent(QString workspace,QString skill,bool context,std::optional<ProjectWork> project = {})
+        : workspace_(std::move(workspace)),skill_(std::move(skill)),compact_(context),project_(std::move(project))
     {
         timer_.setInterval(25);
         QObject::connect(&timer_,&QTimer::timeout,&timer_,[this] {
@@ -69,13 +83,43 @@ public:
         if (const auto *error = std::get_if<Error>(&send))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(send)));
+        if (project_) {
+            auto select = context.provide(mw::share::controlService,"select",
+                [this](InvokeContext &invoke,const JsonValue &args,Responder &reply) { selectLine(invoke,args,reply); });
+            if (const auto *error = std::get_if<Error>(&select))
+                return *error;
+            handles_.push_back(std::get<Handle>(std::move(select)));
+            for (const QString alias : {"actions","plan"})
+                handles_.push_back(context.watch(alias,[this](bool available) {
+                    if (!available)
+                        for (const auto &work : active_.values())
+                            if (work->userConfirmed && !work->terminal)
+                                end(work,"cancelled",{},ErrorCode::Denied);
+                }));
+        }
         auto disconnected = context.onDisconnect([this] { clear(); });
         if (const auto *error = std::get_if<Error>(&disconnected))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(disconnected)));
+#ifdef MW_AGENT_WORK
+        if (project_ && project_->tasks) {
+            taskControl_ = std::make_unique<mw::work::Controller>(context,workspace_,project_->client,[this](const QString &session) {
+                return active_.contains(workspace_+"/"+session);
+            },project_->taskRead ? project_->resource : QString{},project_->taskRead ? project_->sha : QString{});
+            return taskControl_->activate();
+        }
+#endif
         return std::monostate{};
     }
-    void deactivate(StopReason) override { clear(); handles_.clear(); context_ = nullptr; }
+    void deactivate(StopReason) override
+    {
+#ifdef MW_AGENT_WORK
+        taskControl_.reset();
+#endif
+        clear();
+        handles_.clear();
+        context_ = nullptr;
+    }
 
 private:
     static QString key(const Work &work) { return work->invoke.scope+"/"+work->session; }
@@ -128,12 +172,13 @@ private:
     }
     void begin(InvokeContext &invoke,const JsonValue &args,Responder &reply)
     {
-        if (invoke.scope != workspace_) {
+        if (invoke.scope != workspace_ || (project_ && invoke.caller != project_->client)) {
             reply.error(ErrorCode::Denied,"Agent belongs to another workspace");
             return;
         }
         const auto session = get(args,"sessionId"), turn = get(args,"turnId"), text = get(args,"text");
         if (!exact(args,3) || !id(session) || !id(turn) || turn.size() > 80 ||
+            (project_ && (!mw::action::id(turn) || !mw::action::id(session))) ||
             text.isEmpty() || text.toUtf8().size() > 4096) {
             reply.error(ErrorCode::Invalid,"Invalid conversation turn");
             return;
@@ -142,6 +187,12 @@ private:
             reply.error(ErrorCode::Busy,"Session already has a running turn");
             return;
         }
+#ifdef MW_AGENT_WORK
+        if (taskControl_ && taskControl_->accepting(session)) {
+            reply.error(ErrorCode::Busy,"Session is accepting a task");
+            return;
+        }
+#endif
         auto work = std::make_shared<Turn>(Turn{invoke,reply,QDeadlineTimer(invoke.timeoutMs),session,turn,text});
         active_.insert(key(work),work);
         if (!timer_.isActive())
@@ -213,7 +264,10 @@ private:
                     [this](const Work &turn,const QString &seq) {
                         turn->cursor = seq;
                         turn->userConfirmed = true;
-                        withContext(turn);
+                        if (project_)
+                            propose(turn);
+                        else
+                            withContext(turn);
                     });
             }
         });
@@ -312,6 +366,144 @@ private:
                 state->summary=*summary;
                 state->compactedThrough=through;
                 withSkill(state);
+            });
+    }
+    void projectError(const Work &work,ErrorCode code)
+    {
+        const bool cancelled = code == ErrorCode::Cancelled || code == ErrorCode::Timeout || work->invoke.cancelled();
+        end(work,cancelled ? "cancelled" : "failed",{},code);
+    }
+    void localFinish(const Work &work,const QString &text,const QString &status)
+    {
+        if (work->invoke.cancelled() || !work->reply.chunk(obj({{"text",str(text)}}))) {
+            projectError(work,ErrorCode::Cancelled);
+            return;
+        }
+        end(work,"assistant",status,ErrorCode::Internal);
+    }
+    void propose(const Work &work)
+    {
+        const JsonValue message = obj({{"role",str("user")},{"text",str(work->text)}});
+        const JsonValue tool = obj({{"name",str(snapshotTool)},
+            {"resourceIds",JsonValue(JsonValue::Array{str(project_->resource)})}});
+        call(work,"plan","step",obj({{"turnId",str(work->turn)},{"stepId",str("proposal")},
+            {"messages",JsonValue(JsonValue::Array{message})},{"tools",JsonValue(JsonValue::Array{tool})}}),
+            [this](const Work &state,Result<JsonValue> result) {
+                if (const auto *error = std::get_if<Error>(&result)) {
+                    projectError(state,error->code);
+                    return;
+                }
+                const auto &value = std::get<JsonValue>(result);
+                const auto text = get(value,"text");
+                if (exact(value,2) && get(value,"kind") == "answer" && !text.isEmpty() && text.toUtf8().size() <= textLimit) {
+                    localFinish(state,text,text);
+                    return;
+                }
+                const auto callId = get(value,"callId");
+                const auto *args = field(value,"arguments");
+                if (!exact(value,4) || get(value,"kind") != "proposal" || get(value,"name") != snapshotTool ||
+                    !vendorCallId(callId) || !args || !exact(*args,1) || get(*args,"resourceId") != project_->resource) {
+                    projectError(state,ErrorCode::Protocol);
+                    return;
+                }
+                state->callId = callId;
+                state->actionId = "read-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+                readSnapshot(state);
+            });
+    }
+    void readSnapshot(const Work &work)
+    {
+        call(work,"actions","submit",obj({{"operationId",str(work->actionId)},{"sessionId",str(work->session)},
+            {"turnId",str(work->turn)},{"stepId",str("proposal")},{"callId",str(work->callId)},
+            {"action",str(mw::action::operation)},{"args",obj({{"resourceId",str(project_->resource)},{"sha256",str(project_->sha)}})}}),
+            [this](const Work &state,Result<JsonValue> result) {
+                if (const auto *error = std::get_if<Error>(&result)) {
+                    projectError(state,error->code);
+                    return;
+                }
+                const auto &data = std::get<JsonValue>(result);
+                if (get(data,"operationId") != state->actionId) {
+                    projectError(state,ErrorCode::Protocol);
+                    return;
+                }
+                const auto phase = get(data,"state");
+                if (phase == "denied") {
+                    const auto status = QString::fromUtf8(u8"读取未获批准。");
+                    localFinish(state,status,status);
+                    return;
+                }
+                if (phase != "completed") {
+                    projectError(state,phase == "cancelled" ? ErrorCode::Cancelled : ErrorCode::UnknownOutcome);
+                    return;
+                }
+                showSnapshot(state);
+            });
+    }
+    void showSnapshot(const Work &work)
+    {
+        call(work,"actions","get",obj({{"operationId",str(work->actionId)}}),
+            [this](const Work &state,Result<JsonValue> result) {
+                const auto *value = std::get_if<JsonValue>(&result);
+                const auto *snapshot = value ? field(*value,"snapshot") : nullptr;
+                if (!value || get(*value,"state") != "completed" || !snapshot ||
+                    !mw::action::validSnapshot(*snapshot,state->actionId,project_->resource,project_->sha)) {
+                    projectError(state,ErrorCode::Unavailable);
+                    return;
+                }
+                if (state->invoke.cancelled() || !state->reply.chunk(obj({{"local",str(get(*snapshot,"text"))},
+                    {"resourceId",str(project_->resource)},{"sha256",str(project_->sha)},{"readId",str(state->actionId)}}))) {
+                    projectError(state,ErrorCode::Cancelled);
+                    return;
+                }
+                state->waitingForSelection = true;
+            });
+    }
+    void selectLine(const InvokeContext &invoke,const JsonValue &args,const Responder &reply)
+    {
+        if (invoke.scope != workspace_ || invoke.caller != project_->client) {
+            reply.error(ErrorCode::Denied,"Work selection outside project");
+            return;
+        }
+        const auto session = get(args,"sessionId"), turn = get(args,"turnId");
+        const auto work = active_.value(invoke.scope+"/"+session);
+        const auto *value = field(args,"line");
+        const auto line = value ? value->boundedInteger(0,4096) : std::nullopt;
+        if (!exact(args,3) || !line || !id(session) || !id(turn) || !work || work->turn != turn ||
+            !work->waitingForSelection || work->terminal || work->invoke.cancelled() || work->deadline.hasExpired()) {
+            reply.error(ErrorCode::Denied,"No current work selection");
+            return;
+        }
+        work->waitingForSelection = false;
+        if (!reply.result(obj({}))) {
+            projectError(work,ErrorCode::Cancelled);
+            return;
+        }
+        if (*line == 0) {
+            const auto status = QString::fromUtf8(u8"已保留为本地查看。");
+            localFinish(work,status,status);
+            return;
+        }
+        call(work,"actions","share",obj({{"readId",str(work->actionId)},{"sessionId",str(work->session)},
+            {"turnId",str(work->turn)},{"callId",str(work->callId)},{"line",JsonValue::fromInteger(*line)}}),
+            [this,line = *line](const Work &state,Result<JsonValue> result) {
+                if (const auto *error = std::get_if<Error>(&result)) {
+                    projectError(state,error->code);
+                    return;
+                }
+                const auto &data = std::get<JsonValue>(result);
+                const auto phase = get(data,"state");
+                if (phase == "denied") {
+                    localFinish(state,QString::fromUtf8(u8"外发未获批准，仍可在本地查看。"),
+                                QString::fromUtf8(u8"外发未获批准。"));
+                } else if (phase == "failed" && get(data,"reason") == "proposalLimit") {
+                    localFinish(state,QString::fromUtf8(u8"本轮最多执行一次提案，已达到上限。"),
+                                QString::fromUtf8(u8"已达到本轮提案上限。"));
+                } else if (phase == "completed" && !get(data,"text").isEmpty()) {
+                    const auto citation = QString::fromUtf8(u8"\n来源 %1 · 第 %2 行").arg(project_->resource,QString::number(line));
+                    localFinish(state,get(data,"text")+citation,QString::fromUtf8(u8"本轮已完成一次批准的资料回送。"));
+                } else {
+                    projectError(state,phase == "cancelled" ? ErrorCode::Cancelled : ErrorCode::UnknownOutcome);
+                }
             });
     }
     void withSkill(const Work &work)
@@ -416,6 +608,10 @@ private:
     }
     QString workspace_, skill_;
     bool compact_;
+    std::optional<ProjectWork> project_;
+#ifdef MW_AGENT_WORK
+    std::unique_ptr<mw::work::Controller> taskControl_;
+#endif
     Context *context_ = nullptr;
     QMap<QString,Work> active_;
     QTimer timer_;
@@ -426,6 +622,28 @@ private:
 int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
+#ifdef MW_AGENT_WORK
+    QSet<QString> keys{"workspace","client","resource","digest"};
+    const bool tasks = app.arguments().size() >= 6;
+    const bool taskRead = app.arguments().size() == 7;
+    if (tasks)
+        keys.insert("tasks");
+    if (taskRead)
+        keys.insert("task-read");
+    const auto args = mw::action::options(app.arguments(),keys);
+    if (!args || !id(args->value("workspace")) || !id(args->value("client")) ||
+        !resourceId(args->value("resource")) || !mw::action::digest(args->value("digest")) ||
+        (tasks && args->value("tasks") != "on") || (taskRead && args->value("task-read") != "on"))
+        return 2;
+    Agent agent(args->value("workspace"),{},false,
+        Agent::ProjectWork{args->value("client"),args->value("resource"),args->value("digest"),tasks,taskRead});
+    QSet<QString> provides{"agent.run@1",mw::share::controlService}, calls{"read","write","plan","actions"};
+    if (tasks) {
+        provides.insert(mw::task::controlService);
+        calls.unite({"taskRead","taskWrite"});
+    }
+    return runPlugin(agent,{provides,calls,{},{}});
+#else
     QString workspace,skill;
     bool context=false;
     for (const auto &argument : app.arguments().mid(1)) {
@@ -447,5 +665,6 @@ int main(int argc,char **argv)
     return runPlugin(agent,{{"agent.run@1"},{"read","write","model","context"},{},{}});
 #else
     return runPlugin(agent,{{"agent.run@1"},{"read","write","model","skill","context"},{},{}});
+#endif
 #endif
 }

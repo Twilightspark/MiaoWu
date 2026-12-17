@@ -37,6 +37,7 @@ public:
                 return;
             const auto serial = ++serial_;
             const bool send = !autoPage_ && action == "send";
+            const bool close = action == "closeChat" && caller == pageOwner_;
             if (send) {
                 if (sending_)
                     return;
@@ -49,12 +50,26 @@ public:
                     edited = input->string()->toUtf8();
             auto request = context_->call(alias,"action",JsonValue(JsonValue::Object{
                 {"viewId",JsonValue(view)},{"action",JsonValue(action)},{"values",std::move(data)}}),
-                [this,serial,send,edited](Result<JsonValue> result) {
+                [this,serial,send,edited,close,caller,current = connection_](Result<JsonValue> result) {
                     if (!edited.isEmpty() && std::holds_alternative<JsonValue>(result))
                         evidence("draft",edited);
                     if (send && std::holds_alternative<Error>(result))
                         trace(errorCodeName(std::get<Error>(result).code));
                     requests_.erase(serial);
+                    if (close && current == connection_ && caller == pageOwner_) {
+                        const auto *value = std::get_if<JsonValue>(&result);
+                        const auto *closed = value ? field(*value,"closed") : nullptr;
+                        if (closed && closed->boolean() && *closed->boolean()) {
+                            pageOwner_.clear();
+                            pageView_.clear();
+                            wanted_ = false;
+                            if (navigation_) {
+                                navigation_->setText(QString::fromUtf8(u8"打开页面"));
+                                navigation_->setEnabled(pageAvailable_);
+                                navigation_->show();
+                            }
+                        }
+                    }
                     if (send) {
                         sending_ = false;
                         setSendEnabled(true);
@@ -79,8 +94,15 @@ public:
                     auto response = surface_.invoke(invoke.scope,invoke.caller,QString::fromLatin1(method),params);
                     if (const auto *error = std::get_if<Error>(&response))
                         reply.error(error->code,error->message);
-                    else
+                    else {
+                        if (QLatin1String(method) == "mount" && invoke.caller == pageOwner_ &&
+                            surface_.viewOwner(pageView_).isEmpty()) {
+                            const auto *view = field(params,"viewId");
+                            if (view && view->string())
+                                pageView_ = *view->string();
+                        }
                         reply.result(std::get<JsonValue>(std::move(response)));
+                    }
                 });
             if (auto *error = std::get_if<Error>(&handle))
                 return *error;

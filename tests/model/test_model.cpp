@@ -175,8 +175,11 @@ private slots:
     void sseTransport();
     void responsesTransport();
     void messagesTransport();
+    void planTransport();
+    void planOnline();
 private:
     void replayProtocol(bool messages);
+    void verifyPlan(bool online);
 private slots:
     void rejectsBadProfiles();
     void realBus();
@@ -793,6 +796,7 @@ void ModelTest::sseTransport()
 }
 
 #include "sse_protocol_test.inc"
+#include "plan_transport_test.inc"
 
 int main(int argc,char **argv)
 {

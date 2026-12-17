@@ -1,4 +1,6 @@
 #include "plugins/model/stream_contract.h"
+#include "contracts/model_share.h"
+#include "plugins/ui/chat/task_panel.h"
 #include "sdk/plugin_host.h"
 #include <QCoreApplication>
 #include <QTimer>
@@ -30,9 +32,12 @@ QString excerpt(const QString &value)
 
 class Chat final : public Plugin {
 public:
-    explicit Chat(QString workspace,QString session,QString model,int timeoutMs,bool manage)
+    explicit Chat(QString workspace,QString session,QString model,int timeoutMs,bool manage,bool work,bool tasks)
         : workspace_(std::move(workspace)),session_(std::move(session)),model_(std::move(model)),
-          timeoutMs_(timeoutMs),manage_(manage)
+          timeoutMs_(timeoutMs),manage_(manage),work_(work),tasks_(tasks),
+          panel_(tasks,session_,model_,[this](const QString &alias,const QString &method,JsonValue args,Done done) {
+              call(alias,method,std::move(args),std::move(done),{},8000);
+          },[this] { schedule(); })
     {
         flush_.setInterval(50);
         flush_.setSingleShot(true);
@@ -59,7 +64,7 @@ public:
         if (auto *error = std::get_if<Error>(&disconnected))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(disconnected)));
-        if (!model_.isEmpty()) {
+        if (!model_.isEmpty() || tasks_) {
             auto offline = context.subscribe("system.offline",[this](const JsonValue &event) {
                 const auto *data = field(event,"data");
                 if (get(event,"source") == "kernel" && data && get(*data,"instance") == owner_)
@@ -75,6 +80,11 @@ public:
                 schedule();
             }
         }));
+        if (tasks_ && manage_)
+            handles_.push_back(context.watch("answers",[this](bool available) {
+                answersAvailable_ = available;
+                schedule();
+            }));
         return std::monostate{};
     }
     void deactivate(StopReason) override { reset(); handles_.clear(); context_ = nullptr; }
@@ -93,7 +103,10 @@ private:
         view_.clear();
         revision_.clear();
         preview_.clear();
+        clearWork();
         history_.clear();
+        panel_.changeSession(session_);
+        mountedTasks_.clear();
         status_ = QString::fromUtf8(u8"就绪");
         after_ = "0";
         toolAvailable_ = toolMounted_ = toolBusy_ = false;
@@ -118,6 +131,8 @@ private:
     }
     JsonValue tree() const
     {
+        if (panel_.visible())
+            return panel_.tree(draft_);
         auto node = [](QString type,QString id,QString text) {
             return obj({{"type",str(std::move(type))},{"id",str(std::move(id))},{"text",str(std::move(text))}});
         };
@@ -132,7 +147,7 @@ private:
         if (!model_.isEmpty()) {
             children.insert(children.begin(),node("label@1","model",
                 QString::fromUtf8(u8"迪迪 · 模型配置 ")+model_+
-                QString::fromUtf8(u8" · 最多带入近期 12 个完整轮次，模型窗口可能更短")));
+                (work_ ? QString{} : QString::fromUtf8(u8" · 最多带入近期 12 个完整轮次，模型窗口可能更短"))));
             children.push_back(button("retry",QString::fromUtf8(u8"核对或重试上次发送")));
         }
         if (manage_) {
@@ -140,22 +155,37 @@ private:
             children.push_back(button("directory",QString::fromUtf8(u8"会话列表")));
             children.push_back(button("selectSession",QString::fromUtf8(u8"打开或新建 · 输入会话 ID")));
             children.push_back(button("fork",QString::fromUtf8(u8"分支 · 输入新 ID 和截止序号")));
-            children.push_back(button("knowledge",QString::fromUtf8(u8"查知识 · 输入关键词")));
-            children.push_back(button("memory",QString::fromUtf8(u8"查记忆")));
-            children.push_back(node("label@1","citation",citation_));
+            if (showAnswers()) {
+                children.push_back(button("knowledge",QString::fromUtf8(u8"查知识 · 输入关键词")));
+                children.push_back(button("memory",QString::fromUtf8(u8"查记忆")));
+                children.push_back(node("label@1","citation",citation_));
+            }
         }
         if (toolAvailable_) {
             children.push_back(button("toolEcho",QString::fromUtf8(u8"使用回声工具")));
             children.push_back(node("label@1","toolResult",toolResult_));
         }
+        if (work_) {
+            children.push_back(node("label@1","localSnapshot",localSnapshot_));
+            children.push_back(button("shareLine",QString::fromUtf8(u8"申请发送输入框指定的行")));
+            children.push_back(button("keepLocal",QString::fromUtf8(u8"仅在本地查看")));
+        }
+        if (tasks_) {
+            children.push_back(button("taskOpen",QString::fromUtf8(u8"任务")));
+            children.push_back(button("closeChat",QString::fromUtf8(u8"关闭聊天页")));
+        }
         return obj({{"type",str("column@1")},{"id",str("root")},{"children",JsonValue(std::move(children))}});
     }
+    bool showAnswers() const { return manage_ && (!tasks_ || answersAvailable_); }
+
     void mount(Done done,const QString &parent = {},int timeout = 30000)
     {
         const auto id = "view-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
         const bool hasTool = toolAvailable_;
+        const bool hasAnswers = showAnswers();
+        const auto taskMount = panel_.mountKey();
         call("surface","mount",obj({{"viewId",str(id)},{"tree",tree()}}),
-            [this,id,hasTool,done](Result<JsonValue> result) {
+            [this,id,hasTool,hasAnswers,taskMount,done](Result<JsonValue> result) {
                 if (const auto *value = std::get_if<JsonValue>(&result)) {
                     const auto revision = get(*value,"revision");
                     if (revision != "1") {
@@ -165,6 +195,8 @@ private:
                     view_ = id;
                     revision_ = revision;
                     toolMounted_ = hasTool;
+                    mountedAnswers_ = hasAnswers;
+                    mountedTasks_ = taskMount;
                 }
                 done(std::move(result));
             },parent,timeout);
@@ -257,7 +289,9 @@ private:
         clearSource();
         ++turnSerial_;
         session_=name;
+        panel_.changeSession(session_);
         preview_.clear();
+        clearWork();
         history_.clear();
         retryTurn_.clear();
         retryText_.clear();
@@ -323,7 +357,36 @@ private:
         const auto *values = field(args,"values");
         const auto *message = values ? string(*values,"message") : nullptr;
         const auto action = get(args,"action");
-        if (manage_ && exact(args,3) && message && exact(*values,1) &&
+        if (tasks_ && exact(args,3) && message && exact(*values,1) && action == "closeChat") {
+            if (patching_ || opening_ || switching_) {
+                reply.error(ErrorCode::Busy,"Chat view is changing");
+                return;
+            }
+            opening_ = true;
+            const auto closing = view_;
+            call("surface","unmount",obj({{"viewId",str(closing)}}),[this,reply](Result<JsonValue> unmounted) {
+                opening_ = false;
+                if (const auto *error = std::get_if<Error>(&unmounted)) {
+                    reply.error(error->code,error->message);
+                    return;
+                }
+                const auto available = toolAvailable_;
+                reset();
+                toolAvailable_ = available;
+                reply.result(obj({{"closed",JsonValue(true)}}));
+            });
+            return;
+        }
+        if (panel_.handles(action) && exact(args,3) && message && exact(*values,1) && !switching_) {
+            panel_.action(action,*message,mountedTasks_,reply);
+            return;
+        }
+        if (work_ && exact(args,3) && message && exact(*values,1) &&
+            (action == "shareLine" || action == "keepLocal")) {
+            selectWorkLine(action,*message,reply);
+            return;
+        }
+        if (showAnswers() && exact(args,3) && message && exact(*values,1) &&
             (action=="knowledge" || action=="memory")) {
             clearSource();
             keyword_=message->trimmed();
@@ -400,6 +463,7 @@ private:
             operation_.reset();
             ++turnSerial_;
             busy_ = false;
+            workReady_ = false;
             preview_.clear();
             status_ = QString::fromUtf8(u8"已请求取消，可刷新历史核对结果");
             schedule();
@@ -408,6 +472,57 @@ private:
         } else if (action == "next" && more_) {
             load(after_);
         }
+    }
+    void clearWork()
+    {
+        localSnapshot_.clear();
+        workReady_ = false;
+        visibleLines_ = 0;
+    }
+    void showWork(const JsonValue &value)
+    {
+        const auto local = get(value,"local");
+        const auto resource = get(value,"resourceId");
+        const auto bytes = local.toUtf8();
+        const auto digest = get(value,"sha256");
+        if (!exact(value,4) || !mw::model::resourceId(resource) || !mw::action::id(get(value,"readId")) ||
+            !mw::action::digest(digest) || bytes.size() > 16384 ||
+            (mw::action::hash(bytes) != digest && (bytes.size() > 16381 ||
+                mw::action::hash(QByteArray("\xef\xbb\xbf")+bytes) != digest)))
+            return;
+        auto lines = local.split('\n');
+        if (!lines.isEmpty() && lines.back().isEmpty())
+            lines.removeLast();
+        visibleLines_ = qMin(12,lines.size());
+        localSnapshot_ = QString::fromUtf8(u8"本地快照 · %1").arg(resource);
+        for (int i=0; i<visibleLines_; ++i)
+            localSnapshot_ += "\n"+QString::number(i+1)+"  "+excerpt(lines.at(i).left(256));
+        if (visibleLines_ < lines.size())
+            localSnapshot_ += QString::fromUtf8(u8"\n显示前 12 行");
+        workReady_ = visibleLines_ > 0;
+        status_ = QString::fromUtf8(u8"本地读取完成。可输入行号申请单次外发，或仅在本地查看。");
+    }
+    void selectWorkLine(const QString &action,const QString &input,const Responder &reply)
+    {
+        bool valid = true;
+        const auto line = action == "keepLocal" ? 0 : input.trimmed().toInt(&valid);
+        if (!busy_ || !workReady_ || !valid || (action != "keepLocal" && (line < 1 || line > visibleLines_))) {
+            reply.error(ErrorCode::Invalid,"Choose a displayed line from the current snapshot");
+            return;
+        }
+        workReady_ = false;
+        status_ = line ? QString::fromUtf8(u8"等待外发审批") : QString::fromUtf8(u8"仅在本地查看");
+        schedule();
+        reply.result(obj());
+        const auto turn = retryTurn_;
+        const auto serial = turnSerial_;
+        call("work","select",obj({{"sessionId",str(session_)},{"turnId",str(turn)},{"line",JsonValue::fromInteger(line)}}),
+            [this,serial](Result<JsonValue> result) {
+                if (serial == turnSerial_ && busy_ && std::holds_alternative<Error>(result)) {
+                    status_ = QString::fromUtf8(u8"当前行的外发请求未受理");
+                    schedule();
+                }
+            });
     }
     void runTool(const QString &text)
     {
@@ -437,6 +552,7 @@ private:
     void send(const QString &text)
     {
         const auto serial = ++turnSerial_;
+        clearWork();
         if (retryText_ != text || retryTurn_.isEmpty()) {
             retryTurn_ = "turn-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
             retryText_ = text;
@@ -450,6 +566,7 @@ private:
             if (serial != turnSerial_)
                 return;
             operation_.reset();
+            workReady_ = false;
             if (const auto *error = std::get_if<Error>(&result)) {
                 busy_ = false;
                 if (error->code == ErrorCode::Conflict)
@@ -470,7 +587,8 @@ private:
                     const auto *event = value ? field(*value,"event") : nullptr;
                     if (event && get(*event,"kind") == "assistant" && get(*event,"turnId") == turn) {
                         retryTurn_.clear();
-                        preview_ = get(*event,"text");
+                        if (!work_ || preview_.isEmpty())
+                            preview_ = get(*event,"text");
                         status_ = QString::fromUtf8(u8"已保存");
                     } else {
                         preview_.clear();
@@ -484,6 +602,11 @@ private:
             complete,timeoutMs_,{},[this,serial](quint64,const JsonValue &value) {
                 if (serial != turnSerial_)
                     return;
+                if (work_ && field(value,"local")) {
+                    showWork(value);
+                    schedule();
+                    return;
+                }
                 preview_ += get(value,"text");
                 if (preview_.toUtf8().size() > textLimit) {
                     operation_.reset();
@@ -523,7 +646,7 @@ private:
                 after_ = cursor;
                 const auto *more = field(*value,"more");
                 more_ = more && more->boolean() && *more->boolean();
-                QString unfinished;
+                QString unfinished, latestGoal, latestQuestion, seenUser, seenText;
                 for (const auto &event : *events->array()) {
                     const auto kind = get(event,"kind");
                     const auto turn = get(event,"turnId");
@@ -534,16 +657,26 @@ private:
                         if (!unfinished.isEmpty())
                             history_ += QString::fromUtf8(u8"[未完成]\n");
                         unfinished = turn;
+                        seenUser = get(event,"operationId");
+                        seenText = get(event,"text");
                         history_ += QString::fromUtf8(u8"用户 · ") + excerpt(get(event,"text")) + '\n';
                     } else {
-                        if (unfinished == turn)
+                        if (unfinished == turn) {
                             unfinished.clear();
+                            const auto answer = get(event,"text");
+                            if (kind == "assistant" && !answer.startsWith(QString::fromUtf8(u8"已受理任务 task"))) {
+                                latestGoal = seenUser;
+                                latestQuestion = seenText;
+                            }
+                        }
                         history_ += (kind == "assistant" ? QString::fromUtf8(u8"回复 · ") + excerpt(get(event,"text")) :
                             (kind == "cancelled" ? QString::fromUtf8(u8"[已取消]") : QString::fromUtf8(u8"[失败]"))) + '\n';
                     }
                 }
                 if (!unfinished.isEmpty() && !more_)
                     history_ += QString::fromUtf8(u8"[未完成]\n");
+                if (tasks_)
+                    panel_.goal(latestGoal,latestQuestion);
                 schedule();
             });
     }
@@ -560,18 +693,25 @@ private:
         patching_ = true;
         dirty_ = false;
         const auto view = view_;
-        if (toolMounted_ != toolAvailable_) {
+        if (toolMounted_ != toolAvailable_ || mountedAnswers_ != showAnswers() || mountedTasks_ != panel_.mountKey()) {
             rebuild(view);
             return;
         }
         auto label = [](QString id,const QString &text) { return obj({{"id",str(std::move(id))},{"text",str(text)}}); };
-        JsonValue::Array changes{label("status",status_),label("answer",preview_),label("history",history_)};
-        if (manage_)
-            changes.push_back(label("sessionName",workspace_+" / "+session_));
-        if (manage_)
-            changes.push_back(label("citation",citation_));
-        if (toolMounted_)
-            changes.push_back(label("toolResult",toolResult_));
+        JsonValue::Array changes;
+        if (panel_.visible()) {
+            changes = panel_.changes();
+        } else {
+            changes = {label("status",status_),label("answer",preview_),label("history",history_)};
+            if (manage_)
+                changes.push_back(label("sessionName",workspace_+" / "+session_));
+            if (showAnswers())
+                changes.push_back(label("citation",citation_));
+            if (toolMounted_)
+                changes.push_back(label("toolResult",toolResult_));
+            if (work_)
+                changes.push_back(label("localSnapshot",localSnapshot_));
+        }
         call("surface","patch",obj({{"viewId",str(view)},{"base",str(revision_)},
             {"changes",JsonValue(std::move(changes))}}),[this,view](Result<JsonValue> result) {
             if (auto *value = std::get_if<JsonValue>(&result)) {
@@ -607,6 +747,14 @@ private:
     QString toolResult_, toolOperation_, toolText_;
     const int timeoutMs_;
     const bool manage_;
+    const bool work_;
+    const bool tasks_;
+    mw::chat::TaskPanel panel_;
+    QString mountedTasks_;
+    bool answersAvailable_ = false, mountedAnswers_ = false;
+    QString localSnapshot_;
+    bool workReady_ = false;
+    int visibleLines_ = 0;
     bool switching_=false;
     QTimer refreshSource_;
     QString keyword_,sourceKind_,citation_;
@@ -628,9 +776,18 @@ int main(int argc,char **argv)
     int timeoutMs = 30000;
     bool timeoutSet = false;
     bool manage=false;
+    bool work=false,tasks=false;
     for (const auto &argument : app.arguments().mid(1)) {
         if (argument=="--manage=on" && !manage) {
             manage=true;
+            continue;
+        }
+        if (argument=="--work=on" && !work) {
+            work=true;
+            continue;
+        }
+        if (argument=="--tasks=on" && !tasks) {
+            tasks=true;
             continue;
         }
         const auto equals = argument.indexOf('=');
@@ -651,9 +808,14 @@ int main(int argc,char **argv)
             return 2;
         *option = value;
     }
-    if (workspace.isEmpty() || session.isEmpty())
+    if (workspace.isEmpty() || session.isEmpty() || (tasks && !work))
         return 2;
-    Chat chat(workspace,session,model,timeoutMs,manage);
-    return runPlugin(chat,{{"ui.view.chat@1"},{"surface","read","agent","tool","manage","answers"},
-                          model.isEmpty() ? QSet<QString>{} : QSet<QString>{"system.offline"},{}});
+    Chat chat(workspace,session,model,timeoutMs,manage,work,tasks);
+    QSet<QString> calls{"surface","read","agent","tool","manage","answers"};
+    if (work)
+        calls.insert("work");
+    if (tasks)
+        calls.unite({"taskControl","taskRead"});
+    return runPlugin(chat,{{"ui.view.chat@1"},calls,
+                          model.isEmpty() && !tasks ? QSet<QString>{} : QSet<QString>{"system.offline"},{}});
 }

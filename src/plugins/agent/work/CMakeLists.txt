@@ -1,0 +1,5 @@
+add_executable(mw_agent_work ../default/main.cpp controller.cpp)
+target_compile_definitions(mw_agent_work PRIVATE MW_AGENT_WORK)
+target_link_libraries(mw_agent_work PRIVATE mw_sdk)
+set_target_properties(mw_agent_work PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_agent_work RUNTIME DESTINATION .)

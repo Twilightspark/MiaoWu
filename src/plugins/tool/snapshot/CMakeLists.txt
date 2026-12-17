@@ -1,0 +1,7 @@
+add_executable(mw_tool_snapshot main.cpp snapshot_file.cpp)
+target_link_libraries(mw_tool_snapshot PRIVATE mw_sdk)
+if(WIN32)
+    target_compile_definitions(mw_tool_snapshot PRIVATE _WIN32_WINNT=0x0601)
+endif()
+set_target_properties(mw_tool_snapshot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_tool_snapshot RUNTIME DESTINATION .)
