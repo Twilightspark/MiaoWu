@@ -1,0 +1,6 @@
+喵悟工作台界面使用小米 MiSans 字体。
+The MiaoWu Workbench interface uses the MiSans typeface by Xiaomi.
+
+MiSans Regular and Bold are embedded from the original MiSans Global distribution.
+MiSans Font Intellectual Property License Agreement: MiSans-LICENSE.pdf
+https://hyperos.mi.com/font/download

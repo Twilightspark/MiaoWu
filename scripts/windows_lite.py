@@ -1,9 +1,10 @@
 """Build Windows online distribution using the previously verified workbench runtime."""
 import hashlib, json, os, shutil, subprocess, zipfile
 from pathlib import Path
+from windows_install_update import write_update_files
 
 root = Path(__file__).resolve().parents[1]
-out = root/'build/windows-online'
+out = Path(os.environ.get('MW_ONLINE_OUT', root/'build/windows-online')).resolve()
 src = out/'payload'
 src.mkdir(parents=True,exist_ok=True)
 qt = Path(os.environ.get('MW_QT', 'D:/Software/IDE/QT/5.15.2/mingw81_64'))
@@ -21,6 +22,21 @@ adapters = {'model':'mw_model_openai_chat.exe','gateway':'mw_sse_gateway.exe'}
 binaries = set(adapters.values()) | {'libcrypto-1_1-x64.dll','libssl-1_1-x64.dll','mw_kernel.exe'}
 for name in binaries:
     shutil.copyfile(root/'build/windows/bin'/name,src/name)
+# These exact TLS builds use the VC10 runtime already verified in the C04a Win7 kit.
+tls_runtime = {
+    'libcrypto-1_1-x64.dll': '882c7b39886f2a73c6e4a7751e3ee7983cfebe15766c2c34a27e9255307cdf5e',
+    'libssl-1_1-x64.dll': 'a7178a07e81c3cf6a8a9b1f54bfb8fa273bafd6e0fcf2956a5bdb40a26ee412c',
+    'msvcr100.dll': 'ae3cb6c6afba9a4aa5c85f66023c35338ca579b30326dd02918f9d55259503d5',
+}
+for name in ('libcrypto-1_1-x64.dll', 'libssl-1_1-x64.dll'):
+    if sha(src/name) != tls_runtime[name]:
+        raise ValueError(f'Unverified TLS runtime {name}')
+with zipfile.ZipFile(root/'build/archive/C04a/C04a-win7-x64.zip') as runtime:
+    vc_runtime = runtime.read('msvcr100.dll')
+    if hashlib.sha256(vc_runtime).hexdigest() != tls_runtime['msvcr100.dll']:
+        raise ValueError('Unverified VC10 runtime')
+    (src/'msvcr100.dll').write_bytes(vc_runtime)
+binaries.add('msvcr100.dll')
 with zipfile.ZipFile(archive) as z:
     plan = json.loads(z.read('profile-f20-joint-solo.json'))
     packages = plan['packages']
@@ -54,6 +70,15 @@ packages['gateway']=dict(
 bindings['gateway']=dict(bindings['model'],plugin='system.model.sse',bindings={})
 for row in packages.values():
     if sha(src/row['manifest']['entry'])!=row['sha256']:raise ValueError(row['manifest']['entry'])
+workbench = packages['workbench']
+workbench_file = workbench['manifest']['entry']
+shutil.copyfile(root/'build/windows/bin'/workbench_file, src/workbench_file)
+workbench['sha256'] = sha(src/workbench_file)
+preview = 'mw_workbench_preview.exe'
+shutil.copyfile(root/'build/windows/bin'/preview, src/preview)
+fonts = root/'src/plugins/ui/workbench/fonts'
+shutil.copyfile(fonts/'MiSans-LICENSE.pdf', src/'MiSans-LICENSE.pdf')
+shutil.copyfile(fonts/'NOTICE.txt', src/'MiSans-NOTICE.txt')
 (out/'online_profile.h').write_text('constexpr char profileTemplate[] = R"mw('+
     json.dumps(plan,separators=(',',':'))+')mw";\nconstexpr char kernelDigest[]="'+sha(src/'mw_kernel.exe')+'";\n')
 shutil.copyfile(root/'assets/MiaoWu.ico',src/'MiaoWu.ico')
@@ -63,7 +88,7 @@ subprocess.run([tools/'g++.exe','-std=c++17','-O2','-s','-mwindows','-Wall','-DQ
     '-I.', *['-I'+str(qt/'include'/p) for p in ('','QtWidgets','QtCore','QtGui','QtNetwork')],
     root/'src/app/model_start_win.cpp','start.o','-L'+str(qt/'lib'),
     '-lQt5Widgets','-lQt5Network','-lQt5Gui','-lQt5Core','-o',src/'MiaoWu.exe'],cwd=out,check=True)
-names.update(binaries|{'MiaoWu.exe','MiaoWu.ico'})
+names.update(binaries|{'MiaoWu.exe','MiaoWu.ico',preview,'MiSans-LICENSE.pdf','MiSans-NOTICE.txt'})
 if names!={p.relative_to(src).as_posix() for p in src.rglob('*') if p.is_file()} or any(
         'model_local' in n or n.endswith('.gguf') for n in names):
     raise ValueError('unexpected payload')
@@ -74,4 +99,5 @@ for d in sorted(dirs,key=lambda p:len(p.parts),reverse=True):
     lines.append(f'  RMDir "$INSTDIR\\{d}"')
 body=(root/'scripts/windows_lite.nsi.in').read_text(encoding='utf8')
 (out/'setup.nsi').write_text(body.replace('@DELETE@','\n'.join(lines)),encoding='utf-8-sig')
+write_update_files(out, names)
 print(len(names),'files')

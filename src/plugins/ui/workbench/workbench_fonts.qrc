@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/workbench/fonts">
+    <file alias="MiSans-Regular.ttf">fonts/MiSans-Regular.ttf</file>
+    <file alias="MiSans-Bold.ttf">fonts/MiSans-Bold.ttf</file>
+    <file alias="NOTICE.txt">fonts/NOTICE.txt</file>
+    <file alias="MiSans-LICENSE.pdf">fonts/MiSans-LICENSE.pdf</file>
+  </qresource>
+</RCC>

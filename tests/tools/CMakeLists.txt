@@ -168,6 +168,14 @@ if(TARGET mw_process_guard)
     set_property(TEST workbench_contract APPEND PROPERTY ENVIRONMENT "MW_TEST_GUARD=$<TARGET_FILE:mw_process_guard>")
 endif()
 
+add_executable(test_workbench_shell test_workbench_shell.cpp)
+set_target_properties(test_workbench_shell PROPERTIES AUTOMOC ON
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+target_link_libraries(test_workbench_shell PRIVATE mw_workbench_shell Qt5::Test)
+add_test(NAME workbench_shell COMMAND test_workbench_shell -o -,txt)
+set_tests_properties(workbench_shell PROPERTIES TIMEOUT 30
+    ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<PLATFORM_ID:Windows>,windows,offscreen>;TEMP=${PROJECT_BINARY_DIR}/test-reports;TMP=${PROJECT_BINARY_DIR}/test-reports;TMPDIR=${PROJECT_BINARY_DIR}/test-reports")
+
 add_executable(verify_backup verify_backup.cpp)
 set_target_properties(verify_backup PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 target_link_libraries(verify_backup PRIVATE mw_work_backup_core mw_session_log mw_team_policy mw_bus_controller mw_sdk Qt5::Test)

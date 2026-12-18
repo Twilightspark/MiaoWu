@@ -1,0 +1,457 @@
+#include "shell_window.h"
+#include "workbench_font.h"
+#include "window_material.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QImage>
+#include <QMouseEvent>
+#include <QRawFont>
+#include <QScreen>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QtTest>
+
+using mw::workbench::ShellWindow;
+
+namespace {
+QToolButton *button(ShellWindow &window, const char *name)
+{
+    return window.findChild<QToolButton *>(QString::fromLatin1(name));
+}
+
+QWidget *panel(ShellWindow &window, const char *name)
+{
+    return window.findChild<QWidget *>(QString::fromLatin1(name));
+}
+
+void screenshot(QWidget &window, const QString &name)
+{
+    const auto folder = qEnvironmentVariable("MW_SHELL_SCREENSHOTS");
+    if (!folder.isEmpty())
+        QVERIFY(window.grab().save(QDir(folder).filePath(name + ".png")));
+}
+
+void verifyWelcomeCenter(ShellWindow &window, QWidget &card)
+{
+    QVERIFY(card.isVisible());
+    QVERIFY(qAbs(2 * card.x() + card.width() - window.width()) <= 1);
+    QVERIFY(qAbs(2 * card.y() + card.height() - window.height()) <= 1);
+    QVERIFY(window.rect().contains(card.geometry()));
+    QCOMPARE(card.findChildren<QToolButton *>().size(), 1);
+}
+}
+
+class WorkbenchShellTest : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase();
+    void firstLaunch();
+    void emptyPanel();
+    void sidebarFold();
+    void chromeMotion();
+    void windowControls();
+    void moveAndResize();
+    void materialStates();
+    void inactiveWindowColors();
+    void desktopBackdrop();
+};
+
+void WorkbenchShellTest::initTestCase()
+{
+    QVERIFY(mw::workbench::applyWorkbenchFont());
+    for (const int weight : {QFont::Normal, QFont::Bold}) {
+        auto font = QApplication::font();
+        font.setWeight(weight);
+        const auto face = QRawFont::fromFont(font);
+        QVERIFY(face.isValid());
+        QCOMPARE(face.familyName(), QStringLiteral("MiSans"));
+        QCOMPARE(face.weight(), weight);
+        for (const auto glyph : QString::fromUtf8(u8"喵悟迪迪设置跳过ABC123")) {
+            QVERIFY(face.supportsCharacter(glyph));
+        }
+    }
+}
+
+void WorkbenchShellTest::desktopBackdrop()
+{
+    const auto expectation = qEnvironmentVariable("MW_TEST_DESKTOP_BACKDROP");
+    if (expectation.isEmpty())
+        QSKIP("Requires an interactive desktop with a known backdrop capability");
+    const auto area = QGuiApplication::primaryScreen()->availableGeometry();
+    QWidget background;
+    background.setGeometry(QRect(area.center() - QPoint(360, 230), QSize(720, 460)));
+    background.setAutoFillBackground(true);
+    const auto setBackground = [&](const QColor &color) {
+        auto palette = background.palette();
+        palette.setColor(QPalette::Window, color);
+        background.setPalette(palette);
+    };
+    setBackground(QColor("#b44636"));
+    background.show();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    state.setValue("welcomeShown", true);
+    ShellWindow window(state);
+    window.setGeometry(QRect(area.center() - QPoint(250, 165), QSize(500, 330)));
+    window.show();
+    window.raise();
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    QTest::keyClick(&window, Qt::Key_F2);
+    auto *content = panel(window, "functionPanel");
+    QVERIFY(content && content->isVisible());
+    auto *didi = button(window, "didiButton");
+    QVERIFY(didi);
+    const QRect layout = content->geometry();
+    const auto capture = [&](const QString &name) {
+        QTest::qWait(500);
+        const auto pos = window.mapToGlobal(QPoint());
+        const auto pixmap = window.screen()->grabWindow(0, pos.x(), pos.y(), window.width(), window.height());
+        const auto folder = qEnvironmentVariable("MW_SHELL_SCREENSHOTS");
+        if (!folder.isEmpty() && !pixmap.save(QDir(folder).filePath(name + ".png")))
+            qWarning() << "Could not save desktop evidence" << name;
+        const auto image = pixmap.toImage();
+        const auto scale = pixmap.devicePixelRatio();
+        return qMakePair(image.pixelColor(QPoint(content->x() / 2, 160) * scale),
+                         image.pixelColor(content->geometry().center() * scale));
+    };
+    const auto warm = capture(QStringLiteral("desktop-warm"));
+    setBackground(QColor("#334fbb"));
+    const auto cool = capture(QStringLiteral("desktop-cool"));
+    qInfo() << "desktop backdrop warm" << warm.first.name() << "cool" << cool.first.name();
+    QCOMPARE(warm.second, QColor(Qt::white));
+    QCOMPARE(cool.second, QColor(Qt::white));
+    if (expectation == QStringLiteral("blur")) {
+        QVERIFY(warm.first.red() > cool.first.red() + 5);
+        QVERIFY(cool.first.blue() > warm.first.blue() + 5);
+    } else {
+        QCOMPARE(warm.first, QColor("#e2e9eb"));
+        QCOMPARE(cool.first, warm.first);
+    }
+    QWidget focusTarget;
+    focusTarget.setGeometry(area.x() + 20, area.y() + 20, 110, 80);
+    focusTarget.show();
+    focusTarget.activateWindow();
+    QTRY_VERIFY(focusTarget.isActiveWindow());
+    const auto inactive = capture(QStringLiteral("desktop-inactive"));
+    QCOMPARE(inactive.first, QColor("#e2e5e8"));
+    QCOMPARE(inactive.second, QColor("#f1f2f3"));
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    QTest::keyClick(&window, Qt::Key_F2);
+    QTRY_VERIFY(didi->hasFocus());
+    QCOMPARE(content->geometry(), layout);
+    QCOMPARE(capture(QStringLiteral("desktop-reactivated")), cool);
+}
+
+void WorkbenchShellTest::materialStates()
+{
+    using mw::platform::WindowBackdrop;
+    using mw::workbench::MaterialState;
+    mw::workbench::WindowMaterial material;
+    WindowBackdrop available = WindowBackdrop::None;
+    bool enabled = false;
+    const auto backend = [&](bool request) {
+        enabled = request && available != WindowBackdrop::None;
+        return enabled ? available : WindowBackdrop::None;
+    };
+    QCOMPARE(material.refresh(true, true, backend), MaterialState::ActiveSolid);
+    available = WindowBackdrop::SystemAcrylic;
+    QCOMPARE(material.refresh(true, true, backend), MaterialState::SystemAcrylic);
+    QVERIFY(enabled);
+    QCOMPARE(material.refresh(false, true, backend), MaterialState::InactiveSolid);
+    QVERIFY(!enabled);
+    QCOMPARE(material.refresh(true, false, backend), MaterialState::ActiveSolid);
+    QVERIFY(!enabled);
+    available = WindowBackdrop::CompositorBlur;
+    QCOMPARE(material.refresh(true, true, backend), MaterialState::CompositorBlur);
+    available = WindowBackdrop::None;
+    QCOMPARE(material.refresh(true, true, backend), MaterialState::ActiveSolid);
+    QVERIFY(!enabled);
+}
+
+void WorkbenchShellTest::inactiveWindowColors()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    ShellWindow window(state, false);
+    window.show();
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTest::keyClick(&window, Qt::Key_F2);
+    auto *content = panel(window, "functionPanel");
+    QVERIFY(content && content->isVisible());
+    const auto color = [](QWidget &widget, QPoint point) {
+        const auto image = widget.grab();
+        return image.toImage().pixelColor(point * image.devicePixelRatio());
+    };
+    const auto bounds = content->geometry();
+    QEvent activate(QEvent::WindowActivate);
+    QApplication::sendEvent(&window, &activate);
+    QCOMPARE(color(window, {10, 180}), QColor("#e2e9eb"));
+    QCOMPARE(color(*content, content->rect().center()), QColor(Qt::white));
+    screenshot(window, QStringLiteral("material-active-solid"));
+    QEvent deactivate(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&window, &deactivate);
+    QCOMPARE(color(window, {10, 180}), QColor("#e2e5e8"));
+    QCOMPARE(color(*content, content->rect().center()), QColor("#f1f2f3"));
+    QCOMPARE(content->geometry(), bounds);
+    screenshot(window, QStringLiteral("material-inactive"));
+    QApplication::sendEvent(&window, &activate);
+    QCOMPARE(color(*content, content->rect().center()), QColor(Qt::white));
+    QCOMPARE(content->geometry(), bounds);
+}
+
+void WorkbenchShellTest::firstLaunch()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath("preview.ini");
+    {
+        QSettings state(path, QSettings::IniFormat);
+        ShellWindow discarded(state);
+        QVERIFY(!QFile::exists(path));
+    }
+    {
+        QSettings state(path, QSettings::IniFormat);
+        ShellWindow window(state);
+        window.show();
+        auto *card = panel(window, "welcomeCard");
+        QVERIFY(card);
+        QCOMPARE(card->size(), QSize(480, 300));
+        QVERIFY(!panel(window, "functionPanel")->isVisible());
+        QCOMPARE(card->window(), &window);
+        QVERIFY(card->parentWidget() == &window);
+        verifyWelcomeCenter(window, *card);
+        screenshot(window, QStringLiteral("welcome"));
+        QTest::keyClick(&window, Qt::Key_F2);
+        verifyWelcomeCenter(window, *card);
+        window.resize(1200, 800);
+        verifyWelcomeCenter(window, *card);
+        window.showMaximized();
+        QTest::qWait(50);
+        verifyWelcomeCenter(window, *card);
+        window.showNormal();
+        window.resize(391, 321);
+        verifyWelcomeCenter(window, *card);
+        auto *skip = button(window, "skipWelcomeButton");
+        QVERIFY(skip && skip->isVisible());
+        QTest::mouseClick(skip, Qt::LeftButton);
+        QVERIFY(!card->isVisible());
+        QVERIFY(panel(window, "functionPanel")->isVisible());
+    }
+    QSettings state(path, QSettings::IniFormat);
+    ShellWindow reopened(state);
+    reopened.show();
+    QVERIFY(!panel(reopened, "welcomeCard")->isVisible());
+    QVERIFY(!panel(reopened, "functionPanel")->isVisible());
+    QSettings keyboardState(dir.filePath("keyboard.ini"), QSettings::IniFormat);
+    ShellWindow keyboardFirst(keyboardState);
+    keyboardFirst.show();
+    auto *skip = button(keyboardFirst, "skipWelcomeButton");
+    QVERIFY(skip);
+    QTest::keyClick(skip, Qt::Key_Space);
+    QVERIFY(!panel(keyboardFirst, "welcomeCard")->isVisible());
+}
+
+void WorkbenchShellTest::emptyPanel()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    ShellWindow window(state);
+    window.show();
+    QEvent activate(QEvent::WindowActivate);
+    QApplication::sendEvent(&window, &activate);
+    auto *content = panel(window, "functionPanel");
+    auto *didi = button(window, "didiButton");
+    auto *settings = button(window, "settingsButton");
+    QVERIFY(content && didi && settings);
+    QVERIFY(!didi->isVisible());
+    QMouseEvent hover(QEvent::MouseMove, QPointF(window.width() / 2, 8),
+                      Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&window, &hover);
+    QVERIFY(didi->isVisible());
+    QTest::keyClick(&window, Qt::Key_F2);
+    QVERIFY(didi->hasFocus() || !window.isActiveWindow());
+    for (const auto &size : {QSize(820, 550), QSize(1200, 800)}) {
+        window.resize(size);
+        QCOMPARE(didi->geometry().top(), content->geometry().top());
+        QCOMPARE(settings->geometry().bottom(), content->geometry().bottom());
+        QTest::mouseClick(didi, Qt::LeftButton);
+        QTest::keyClick(settings, Qt::Key_Space);
+        QVERIFY(content->children().isEmpty());
+        QCOMPARE(content->grab().toImage().pixelColor(content->rect().center()
+                 * content->devicePixelRatioF()), QColor(Qt::white));
+        qInfo() << "window" << window.size() << "DPR" << window.devicePixelRatioF()
+                << "top delta" << didi->y() - content->y()
+                << "bottom delta" << settings->geometry().bottom() - content->geometry().bottom();
+        screenshot(window, QStringLiteral("chrome-%1").arg(size.width()));
+    }
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QVERIFY(!content->isVisible());
+}
+
+void WorkbenchShellTest::windowControls()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    ShellWindow window(state);
+    window.show();
+    QTest::keyClick(&window, Qt::Key_F2);
+    auto *maximize = button(window, "maximizeButton");
+    QVERIFY(maximize);
+    const auto rounded = window.grab().toImage().pixelColor(0, 0);
+    QCOMPARE(rounded.alpha(), 0);
+    QTest::mouseClick(maximize, Qt::LeftButton);
+    QTRY_VERIFY(window.isMaximized());
+    screenshot(window, QStringLiteral("maximized"));
+    QCOMPARE(window.grab().toImage().pixelColor(0, 0).alpha(), 255);
+    QCOMPARE(button(window, "didiButton")->geometry().top(),
+             panel(window, "functionPanel")->geometry().top());
+    QCOMPARE(button(window, "settingsButton")->geometry().bottom(),
+             panel(window, "functionPanel")->geometry().bottom());
+    QTest::mouseDClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(250, 25));
+    QTRY_VERIFY(!window.isMaximized());
+    QTest::mouseClick(button(window, "minimizeButton"), Qt::LeftButton);
+    QTRY_VERIFY(window.isMinimized());
+    window.showNormal();
+    QTest::mouseClick(button(window, "closeButton"), Qt::LeftButton);
+    QTRY_VERIFY(!window.isVisible());
+}
+
+void WorkbenchShellTest::sidebarFold()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    state.setValue("welcomeShown", true);
+    ShellWindow window(state, false);
+    window.show();
+    QTest::keyClick(&window, Qt::Key_F2);
+    auto *fold = button(window, "foldButton");
+    auto *content = panel(window, "functionPanel");
+    auto *didi = button(window, "didiButton");
+    auto *settings = button(window, "settingsButton");
+    QVERIFY(fold && fold->isVisible());
+    const int expanded = content->x();
+    QVERIFY(expanded >= 180);
+    QTest::mouseClick(fold, Qt::LeftButton);
+    QTRY_COMPARE(content->x(), 64);
+    QCOMPARE(fold->toolTip(), QString::fromUtf8(u8"展开左侧栏"));
+    QCOMPARE(didi->width(), 44);
+    QCOMPARE(didi->x(), 10);
+    QCOMPARE(didi->y(), content->y());
+    QCOMPARE(settings->geometry().bottom(), content->geometry().bottom());
+    QVERIFY(content->children().isEmpty());
+    screenshot(window, QStringLiteral("sidebar-collapsed"));
+
+    window.resize(391, 321);
+    QCOMPARE(content->x(), 64);
+    QTest::keyClick(fold, Qt::Key_Space);
+    QTRY_COMPARE(content->x(), 180);
+    QVERIFY(fold->geometry().right() < button(window, "minimizeButton")->x());
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QVERIFY(!fold->isVisible());
+    QTest::keyClick(&window, Qt::Key_F2);
+    QCOMPARE(content->x(), 180);
+    QCOMPARE(fold->toolTip(), QString::fromUtf8(u8"折叠左侧栏"));
+}
+
+void WorkbenchShellTest::chromeMotion()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    state.setValue("welcomeShown", true);
+    ShellWindow window(state, false);
+    window.show();
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    QTest::keyClick(&window, Qt::Key_F2);
+    auto *fold = button(window, "foldButton");
+    QVERIFY(fold && fold->isVisible());
+    // Keep chrome open when the real pointer is outside the window.
+    fold->setFocus();
+    QTest::qWait(600);
+    const bool animate = mw::workbench::shellMotionEnabled(window);
+    qInfo() << "client area animations enabled" << animate;
+
+    for (const char *name : {"didiButton", "settingsButton"}) {
+        auto *control = button(window, name);
+        QVERIFY(control);
+        // Compare the painted glyph while input state and geometry stay fixed.
+        const auto before = control->grab().toImage();
+        control->click();
+        if (animate)
+            QTRY_VERIFY(control->grab().toImage() != before);
+        else
+            QCOMPARE(control->grab().toImage(), before);
+        QTRY_COMPARE(control->grab().toImage(), before);
+    }
+
+    auto *content = panel(window, "functionPanel");
+    const int expanded = content->x();
+    QVERIFY(expanded > 64);
+    fold->click();
+    if (animate) {
+        QTRY_VERIFY(content->x() < expanded);
+        QVERIFY(content->x() > 64);
+    }
+    QTRY_COMPARE(content->x(), 64);
+    QCOMPARE(content->geometry().right(), window.width() - 13);
+    QCOMPARE(content->geometry().bottom(), window.height() - 13);
+}
+
+void WorkbenchShellTest::moveAndResize()
+{
+    if (QApplication::platformName() != "offscreen")
+        QSKIP("Synthetic drags exercise the fallback on the offscreen platform");
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    ShellWindow window(state);
+    window.show();
+    QTest::keyClick(&window, Qt::Key_F2);
+    auto drag = [&](QPoint origin, QPoint delta) {
+        const auto global = window.mapToGlobal(origin);
+        QMouseEvent press(QEvent::MouseButtonPress, origin, global,
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &press);
+        QMouseEvent move(QEvent::MouseMove, origin + delta, global + delta,
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &move);
+        QMouseEvent release(QEvent::MouseButtonRelease, origin + delta, global + delta,
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &release);
+    };
+    const auto start = window.geometry();
+    drag({250, 25}, {40, 30});
+    QCOMPARE(window.geometry(), start.translated(40, 30));
+    for (auto edge : {Qt::LeftEdge, Qt::TopEdge, Qt::RightEdge, Qt::BottomEdge}) {
+        const auto before = window.geometry();
+        auto expected = before;
+        QPoint origin = window.rect().center();
+        QPoint delta;
+        switch (edge) {
+        case Qt::LeftEdge:
+            origin.setX(1); delta.setX(-15); expected.adjust(-15, 0, 0, 0); break;
+        case Qt::RightEdge:
+            origin.setX(window.width() - 2); delta.setX(15); expected.adjust(0, 0, 15, 0); break;
+        case Qt::TopEdge:
+            origin.setY(1); delta.setY(-15); expected.adjust(0, -15, 0, 0); break;
+        case Qt::BottomEdge:
+            origin.setY(window.height() - 2); delta.setY(15); expected.adjust(0, 0, 0, 15); break;
+        }
+        drag(origin, delta);
+        QCOMPARE(window.geometry(), expected);
+    }
+}
+
+QTEST_MAIN(WorkbenchShellTest)
+#include "test_workbench_shell.moc"

@@ -5,6 +5,8 @@
 #include "sdk/plugin_host.h"
 #include "sdk/entry_arguments.h"
 
+#include "workbench_font.h"
+
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -816,6 +818,7 @@ int main(int argc,char **argv)
     auto loaded=args.size()==2 ? Options::read(args[1]) : Options::read(args[1],args[2],args[3],args[4]);
     if (std::holds_alternative<Error>(loaded))
         return 3;
+    mw::workbench::applyWorkbenchFont();
     auto options=std::get<Options>(std::move(loaded));
     const auto topics=options.topics;
     QSet<QString> aliases;
