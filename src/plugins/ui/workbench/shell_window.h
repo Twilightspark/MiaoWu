@@ -58,7 +58,7 @@ private:
     QToolButton *skip_;
     QTimer hideChromeTimer_;
     QTimer backdropTimer_;
-    QVariantAnimation sidebarAnimation_;
+    QVariantAnimation sidebarAnimation_{this};
     std::optional<bool> sidebarChoice_;
     qreal sidebarProgress_ = 0;
     WindowMaterial material_;

@@ -378,32 +378,44 @@ void WorkbenchShellTest::chromeMotion()
     QVERIFY(fold && fold->isVisible());
     // Keep chrome open when the real pointer is outside the window.
     fold->setFocus();
-    QTest::qWait(600);
+    QTRY_VERIFY(window.isActiveWindow());
     const bool animate = mw::workbench::shellMotionEnabled(window);
     qInfo() << "client area animations enabled" << animate;
 
     for (const char *name : {"didiButton", "settingsButton"}) {
         auto *control = button(window, name);
         QVERIFY(control);
-        // Compare the painted glyph while input state and geometry stay fixed.
+        // Sample the real animation synchronously, even on a slow VM.
+        auto *gesture = control->findChild<QVariantAnimation *>();
+        QVERIFY(gesture);
+        gesture->setCurrentTime(gesture->duration());
         const auto before = control->grab().toImage();
         control->click();
-        if (animate)
-            QTRY_VERIFY(control->grab().toImage() != before);
-        else
-            QCOMPARE(control->grab().toImage(), before);
-        QTRY_COMPARE(control->grab().toImage(), before);
+        if (animate) {
+            QCOMPARE(gesture->state(), QAbstractAnimation::Running);
+            gesture->setCurrentTime(gesture->duration() / 2);
+            QVERIFY2(control->grab().toImage() != before, name);
+            gesture->setCurrentTime(gesture->duration());
+        }
+        QCOMPARE(gesture->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(control->grab().toImage(), before);
     }
 
     auto *content = panel(window, "functionPanel");
     const int expanded = content->x();
     QVERIFY(expanded > 64);
     fold->click();
+    auto *slide = window.findChild<QVariantAnimation *>(QString(), Qt::FindDirectChildrenOnly);
+    QVERIFY(slide);
     if (animate) {
-        QTRY_VERIFY(content->x() < expanded);
+        QCOMPARE(slide->state(), QAbstractAnimation::Running);
+        slide->setCurrentTime(slide->duration() / 2);
+        QVERIFY(content->x() < expanded);
         QVERIFY(content->x() > 64);
+        slide->setCurrentTime(slide->duration());
     }
-    QTRY_COMPARE(content->x(), 64);
+    QCOMPARE(slide->state(), QAbstractAnimation::Stopped);
+    QCOMPARE(content->x(), 64);
     QCOMPARE(content->geometry().right(), window.width() - 13);
     QCOMPARE(content->geometry().bottom(), window.height() - 13);
 }

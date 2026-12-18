@@ -25,7 +25,7 @@ protected:
 private:
     void react();
     Glyph glyph_;
-    QVariantAnimation gesture_;
+    QVariantAnimation gesture_{this};
     qreal progress_ = 0;
     qreal foldShift_ = 0;
 };
