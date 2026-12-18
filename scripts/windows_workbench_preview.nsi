@@ -24,7 +24,7 @@ CRCCheck force
 !define MUI_ICON "MiaoWu.ico"
 !define MUI_UNICON "MiaoWu.ico"
 !define MUI_WELCOMEPAGE_TITLE "安装喵悟工作台试用版"
-!define MUI_WELCOMEPAGE_TEXT "安装或更新喵悟工作台试用版。首次打开可跳过欢迎卡片，按 F2 显示操作栏与侧栏。"
+!define MUI_WELCOMEPAGE_TEXT "安装或更新喵悟工作台试用版。首次打开时设置工作空间，模型可暂不配置。进入工作台后按 F2 显示操作栏和侧栏。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckUpdateDirectory
 !insertmacro MUI_PAGE_DIRECTORY

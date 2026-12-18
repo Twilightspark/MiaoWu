@@ -8,12 +8,18 @@
 #include <QMouseEvent>
 #include <QRawFont>
 #include <QScreen>
-#include <QSettings>
+#include <QComboBox>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtTest>
 
 using mw::workbench::ShellWindow;
+using mw::workbench::WelcomeSetup;
 
 namespace {
 QToolButton *button(ShellWindow &window, const char *name)
@@ -33,13 +39,21 @@ void screenshot(QWidget &window, const QString &name)
         QVERIFY(window.grab().save(QDir(folder).filePath(name + ".png")));
 }
 
+QJsonObject json(const QString &fileName)
+{
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
 void verifyWelcomeCenter(ShellWindow &window, QWidget &card)
 {
     QVERIFY(card.isVisible());
     QVERIFY(qAbs(2 * card.x() + card.width() - window.width()) <= 1);
     QVERIFY(qAbs(2 * card.y() + card.height() - window.height()) <= 1);
     QVERIFY(window.rect().contains(card.geometry()));
-    QCOMPARE(card.findChildren<QToolButton *>().size(), 1);
+    QVERIFY(button(window, "enterWorkbench"));
 }
 }
 
@@ -48,6 +62,8 @@ class WorkbenchShellTest : public QObject {
 private slots:
     void initTestCase();
     void firstLaunch();
+    void setupFiles();
+    void legacySetup();
     void emptyPanel();
     void sidebarFold();
     void chromeMotion();
@@ -92,8 +108,8 @@ void WorkbenchShellTest::desktopBackdrop()
     background.show();
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
-    state.setValue("welcomeShown", true);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state);
     window.setGeometry(QRect(area.center() - QPoint(250, 165), QSize(500, 330)));
     window.show();
@@ -137,8 +153,8 @@ void WorkbenchShellTest::desktopBackdrop()
     focusTarget.activateWindow();
     QTRY_VERIFY(focusTarget.isActiveWindow());
     const auto inactive = capture(QStringLiteral("desktop-inactive"));
-    QCOMPARE(inactive.first, QColor("#e2e5e8"));
-    QCOMPARE(inactive.second, QColor("#f1f2f3"));
+    QCOMPARE(inactive.first, QColor("#eaf2f5"));
+    QCOMPARE(inactive.second, QColor(Qt::white));
     window.activateWindow();
     QTRY_VERIFY(window.isActiveWindow());
     QTest::keyClick(&window, Qt::Key_F2);
@@ -177,7 +193,8 @@ void WorkbenchShellTest::inactiveWindowColors()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state, false);
     window.show();
     QTest::keyClick(&window, Qt::Key_Escape);
@@ -196,8 +213,8 @@ void WorkbenchShellTest::inactiveWindowColors()
     screenshot(window, QStringLiteral("material-active-solid"));
     QEvent deactivate(QEvent::WindowDeactivate);
     QApplication::sendEvent(&window, &deactivate);
-    QCOMPARE(color(window, {10, 180}), QColor("#e2e5e8"));
-    QCOMPARE(color(*content, content->rect().center()), QColor("#f1f2f3"));
+    QCOMPARE(color(window, {10, 180}), QColor("#eaf2f5"));
+    QCOMPARE(color(*content, content->rect().center()), QColor(Qt::white));
     QCOMPARE(content->geometry(), bounds);
     screenshot(window, QStringLiteral("material-inactive"));
     QApplication::sendEvent(&window, &activate);
@@ -209,59 +226,173 @@ void WorkbenchShellTest::firstLaunch()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const auto path = dir.filePath("preview.ini");
+    const auto root = dir.filePath(".miaowu");
     {
-        QSettings state(path, QSettings::IniFormat);
-        ShellWindow discarded(state);
-        QVERIFY(!QFile::exists(path));
+        ShellWindow discarded(root, false);
+        discarded.show();
+        QVERIFY(panel(discarded, "welcomeCard")->isVisible());
+        QVERIFY(button(discarded, "closeButton")->isVisible());
+        QVERIFY(!button(discarded, "foldButton")->isVisible());
+        button(discarded, "closeButton")->click();
+        QVERIFY(!QFileInfo::exists(root));
     }
     {
-        QSettings state(path, QSettings::IniFormat);
-        ShellWindow window(state);
+        ShellWindow window(root, false);
         window.show();
         auto *card = panel(window, "welcomeCard");
         QVERIFY(card);
-        QCOMPARE(card->size(), QSize(480, 300));
+        QCOMPARE(card->width(), 656);
         QVERIFY(!panel(window, "functionPanel")->isVisible());
         QCOMPARE(card->window(), &window);
-        QVERIFY(card->parentWidget() == &window);
+        QCOMPARE(card->parentWidget(), &window);
         verifyWelcomeCenter(window, *card);
         screenshot(window, QStringLiteral("welcome"));
         QTest::keyClick(&window, Qt::Key_F2);
         verifyWelcomeCenter(window, *card);
         window.resize(1200, 800);
         verifyWelcomeCenter(window, *card);
-        window.showMaximized();
-        QTest::qWait(50);
+        auto *provider = window.findChild<QComboBox *>("providers");
+        QVERIFY(provider);
+        QCOMPARE(provider->count(), 7);
+        QCOMPARE(provider->itemText(2), QStringLiteral("MiMo"));
+        QCOMPARE(provider->itemText(6), QStringLiteral("Kimi"));
+        provider->setCurrentIndex(2);
+        const auto bounds = card->geometry();
+#ifdef Q_OS_WIN
+        auto *key = window.findChild<QLineEdit *>("apiKey");
+        QVERIFY(key && key->isVisible());
+        key->setText("dummy-test-key");
+        auto *eye = button(window, "showKey");
+        eye->click();
+        QCOMPARE(key->echoMode(), QLineEdit::Normal);
+        eye->click();
+        QCOMPARE(key->echoMode(), QLineEdit::Password);
+#endif
+        QCOMPARE(card->geometry(), bounds);
+        screenshot(window, QStringLiteral("welcome-provider"));
+        window.resize(320, 520);
+        QCoreApplication::processEvents();
         verifyWelcomeCenter(window, *card);
-        window.showNormal();
-        window.resize(391, 321);
-        verifyWelcomeCenter(window, *card);
-        auto *skip = button(window, "skipWelcomeButton");
-        QVERIFY(skip && skip->isVisible());
-        QTest::mouseClick(skip, Qt::LeftButton);
+        const auto labels = window.findChildren<QLabel *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(!labels.isEmpty());
+        QCOMPARE(labels.first()->text(), QString::fromUtf8(u8"喵悟"));
+        screenshot(window, QStringLiteral("welcome-narrow"));
+        provider->setCurrentIndex(6);
+        auto *enter = button(window, "enterWorkbench");
+        QVERIFY(enter && enter->isVisible());
+        enter->click();
         QVERIFY(!card->isVisible());
-        QVERIFY(panel(window, "functionPanel")->isVisible());
+        QVERIFY(!panel(window, "functionPanel")->isVisible());
+        QCOMPARE(json(root + "/config.json").value("activeProvider"), QJsonValue(QJsonValue::Null));
     }
-    QSettings state(path, QSettings::IniFormat);
-    ShellWindow reopened(state);
+    ShellWindow reopened(root);
     reopened.show();
     QVERIFY(!panel(reopened, "welcomeCard")->isVisible());
     QVERIFY(!panel(reopened, "functionPanel")->isVisible());
-    QSettings keyboardState(dir.filePath("keyboard.ini"), QSettings::IniFormat);
-    ShellWindow keyboardFirst(keyboardState);
+    const auto keyboardRoot = dir.filePath("keyboard");
+    ShellWindow keyboardFirst(keyboardRoot);
     keyboardFirst.show();
-    auto *skip = button(keyboardFirst, "skipWelcomeButton");
-    QVERIFY(skip);
-    QTest::keyClick(skip, Qt::Key_Space);
+    QTest::keyClick(button(keyboardFirst, "enterWorkbench"), Qt::Key_Space);
     QVERIFY(!panel(keyboardFirst, "welcomeCard")->isVisible());
+    QVERIFY(WelcomeSetup(keyboardRoot).completed());
+}
+
+void WorkbenchShellTest::setupFiles()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString root = dir.filePath(".miaowu");
+    const QString workspace = dir.filePath(QString::fromUtf8(u8"空白工作空间"));
+    QVERIFY(QDir().mkpath(workspace));
+    WelcomeSetup setup(root);
+    QVERIFY(!setup.completed());
+    QVERIFY(WelcomeSetup::validateWorkspace(workspace, true).isEmpty());
+    {
+        QFile stale(workspace + "/.hidden");
+        QVERIFY(stale.open(QIODevice::WriteOnly));
+    }
+    QVERIFY(!setup.save(workspace, {}, {}).isEmpty());
+    QVERIFY(!setup.completed());
+    QVERIFY(QFile::remove(workspace + "/.hidden"));
+    QVERIFY(!setup.save(workspace, "invented", "dummy-preview").isEmpty());
+    QVERIFY(QDir().mkpath(root + "/config.json"));
+    QVERIFY(!setup.save(workspace, {}, {}).isEmpty());
+    QVERIFY(!setup.completed());
+    QVERIFY(QDir().rmdir(root + "/config.json"));
+    QVERIFY(QDir().mkpath(root + "/provider.json"));
+    QVERIFY(!setup.save(workspace, {}, {}).isEmpty());
+    QVERIFY(!QFileInfo::exists(root + "/config.json"));
+    QVERIFY(QDir().rmdir(root + "/provider.json"));
+
+    const QString secret = "test-key-is-not-a-real-secret";
+    QVERIFY(setup.save(workspace, "xiaomi.mimo", secret).isEmpty());
+    QVERIFY(setup.completed());
+    const auto config = json(root + "/config.json");
+    QCOMPARE(config.value("workspace").toString(), workspace);
+    QCOMPARE(config.value("activeProvider").toString(), QStringLiteral("xiaomi.mimo"));
+    const auto rows = json(root + "/provider.json").value("providers").toArray();
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.at(0).toObject().value("id").toString(), QStringLiteral("xiaomi.mimo"));
+    QCOMPARE(rows.at(0).toObject().value("model").toString(), QStringLiteral("mimo-v2.6-flash"));
+    QVERIFY(!QJsonDocument(config).toJson().contains(secret.toUtf8()));
+    QVERIFY(!QJsonDocument(rows).toJson().contains(secret.toUtf8()));
+    const auto ref = rows.at(0).toObject().value("credentialRef").toString();
+#ifdef Q_OS_WIN
+    QVERIFY(ref.endsWith(".dpapi"));
+    QFile blob(root + "/" + ref);
+    QVERIFY(blob.open(QIODevice::ReadOnly));
+    const auto bytes = blob.readAll();
+    QVERIFY(!bytes.isEmpty() && !bytes.contains(secret.toUtf8()));
+#else
+    QVERIFY(ref.isEmpty());
+#endif
+    QVERIFY(setup.save(workspace, {}, {}).isEmpty());
+    QCOMPARE(json(root + "/config.json"), config);
+}
+
+void WorkbenchShellTest::legacySetup()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto root = dir.filePath(".miaowu");
+    const auto workspace = dir.filePath(".didi");
+    QVERIFY(QDir().mkpath(root));
+    QVERIFY(QDir().mkpath(workspace));
+    WelcomeSetup setup(root);
+    QFile file(root + "/config.json");
+    const QByteArray legacy = R"({"schemaVersion":1,"firstLaunch":false,"ui":{"scale":1.5},"agent":{"items":[1,2]},"extra":true})";
+    for (const auto &invalid : {QByteArray("{"), QByteArray(legacy).replace(":1,", ":2,"),
+                               QByteArray(R"({"schemaVersion":1})")}) {
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(file.write(invalid), qint64(invalid.size()));
+        file.close();
+        QVERIFY(setup.save(workspace, {}, {}).contains("config.json"));
+        QVERIFY(!QFileInfo::exists(root + "/provider.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), invalid);
+        file.close();
+    }
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(legacy), qint64(legacy.size()));
+    file.close();
+    QVERIFY(!setup.completed());
+    QVERIFY(setup.save(workspace, "deepseek", "synthetic-test").isEmpty());
+    QVERIFY(setup.completed());
+    const auto saved = json(file.fileName());
+    const auto original = QJsonDocument::fromJson(legacy).object();
+    for (const auto &key : original.keys())
+        QCOMPARE(saved.value(key), original.value(key));
+    QCOMPARE(saved.value("workspace").toString(), workspace);
+    QCOMPARE(saved.value("activeProvider").toString(), QStringLiteral("deepseek"));
+    QCOMPARE(json(root + "/provider.json").value("providers").toArray().size(), 1);
 }
 
 void WorkbenchShellTest::emptyPanel()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state);
     window.show();
     QEvent activate(QEvent::WindowActivate);
@@ -292,15 +423,17 @@ void WorkbenchShellTest::emptyPanel()
         screenshot(window, QStringLiteral("chrome-%1").arg(size.width()));
     }
     QTest::keyClick(&window, Qt::Key_Escape);
-    QTest::keyClick(&window, Qt::Key_Escape);
     QVERIFY(!content->isVisible());
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QVERIFY(content->isVisible());
 }
 
 void WorkbenchShellTest::windowControls()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state);
     window.show();
     QTest::keyClick(&window, Qt::Key_F2);
@@ -329,8 +462,8 @@ void WorkbenchShellTest::sidebarFold()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
-    state.setValue("welcomeShown", true);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state, false);
     window.show();
     QTest::keyClick(&window, Qt::Key_F2);
@@ -367,8 +500,8 @@ void WorkbenchShellTest::chromeMotion()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
-    state.setValue("welcomeShown", true);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state, false);
     window.show();
     window.activateWindow();
@@ -426,7 +559,8 @@ void WorkbenchShellTest::moveAndResize()
         QSKIP("Synthetic drags exercise the fallback on the offscreen platform");
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QSettings state(dir.filePath("preview.ini"), QSettings::IniFormat);
+    const auto state = dir.filePath(".miaowu");
+    QVERIFY(WelcomeSetup(state).save(state, {}, {}).isEmpty());
     ShellWindow window(state);
     window.show();
     QTest::keyClick(&window, Qt::Key_F2);

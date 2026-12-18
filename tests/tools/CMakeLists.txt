@@ -172,7 +172,8 @@ add_executable(test_workbench_shell test_workbench_shell.cpp)
 set_target_properties(test_workbench_shell PROPERTIES AUTOMOC ON
     RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 target_link_libraries(test_workbench_shell PRIVATE mw_workbench_shell Qt5::Test)
-add_test(NAME workbench_shell COMMAND test_workbench_shell -o -,txt)
+add_test(NAME workbench_shell COMMAND test_workbench_shell
+    -o -,txt -o "${PROJECT_BINARY_DIR}/test-reports/workbench_shell.txt,txt")
 set_tests_properties(workbench_shell PROPERTIES TIMEOUT 30
     ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<PLATFORM_ID:Windows>,windows,offscreen>;TEMP=${PROJECT_BINARY_DIR}/test-reports;TMP=${PROJECT_BINARY_DIR}/test-reports;TMPDIR=${PROJECT_BINARY_DIR}/test-reports")
 

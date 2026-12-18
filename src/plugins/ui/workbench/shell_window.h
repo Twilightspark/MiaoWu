@@ -2,21 +2,23 @@
 
 #include "window_material.h"
 #include "shell_chrome.h"
+#include "welcome_setup.h"
 
+#include <QPixmap>
 #include <QTimer>
 #include <QWidget>
 
 #include <optional>
 
 class QLabel;
-class QSettings;
-class QToolButton;
 
 namespace mw::workbench {
 
+class WelcomeCard;
+
 class ShellWindow final : public QWidget {
 public:
-    explicit ShellWindow(QSettings &previewSettings, bool allowBackdrop = true);
+    explicit ShellWindow(QString setupDirectory, bool allowBackdrop = true);
 
 protected:
     bool event(QEvent *event) override;
@@ -38,14 +40,14 @@ private:
     void toggleMaximized();
     void toggleSidebar();
     void updateSidebarLabel();
-    void skipWelcome();
+    void finishWelcome();
     Qt::Edges resizeEdges(QPoint point) const;
     void resizeFromPointer(QPoint delta);
     void refreshMaterial();
     void updateCornerMask();
 
-    QSettings &previewSettings_;
-    QLabel *brandIcon_;
+    WelcomeSetup setup_;
+    QPixmap brandIcon_;
     QLabel *brandName_;
     ChromeButton *fold_;
     ChromeButton *minimize_;
@@ -54,8 +56,7 @@ private:
     ChromeButton *didi_;
     ChromeButton *settings_;
     QWidget *panel_;
-    QWidget *welcome_;
-    QToolButton *skip_;
+    WelcomeCard *welcome_;
     QTimer hideChromeTimer_;
     QTimer backdropTimer_;
     QVariantAnimation sidebarAnimation_{this};
@@ -65,7 +66,7 @@ private:
     const bool allowBackdrop_;
     bool active_ = false;
     bool chromeVisible_ = false;
-    bool recordWelcome_;
+    bool onboarding_;
     bool dragging_ = false;
     Qt::Edges draggingEdges_;
     QPoint dragOrigin_;

@@ -1,4 +1,5 @@
 #include "shell_window.h"
+#include "welcome_card.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -8,11 +9,11 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QSettings>
 #include <QToolButton>
 #include <QWindow>
 
 #include <algorithm>
+#include <utility>
 
 static void initializeBrandResources()
 {
@@ -22,8 +23,8 @@ static void initializeBrandResources()
 namespace mw::workbench {
 namespace {
 
-const auto welcomeShownKey = QStringLiteral("welcomeShown");
 constexpr int titleHeight = 64;
+constexpr int brandSize = 32;
 constexpr int edgeWidth = 6;
 constexpr int revealHeight = 10;
 constexpr int cornerRadius = 26;
@@ -61,22 +62,12 @@ private:
     QColor color_{"#f1f2f3"};
 };
 
-QToolButton *makeButton(QWidget *parent, const char *name, const QString &label)
-{
-    auto *button = new QToolButton(parent);
-    button->setObjectName(QString::fromLatin1(name));
-    button->setAccessibleName(label);
-    button->setFocusPolicy(Qt::StrongFocus);
-    return button;
 }
 
-}
-
-ShellWindow::ShellWindow(QSettings &previewSettings, bool allowBackdrop)
+ShellWindow::ShellWindow(QString setupDirectory, bool allowBackdrop)
     : QWidget(nullptr, Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint
               | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint),
-      previewSettings_(previewSettings),
-      brandIcon_(new QLabel(this)),
+      setup_(std::move(setupDirectory)),
       brandName_(new QLabel(QString::fromUtf8(u8"喵悟"), this)),
       fold_(new ChromeButton(this, "foldButton", QString::fromUtf8(u8"折叠左侧栏"), Glyph::Fold)),
       minimize_(new ChromeButton(this, "minimizeButton", QString::fromUtf8(u8"最小化"), Glyph::Minimize)),
@@ -85,10 +76,9 @@ ShellWindow::ShellWindow(QSettings &previewSettings, bool allowBackdrop)
       didi_(new ChromeButton(this, "didiButton", QString::fromUtf8(u8"迪迪"), Glyph::Didi)),
       settings_(new ChromeButton(this, "settingsButton", QString::fromUtf8(u8"设置"), Glyph::Settings)),
       panel_(new ShellSurface(this, 14, false)),
-      welcome_(new ShellSurface(this, 24, true)),
-      skip_(makeButton(welcome_, "skipWelcomeButton", QString::fromUtf8(u8"跳过"))),
+      welcome_(nullptr),
       allowBackdrop_(allowBackdrop),
-      recordWelcome_(!previewSettings.value(welcomeShownKey, false).toBool())
+      onboarding_(!setup_.completed())
 {
     static const bool brandLoaded = [] {
         initializeBrandResources();
@@ -103,18 +93,15 @@ ShellWindow::ShellWindow(QSettings &previewSettings, bool allowBackdrop)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(320, 240);
-    setStyleSheet(QStringLiteral(
-        "QToolButton#skipWelcomeButton {color:#263f50;background:white;border:1px solid #b5c4c6;border-radius:10px}"
-        "QToolButton#skipWelcomeButton:hover, QToolButton#skipWelcomeButton:focus {background:#edf4f3}"));
+    welcome_ = new WelcomeCard(this, setup_, [this] { finishWelcome(); });
+    welcome_->setVisible(onboarding_);
 
     const QIcon brand(QStringLiteral(":/MiaoWu.png"));
     setWindowIcon(brand);
-    brandIcon_->setPixmap(brand.pixmap(32, 32));
-    brandIcon_->setAttribute(Qt::WA_TransparentForMouseEvents);
     brandName_->setToolTip(QString::fromUtf8(u8"喵悟 · 界面使用 MiSans 字体"));
     auto font = brandName_->font();
     font.setBold(true);
-    font.setPixelSize(17);
+    font.setPixelSize(18);
     brandName_->setFont(font);
 
     for (auto *control : {didi_, settings_})
@@ -129,14 +116,8 @@ ShellWindow::ShellWindow(QSettings &previewSettings, bool allowBackdrop)
     connect(minimize_, &QToolButton::clicked, this, &QWidget::showMinimized);
     connect(maximize_, &QToolButton::clicked, this, &ShellWindow::toggleMaximized);
     connect(close_, &QToolButton::clicked, this, &QWidget::close);
-    connect(skip_, &QToolButton::clicked, this, &ShellWindow::skipWelcome);
-
     panel_->setObjectName(QStringLiteral("functionPanel"));
     panel_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    welcome_->setObjectName(QStringLiteral("welcomeCard"));
-    welcome_->setAccessibleName(QString::fromUtf8(u8"首次欢迎卡片"));
-    skip_->setText(skip_->accessibleName());
-    welcome_->setVisible(recordWelcome_);
 
     hideChromeTimer_.setInterval(700);
     connect(&hideChromeTimer_, &QTimer::timeout, this, [this] {
@@ -181,15 +162,6 @@ void ShellWindow::showEvent(QShowEvent *event)
         if (allowBackdrop_)
             backdropTimer_.start();
     });
-    if (recordWelcome_) {
-        QTimer::singleShot(0, this, [this] {
-            if (recordWelcome_ && isVisible() && welcome_->isVisible()) {
-                previewSettings_.setValue(welcomeShownKey, true);
-                previewSettings_.sync();
-                recordWelcome_ = false;
-            }
-        });
-    }
 }
 
 void ShellWindow::hideEvent(QHideEvent *event)
@@ -213,9 +185,8 @@ void ShellWindow::refreshMaterial()
         });
     if (mode == previous)
         return;
-    const auto surface = mode == MaterialState::InactiveSolid ? QColor("#f1f2f3") : QColor(Qt::white);
-    static_cast<ShellSurface *>(panel_)->setColor(surface);
-    static_cast<ShellSurface *>(welcome_)->setColor(surface);
+    static_cast<ShellSurface *>(panel_)->setColor(Qt::white);
+    welcome_->setMaterial(mode);
     for (auto *control : {fold_, minimize_, maximize_, close_, didi_, settings_})
         control->update();
     updateCornerMask();
@@ -233,26 +204,24 @@ void ShellWindow::updateCornerMask()
     setMask(QRegion(continuousOutline(QRectF(rect()), cornerRadius).toFillPolygon().toPolygon()));
 }
 
-void ShellWindow::skipWelcome()
+void ShellWindow::finishWelcome()
 {
-    if (recordWelcome_) {
-        previewSettings_.setValue(welcomeShownKey, true);
-        previewSettings_.sync();
-        recordWelcome_ = false;
-    }
+    onboarding_ = false;
     welcome_->hide();
     setFocus(Qt::OtherFocusReason);
+    setChromeVisible(false);
 }
 
 void ShellWindow::setChromeVisible(bool visible)
 {
-    chromeVisible_ = visible;
-    for (auto *part : {static_cast<QWidget *>(brandIcon_), static_cast<QWidget *>(brandName_),
-                       static_cast<QWidget *>(fold_), static_cast<QWidget *>(minimize_), static_cast<QWidget *>(maximize_),
-                       static_cast<QWidget *>(close_), static_cast<QWidget *>(didi_),
+    chromeVisible_ = visible || onboarding_;
+    for (auto *part : {static_cast<QWidget *>(brandName_), static_cast<QWidget *>(minimize_),
+                       static_cast<QWidget *>(maximize_), static_cast<QWidget *>(close_)})
+        part->setVisible(chromeVisible_);
+    for (auto *part : {static_cast<QWidget *>(fold_), static_cast<QWidget *>(didi_),
                        static_cast<QWidget *>(settings_), panel_})
-        part->setVisible(visible);
-    if (visible)
+        part->setVisible(visible && !onboarding_);
+    if (visible && !onboarding_)
         hideChromeTimer_.start();
     else
         hideChromeTimer_.stop();
@@ -264,7 +233,7 @@ void ShellWindow::placeWidgets()
     const int wideSidebar = std::clamp(qRound(width() * 0.214), 180, 310);
     const int sidebar = qRound(wideSidebar + (compactWidth - wideSidebar) * sidebarProgress_);
     const int sideInset = qRound(12 - 2 * sidebarProgress_);
-    brandIcon_->setGeometry(16, 16, 32, 32);
+    brandName_->setText(QString::fromUtf8(onboarding_ && width() > 370 ? u8"欢迎使用喵悟！" : u8"喵悟"));
     brandName_->setGeometry(58, 0, brandName_->sizeHint().width(), titleHeight);
     fold_->setGeometry(brandName_->geometry().right() + 20, 10, 44, 44);
     fold_->setSidebarProgress(sidebarProgress_);
@@ -276,11 +245,10 @@ void ShellWindow::placeWidgets()
     didi_->setGeometry(sideInset, panel_->y(), sidebar - 2 * sideInset, navHeight);
     settings_->setGeometry(sideInset, panel_->geometry().bottom() + 1 - navHeight,
                            didi_->width(), navHeight);
-    const QSize card(std::min(width() - 48, 480), std::min(height() - 112, 300));
-    welcome_->setGeometry((width() - card.width()) / 2, (height() - card.height()) / 2,
-                          card.width(), card.height());
-    skip_->setGeometry(card.width() - 86, card.height() - 50, 72, 36);
-    welcome_->raise();
+    if (onboarding_) {
+        welcome_->arrange(size());
+        welcome_->raise();
+    }
     update();
 }
 
@@ -327,7 +295,7 @@ void ShellWindow::paintEvent(QPaintEvent *)
     const auto mode = material_.state();
     QColor background;
     switch (mode) {
-    case MaterialState::InactiveSolid: background = QColor("#e2e5e8"); break;
+    case MaterialState::InactiveSolid: background = QColor("#eaf2f5"); break;
     case MaterialState::ActiveSolid: background = QColor("#e2e9eb"); break;
     case MaterialState::CompositorBlur: background = QColor(244, 251, 255, 106); break;
     case MaterialState::SystemAcrylic: background = Qt::transparent; break;
@@ -358,6 +326,17 @@ void ShellWindow::paintEvent(QPaintEvent *)
         painter.drawPath(edge);
     }
     if (chromeVisible_) {
+        // Prefer the original ICO frame at the screen's physical resolution.
+        const int pixels = qRound(brandSize * painter.device()->devicePixelRatioF());
+        if (brandIcon_.width() != pixels) {
+            brandIcon_.load(QStringLiteral(":/icons/brand/MiaoWu-%1.png").arg(pixels));
+            if (brandIcon_.isNull()) {
+                const QImage source(QStringLiteral(":/MiaoWu.png"));
+                brandIcon_ = QPixmap::fromImage(source.scaledToWidth(pixels, Qt::SmoothTransformation));
+            }
+        }
+        const int inset = (titleHeight - brandSize) / 2;
+        painter.drawPixmap(QRect(inset, inset, brandSize, brandSize), brandIcon_);
         const auto pill = QRectF(minimize_->geometry().united(close_->geometry())).adjusted(0, 3, 0, -3);
         QLinearGradient fill(pill.topLeft(), pill.bottomLeft());
         fill.setColorAt(0, QColor(255, 255, 255, glass ? 119 : 150));
@@ -367,8 +346,10 @@ void ShellWindow::paintEvent(QPaintEvent *)
         painter.fillPath(capsule, fill);
         painter.setPen(QColor(255, 255, 255, 145));
         painter.drawPath(capsule);
-        painter.setPen(QColor(38, 63, 80, 52));
-        painter.drawLine(fold_->x() - 5, 24, fold_->x() - 5, 40);
+        if (!onboarding_) {
+            painter.setPen(QColor(38, 63, 80, 52));
+            painter.drawLine(fold_->x() - 5, 24, fold_->x() - 5, 40);
+        }
     }
 }
 
@@ -394,16 +375,19 @@ void ShellWindow::toggleMaximized()
 
 void ShellWindow::keyPressEvent(QKeyEvent *event)
 {
+    if (onboarding_) {
+        if (event->key() == Qt::Key_Escape)
+            welcome_->submit(true);
+        else
+            QWidget::keyPressEvent(event);
+        return;
+    }
     if (event->key() == Qt::Key_F2) {
         setChromeVisible(true);
         didi_->setFocus(Qt::ShortcutFocusReason);
     } else if (event->key() == Qt::Key_Escape) {
-        if (welcome_->isVisible()) {
-            skipWelcome();
-        } else {
-            setFocus(Qt::ShortcutFocusReason);
-            setChromeVisible(!chromeVisible_);
-        }
+        setFocus(Qt::ShortcutFocusReason);
+        setChromeVisible(!chromeVisible_);
     } else {
         QWidget::keyPressEvent(event);
     }

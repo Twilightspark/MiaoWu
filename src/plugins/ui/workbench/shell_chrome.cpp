@@ -189,7 +189,7 @@ void ChromeButton::paintEvent(QPaintEvent *)
         painter.fillPath(continuousOutline(target, navigation ? 10 : 16), tint);
     }
 
-    const auto ink = red ? QColor(Qt::white) : QColor(isActiveWindow() ? "#263f50" : "#535b61");
+    const auto ink = red ? QColor(Qt::white) : QColor("#263f50");
     if (navigation && width() > 65) {
         painter.save();
         painter.setOpacity(std::clamp((width() - 65) / 42.0, 0.0, 1.0));

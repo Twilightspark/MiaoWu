@@ -5,7 +5,6 @@
 #include <QDir>
 #include <QFontInfo>
 #include <QIcon>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -24,16 +23,13 @@ int main(int argc, char **argv)
     if (smokeTest && (!fontLoaded || QFontInfo(app.font()).family() != QStringLiteral("MiSans")))
         return 1;
     std::unique_ptr<QTemporaryDir> smokeState;
-    std::unique_ptr<QSettings> state;
     if (smokeTest) {
         smokeState = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/miaowu-preview-smoke-XXXXXX"));
         if (!smokeState->isValid())
             return 1;
-        state = std::make_unique<QSettings>(smokeState->filePath(QStringLiteral("preview.ini")), QSettings::IniFormat);
-    } else {
-        state = std::make_unique<QSettings>(QStringLiteral("MiaoWu"), QStringLiteral("Workbench Preview"));
     }
-    mw::workbench::ShellWindow window(*state);
+    const QString setupDirectory = smokeState ? smokeState->filePath(".miaowu") : QDir::home().filePath(".miaowu");
+    mw::workbench::ShellWindow window(setupDirectory);
     window.show();
 
     if (smokeTest) {
