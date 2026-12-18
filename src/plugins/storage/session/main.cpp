@@ -1,5 +1,8 @@
 #include "plugins/storage/session/session_log.h"
 #include "sdk/plugin_host.h"
+#ifdef MW_SESSION_TEMPORARY
+#include "temporary_log.h"
+#endif
 
 #include <QCoreApplication>
 #include <cstdio>
@@ -12,6 +15,11 @@ using namespace mw::core;
 using namespace mw::sdk;
 using mw::storage::session::AppendInput;
 using mw::storage::session::SessionLog;
+#ifdef MW_SESSION_TEMPORARY
+using StateLog=mw::storage::session::TemporaryLog;
+#else
+using StateLog=SessionLog;
+#endif
 
 Error invalid(const QString &message)
 {
@@ -38,7 +46,7 @@ bool exactFields(const JsonValue &value, std::initializer_list<const char *> nam
     return true;
 }
 
-Result<JsonValue> appendResult(SessionLog &log, const QString &scope, const JsonValue &params)
+Result<JsonValue> appendResult(StateLog &log, const QString &scope, const JsonValue &params)
 {
     if (!exactFields(params, {"sessionId", "operationId", "expectedSeq", "turnId", "kind", "text"}))
         return invalid(QStringLiteral("append requires exactly sessionId, operationId, expectedSeq, turnId, kind and text"));
@@ -61,7 +69,7 @@ Result<JsonValue> appendResult(SessionLog &log, const QString &scope, const Json
     return JsonValue(JsonValue::Object{{QStringLiteral("seq"), JsonValue(std::get<QString>(sequence))}});
 }
 
-Result<JsonValue> lookupResult(SessionLog &log, const QString &scope, const JsonValue &params)
+Result<JsonValue> lookupResult(StateLog &log, const QString &scope, const JsonValue &params)
 {
     if (!exactFields(params, {"sessionId", "operationId"}))
         return invalid(QStringLiteral("lookup requires exactly sessionId and operationId"));
@@ -72,7 +80,7 @@ Result<JsonValue> lookupResult(SessionLog &log, const QString &scope, const Json
     return log.lookup(scope, *session->string(), *operation->string());
 }
 
-Result<JsonValue> listResult(SessionLog &log, const QString &scope, const JsonValue &params)
+Result<JsonValue> listResult(StateLog &log, const QString &scope, const JsonValue &params)
 {
     if (!exactFields(params, {"sessionId", "after", "limit"}))
         return invalid(QStringLiteral("list requires exactly sessionId, after and limit"));
@@ -127,7 +135,7 @@ public:
         };
         for (const auto &method : {QStringLiteral("lookup"), QStringLiteral("list")})
             if (auto failed = registerMethod(QStringLiteral("session.read@1"), method,
-                                             [method](SessionLog &log, const QString &scope,
+                                             [method](StateLog &log, const QString &scope,
                                                       const JsonValue &params) {
                                                  return method == QStringLiteral("lookup")
                                                      ? lookupResult(log, scope, params)
@@ -141,14 +149,14 @@ public:
             return std::get<Error>(failed);
 #ifdef MW_SESSION_CONTEXT
         if (auto failed=registerMethod("session.manage@1","directory",
-                [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
+                [](StateLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
                     if (!exactFields(params,{}))
                         return invalid("Directory takes no arguments");
                     return log.directory(scope);
                 }); std::holds_alternative<Error>(failed))
             return std::get<Error>(failed);
         if (auto failed=registerMethod("session.manage@1","fork",
-                [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
+                [](StateLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
                     if (!exactFields(params,{"source","target","through"}))
                         return invalid("Invalid branch request");
                     const auto *from=member(params,"source")->string();
@@ -160,7 +168,7 @@ public:
                 }); std::holds_alternative<Error>(failed))
             return std::get<Error>(failed);
         if (auto failed = registerMethod("session.context@1","compact",
-               [](SessionLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
+               [](StateLog &log,const QString &scope,const JsonValue &params) -> Result<JsonValue> {
                    if (!exactFields(params,{"sessionId","lastSeq"}))
                        return Error{ErrorCode::Invalid,"Invalid context request"};
                    const auto *id=member(params,"sessionId")->string();
@@ -183,7 +191,7 @@ public:
     }
 
 private:
-    SessionLog log_;
+    StateLog log_;
     Context *context_ = nullptr;
     std::vector<Handle> handles_;
 };
@@ -194,6 +202,10 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     const auto arguments = app.arguments().mid(1);
     QString root;
+#ifdef MW_SESSION_TEMPORARY
+    if (arguments!=QStringList{"--mode=temporary"})
+        return 2;
+#else
     for (const auto &argument : arguments) {
         if (!argument.startsWith(QStringLiteral("--storage-root=")) || !root.isEmpty()) {
             std::fputs("Usage: mw_storage_session --storage-root=<absolute directory>\n", stderr);
@@ -205,6 +217,7 @@ int main(int argc, char **argv)
         std::fputs("Usage: mw_storage_session --storage-root=<absolute directory>\n", stderr);
         return 2;
     }
+#endif
     StorageSession plugin(std::move(root));
 #ifdef MW_SESSION_CONTEXT
     return mw::sdk::runPlugin(plugin, {{"session.read@1", "session.write@1", "session.context@1",

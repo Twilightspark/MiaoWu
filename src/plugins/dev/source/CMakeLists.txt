@@ -1,0 +1,6 @@
+add_library(mw_dev_bundle STATIC bundle.cpp)
+target_link_libraries(mw_dev_bundle PUBLIC mw_checked_project_file)
+add_executable(mw_dev_source main.cpp)
+target_link_libraries(mw_dev_source PRIVATE mw_sdk mw_dev_bundle)
+set_target_properties(mw_dev_source PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_dev_source RUNTIME DESTINATION .)

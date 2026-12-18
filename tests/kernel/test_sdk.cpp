@@ -828,7 +828,7 @@ void SdkTest::handoverRuns()
 void SdkTest::statelessSwap_data()
 {
     QTest::addColumn<QString>("mode");
-    for (const auto *mode : {"completion","deadline","failed-readiness","rollback","bus-loss"})
+    for (const auto *mode : {"completion","deadline","failed-readiness","rollback","bus-loss","unnegotiated"})
         QTest::newRow(mode) << QString::fromLatin1(mode);
 }
 
@@ -911,7 +911,8 @@ void SdkTest::statelessSwap()
     plan["client"].bindings["echo"] = {"demo.echo@1","server",{},{},true};
     plan["server"].scope = "wsA";
     plan["server"].provide.insert("demo.echo@1");
-    QVERIFY(success(controller.start(program,"slotUpdate",{"slot-swap"},plan,1,{
+    const auto features=mode=="unnegotiated" ? QSet<QString>{} : QSet<QString>{"slot-swap"};
+    QVERIFY(success(controller.start(program,"slotUpdate",features,plan,1,{
         {"client","clientProc",exe,{"--swap-client",root},{},true},
         {"server","serverProc",oldEntry,{"--swap-server",root},{},true,true}
     })));
@@ -921,6 +922,19 @@ void SdkTest::statelessSwap()
     QCOMPARE(std::get<Selection>(deployment->recover()).generation,quint64(1));
 
     const auto responses = root+"/responses";
+    if (mode=="unnegotiated") {
+        QVERIFY(!success(controller.replaceStateless("server","next",deployment,20000)));
+        QVERIFY(put(root+"/call-1","version"));
+        QTRY_VERIFY(lines(responses).contains("1:old\n"));
+        QCOMPARE(std::get<Selection>(deployment->recover()).generation,quint64(1));
+        QVERIFY(!switched && !QFile::exists(root+"/next.dispatch"));
+        QCOMPARE(updated.size(),0);
+        QCOMPARE(rolledBack.size(),0);
+        QSignalSpy stopped(&controller,&GenerationController::stopped);
+        QVERIFY(success(controller.stop()));
+        QTRY_COMPARE(stopped.size(),1);
+        return;
+    }
     QVERIFY(put(root+"/call-1","hold"));
     QTRY_COMPARE(lines(root+"/old.dispatch"),QByteArray("hold\n"));
     const int timeout = mode == "deadline" ? 2000 : 20000;

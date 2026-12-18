@@ -1,10 +1,11 @@
-#include "plugins/storage/knowledge/catalog_format.h"
+#include "plugins/storage/knowledge/authority.h"
 #include "sdk/plugin_host.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QLockFile>
+#include <memory>
 
 namespace {
 using namespace mw::core;
@@ -13,7 +14,7 @@ using namespace mw::storage::knowledge;
 
 class Answers final : public Plugin {
 public:
-    explicit Answers(QString directory) : directory_(std::move(directory)) {}
+    Answers(QString directory,QString authority) : directory_(std::move(directory)), authority_(std::move(authority)) {}
 
     Result<void> activate(Context &context) override
     {
@@ -25,6 +26,27 @@ public:
                     query.isEmpty() || query.size()>128 || (kind!="knowledge" && kind!="memory")) {
                     reply.error(ErrorCode::Invalid,"Invalid local lookup");
                     return;
+                }
+                QJsonObject approved;
+                std::unique_ptr<QLockFile> authorityLock;
+                if (!authority_.isEmpty()) {
+                    if (!scopeName(invoke.scope)) {
+                        reply.error(ErrorCode::Denied,"Knowledge scope is not authorized");
+                        return;
+                    }
+                    const auto authorityPath=authorityFile(authority_,invoke.scope,kind);
+                    authorityLock=std::make_unique<QLockFile>(authorityPath+".lock");
+                    authorityLock->setStaleLockTime(0);
+                    if (!authorityLock->tryLock(0)) {
+                        reply.error(ErrorCode::Busy,"Knowledge authority is busy");
+                        return;
+                    }
+                    const auto ledger=readAuthority(authorityPath);
+                    if (!ledger) {
+                        reply.error(ErrorCode::Unavailable,"Knowledge authority unavailable");
+                        return;
+                    }
+                    approved=*ledger;
                 }
                 const auto path=directory_+"/"+invoke.scope+"."+kind+".json";
                 QLockFile lock(path+".lock");
@@ -52,7 +74,8 @@ public:
                     return;
                 }
                 for (const auto &[id,row] : *catalog->object()) {
-                    if (fieldText(row,"state")!="active")
+                    if (fieldText(row,"state")!="active" ||
+                        (!authority_.isEmpty() && approved.value(id)!=fieldText(row,"revision")))
                         continue;
                     const auto text=fieldText(row,"content");
                     const int at=text.indexOf(query,0,Qt::CaseInsensitive);
@@ -81,6 +104,7 @@ public:
 
 private:
     QString directory_;
+    QString authority_;
     std::optional<Handle> method_;
 };
 }
@@ -89,11 +113,19 @@ int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
     const auto args=app.arguments();
-    if (args.size()!=2 || !args.last().startsWith("--state="))
+    if (args.size()<2 || args.size()>3 || !args[1].startsWith("--state="))
         return 2;
-    const QFileInfo root(args.last().mid(8));
+    const QFileInfo root(args[1].mid(8));
     if (!root.isAbsolute() || !root.isDir() || root.isSymLink() || root.canonicalFilePath()!=root.absoluteFilePath())
         return 2;
-    Answers plugin(root.canonicalFilePath());
+    QString authority;
+    if (args.size()==3) {
+        if (!args[2].startsWith("--authority="))
+            return 2;
+        authority=stateDirectory(args[2].mid(12));
+        if (authority.isEmpty() || authority.compare(root.canonicalFilePath(),Qt::CaseInsensitive)==0)
+            return 2;
+    }
+    Answers plugin(root.canonicalFilePath(),authority);
     return runPlugin(plugin,{{"knowledge.answer@1"},{},{},{}});
 }

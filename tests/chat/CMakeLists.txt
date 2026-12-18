@@ -2,7 +2,7 @@ find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Test Widgets)
 add_executable(test_chat test_chat.cpp)
 set_target_properties(test_chat PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 target_link_libraries(test_chat PRIVATE mw_bus_controller mw_surface mw_sdk Qt5::Test)
-add_dependencies(test_chat mw_agent_default mw_ui_chat mw_storage_session mw_system_bus)
+add_dependencies(test_chat mw_agent_default mw_ui_chat mw_storage_session mw_system_bus mw_skill_local)
 set(chat_env "QT_QPA_PLATFORM=offscreen;MW_TEST_BUS=$<TARGET_FILE:mw_system_bus>")
 add_test(NAME chat_contract COMMAND test_chat -o "${PROJECT_BINARY_DIR}/test-reports/chat_contract.txt,txt")
 set_tests_properties(chat_contract PROPERTIES TIMEOUT 180

@@ -111,7 +111,11 @@ public:
                         output = answer(finalText);
                     if (mode == Truncated)
                         output.chop(int(sizeof("data: [DONE]\n\n")-1));
-                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"+output);
+                    // Delimit complete HTTP replies independently of the peer close notification.
+                    // Truncated still omits the SSE terminator, and Drop sends no HTTP response.
+                    const auto response="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "+
+                        QByteArray::number(output.size())+"\r\nConnection: close\r\n\r\n"+output;
+                    QCOMPARE(socket->write(response),qint64(response.size()));
                     socket->disconnectFromHost();
                 });
             }
@@ -217,11 +221,13 @@ void WorkTest::taskViews() { run(false,false,true); }
 
 void WorkTest::nativeTaskView()
 {
-    const auto folder = qEnvironmentVariable("MW_TEST_F06_PROFILE");
+    const auto jointFolder = qEnvironmentVariable("MW_TEST_F20_JOINT_PROFILE");
+    const bool joint = !jointFolder.isEmpty();
+    const auto folder = joint ? jointFolder : qEnvironmentVariable("MW_TEST_F06_PROFILE");
     if (folder.isEmpty())
-        QSKIP("The independent F06 profile supplies the native task view");
+        QSKIP("An independent F06 or F20 profile supplies the native task view");
     const QDir package(folder);
-    QFile descriptor(package.filePath("profile-f06-check.json"));
+    QFile descriptor(package.filePath(joint ? "profile-f20-joint-approved.json" : "profile-f06-check.json"));
     QVERIFY(descriptor.open(QIODevice::ReadOnly));
     const auto bytes = descriptor.readAll();
     descriptor.close();
@@ -246,17 +252,40 @@ void WorkTest::nativeTaskView()
     route["endpoint"] = QString("http://127.0.0.1:%1/chat/completions").arg(endpoint.serverPort());
     const auto local = QJsonDocument(QJsonObject{{"f04route",route}}).toJson();
     QVERIFY(write(package.filePath("native-routes.json"),local));
-    QFile previous(package.filePath("profile-f04-work.json"));
-    QVERIFY(previous.open(QIODevice::ReadOnly));
-    const auto baseline = QJsonDocument::fromJson(previous.readAll()).object();
+    QJsonObject baseline, localModel, localSlot;
+    if (joint) {
+        QFile fixture(package.filePath("profile-f20-chat-check.json"));
+        QVERIFY(fixture.open(QIODevice::ReadOnly));
+        const auto check = QJsonDocument::fromJson(fixture.readAll()).object();
+        localModel = check.value("packages").toObject().value("model").toObject();
+        localSlot = check.value("lock").toObject().value("slots").toObject().value("model").toObject();
+        QVERIFY(!localModel.isEmpty() && !localSlot.isEmpty());
+    } else {
+        QFile previous(package.filePath("profile-f04-work.json"));
+        QVERIFY(previous.open(QIODevice::ReadOnly));
+        baseline = QJsonDocument::fromJson(previous.readAll()).object();
+    }
     const auto native = QJsonDocument::fromJson(bytes).object();
     QByteArray log;
     const auto exercise = [&](bool tasks,bool restored) {
-        const QString name = tasks ? "f06-native" : "f04-native";
+        const QString name = joint ? "f20-native" : tasks ? "f06-native" : "f04-native";
         auto config = tasks ? native : baseline;
         config["mode"] = "interactive-check";
         auto packages = config["packages"].toObject();
         packages["desktop"] = native.value("packages").toObject().value("desktop");
+        if (joint) {
+            auto desktop = packages.value("desktop").toObject();
+            auto options = desktop.value("options").toObject();
+            options["check-dir"] = QJsonObject{{"type","data-directory"},{"value","controls"}};
+            desktop["options"] = options;
+            packages["desktop"] = desktop;
+            packages["local-model"] = localModel;
+            auto lock = config.value("lock").toObject();
+            auto slotMap = lock.value("slots").toObject();
+            slotMap["local-model"] = localSlot;
+            lock["slots"] = slotMap;
+            config["lock"] = lock;
+        }
         auto gateway = packages["gateway"].toObject();
         gateway.remove("secretEnv");
         auto options = gateway["options"].toObject();
@@ -267,7 +296,8 @@ void WorkTest::nativeTaskView()
         config["packages"] = packages;
         const auto data = QJsonDocument(config).toJson();
         QVERIFY(write(package.filePath("profile-"+name+".json"),data));
-        const auto controls = package.filePath("check-data/profiles/"+name+"/controls/"+workspace);
+        const auto stateProfile = config.value("stateProfile").toString(name);
+        const auto controls = package.filePath("check-data/profiles/"+stateProfile+"/controls/"+workspace);
         if (restored) {
             QVERIFY(QFile::remove(controls+".command-close"));
             QVERIFY(QFile::remove(controls+".ready"));
@@ -324,12 +354,19 @@ void WorkTest::nativeTaskView()
         QVERIFY(launcher.waitForFinished(15000));
         const auto output = launcher.readAll();
         log += output;
-        QVERIFY(write(package.filePath("F06-native-profile.txt"),log));
+        QVERIFY(write(package.filePath(joint ? "F20-native-profile.txt" : "F06-native-profile.txt"),log));
         QCOMPARE(launcher.exitStatus(),QProcess::NormalExit);
         QCOMPARE(launcher.exitCode(),0);
         QVERIFY(output.contains("activated epoch 1") && output.contains("stopped residual=0"));
         qInfo() << name << "restored" << restored << "requests" << endpoint.bodies.size();
     };
+    if (joint) {
+        exercise(true,false);
+        QCOMPARE(endpoint.bodies.size(),3);
+        exercise(true,true);
+        QCOMPARE(endpoint.bodies.size(),3);
+        return;
+    }
     exercise(false,false);
     QCOMPARE(endpoint.bodies.size(),1);
     exercise(true,false);
@@ -609,7 +646,7 @@ void WorkTest::run(bool live,bool changedRoute,bool tasks)
         tasksPage();
         endpoint.mode = Endpoint::Task;
         pressView(*active,"taskStart");
-        QTRY_VERIFY_WITH_TIMEOUT(prompt(),10000);
+        QTRY_VERIFY2_WITH_TIMEOUT(prompt(),qPrintable(active->labels.value("taskDetail")),10000);
         QTRY_VERIFY(details(QString::fromUtf8(u8"等待读取审批")));
         QTRY_VERIFY(details(QString::fromUtf8(u8"已确认 1/2")));
         const auto taskText = active->labels.value("taskList");
@@ -648,6 +685,8 @@ void WorkTest::run(bool live,bool changedRoute,bool tasks)
         QCOMPARE(endpoint.bodies.size(),3);
         pressView(*active,"taskEvidencePage");
         QTRY_VERIFY(active->labels.value("taskEvidence").contains(QString::fromUtf8(u8"本地读取")));
+        QTRY_VERIFY(active->labels.value("taskStatus").contains(QString::fromUtf8(u8"任务已受理")));
+        QVERIFY(active->labels.value("taskEvidence").contains(QString::fromUtf8(u8"本地读取")));
         QVERIFY(!active->labels.value("taskEvidence").contains("F04_PRIVATE_UNSELECTED"));
         back();
         QTRY_VERIFY(active->labels.value("history").contains(firstId));
@@ -879,7 +918,7 @@ void WorkTest::run(bool live,bool changedRoute,bool tasks)
         QCOMPARE(endpoint.bodies.size(),10);
         endpoint.mode = Endpoint::Normal;
         startTurn("revoke");
-        QTRY_VERIFY(prompt());
+        QTRY_VERIFY2(prompt(),qPrintable(desktop.labels.value("status")));
         approve(true);
         QTRY_VERIFY(ready());
         press("shareLine","2");

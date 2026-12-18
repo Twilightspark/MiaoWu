@@ -328,7 +328,10 @@ void TaskPanel::start()
             const auto *item = std::get_if<Json>(&result);
             if (item && matching(*item,session_)) {
                 status_ = zh(u8"任务已受理。");
-                select(string(*item,"taskId"));
+                // An idempotent start can finish after the user opened this task's evidence.
+                // Preserve its selection epoch and any in-flight page read.
+                if (string(*item,"taskId") != focus_)
+                    select(string(*item,"taskId"));
                 setState(*item);
                 list();
             } else {

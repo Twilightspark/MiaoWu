@@ -1,0 +1,1 @@
+{"format":1,"extension":".mwtable","encoding":"UTF-8","separator":"TAB","maximumBytes":65536,"maximumColumns":8,"previewRows":20,"service":"format.mwtable.preview@1","methods":{"preview":{"fields":["base64","sha256"],"requires":"selected-copy"}}}

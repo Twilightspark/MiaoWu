@@ -87,7 +87,9 @@ QStringList arguments(const QJsonObject &options, const QString &root, const QSt
         const auto value = spec.value("value").toString();
         const auto type = spec.value("type").toString();
         const bool resource = type == "resource-file";
-        if (!keys(spec,{"type","value"}) || !matches(option.key(),"[a-z][a-z0-9-]{0,47}") ||
+        const bool pinned = resource && spec.contains("sha256");
+        const QStringList fields = pinned ? QStringList{"type","value","sha256"} : QStringList{"type","value"};
+        if (!keys(spec,fields) || !matches(option.key(),"[a-z][a-z0-9-]{0,47}") ||
             (resource && value.contains("..")) ||
             !matches(value,resource ? "[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\\.[a-z0-9]{1,8}" :
                      "[A-Za-z0-9][A-Za-z0-9_-]{0,95}")) {
@@ -105,6 +107,10 @@ QStringList arguments(const QJsonObject &options, const QString &root, const QSt
             valid = false;
             break;
         }
+        if (pinned && !checkFile(path,spec.value("sha256").toString().toLatin1())) {
+            valid = false;
+            break;
+        }
         if (type == "data-directory")
             directories.insert(path);
         result << "--"+option.key()+"="+(type == "literal" ? value : path);
@@ -112,7 +118,8 @@ QStringList arguments(const QJsonObject &options, const QString &root, const QSt
     return result;
 }
 
-std::optional<Profile> preflight(const QJsonObject &config, const QString &root, const QString &data)
+std::optional<Profile> preflight(const QJsonObject &config, const QString &root, const QString &data,
+                                 const QString &configRoot)
 {
 #ifdef Q_OS_WIN
     const auto platform = Platform::Windows;
@@ -126,7 +133,9 @@ std::optional<Profile> preflight(const QJsonObject &config, const QString &root,
         std::fprintf(stderr,"Profile preflight rejected: %s\n",reason);
         return {};
     };
-    if (!keys(config,{"format","mode","platform","entry","packages","lock"}) ||
+    auto metadata=config;
+    metadata.remove("stateProfile");
+    if (!keys(metadata,{"format","mode","platform","entry","packages","lock"}) ||
         config.value("format").toInt() != 1 || config.value("platform").toString() != os ||
         QSysInfo::currentCpuArchitecture() != "x86_64")
         return reject();
@@ -172,7 +181,9 @@ std::optional<Profile> preflight(const QJsonObject &config, const QString &root,
             if (!needs.contains(alias))
                 return reject();
         bool valid = true;
-        const auto args = arguments(item.value("options").toObject(),root,data,directories,valid);
+        const bool connection = row.key()=="model" || row.key()=="gateway";
+        const auto args = arguments(item.value("options").toObject(),connection ? configRoot : root,
+                                    data,directories,valid);
         if (!valid)
             return reject();
         packages.append({manifest.value("plugin").toString(),manifest.value("version").toString(),platform,
@@ -233,12 +244,19 @@ std::optional<Profile> preflight(const QJsonObject &config, const QString &root,
 }
 } // namespace
 
-int runProfile(const QString &name, const QByteArray &digest, bool check)
+int runProfile(const QString &name, const QByteArray &digest, bool check, const QString &onlineHome)
 {
     if (!matches(name,"[a-z][a-z0-9-]{0,47}"))
         return 2;
     const auto root = QFileInfo(QCoreApplication::applicationDirPath()).canonicalFilePath();
-    const auto file = root+"/profile-"+name+".json";
+    const bool online=!onlineHome.isEmpty();
+    QCoreApplication::setApplicationName(online ? QStringLiteral("MiaoWuDesktop") : QStringLiteral("MiaoWu"));
+    const auto home = online ? onlineHome : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (online && (!QDir::isAbsolutePath(home) || !samePath(QFileInfo(home).canonicalFilePath(),home) ||
+                   !matches(name,"online-[a-f0-9]{32}")))
+        return 2;
+    const auto configRoot = online ? home+"/connections/"+name : root;
+    const auto file = configRoot+"/profile-"+name+".json";
     QFile input(file);
     if (root.isEmpty() || QFileInfo(file).isSymLink() ||
         !samePath(QFileInfo(file).canonicalFilePath(),file) || !input.open(QIODevice::ReadOnly)) {
@@ -256,10 +274,14 @@ int runProfile(const QString &name, const QByteArray &digest, bool check)
     const bool interactiveCheck=check && config.value("mode").toString()=="interactive-check";
     if (!interactiveCheck && config.value("mode").toString() != (check ? "check" : "installed"))
         return 3;
-    QCoreApplication::setApplicationName(QStringLiteral("MiaoWu"));
-    const auto user = check ? root+"/check-data" : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const auto data = QDir::cleanPath(QDir::fromNativeSeparators(user)+"/profiles/"+name);
-    const auto plan = preflight(config,root,data);
+    const auto user = check ? configRoot+"/check-data" : home;
+    const auto stateProfile=config.contains("stateProfile") ? config.value("stateProfile").toString() : name;
+    if (!matches(stateProfile,"[a-z][a-z0-9-]{0,47}")) {
+        std::fputs("Profile state identity is invalid\n",stderr);
+        return 3;
+    }
+    const auto data = QDir::cleanPath(QDir::fromNativeSeparators(user)+"/profiles/"+stateProfile);
+    const auto plan = preflight(config,root,data,configRoot);
     if (!plan)
         return 3;
     QString existing = data;

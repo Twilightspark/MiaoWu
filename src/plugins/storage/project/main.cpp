@@ -178,6 +178,11 @@ int run(const QStringList &args)
         if (existing!=projects.constEnd() && existing.key()!=id)
             return fail("Target directory already belongs to another project");
     }
+    // 先轮换根绑定，旧授权不能因目录移回原处而复活。失败时保持拒绝。
+    QSaveFile binding(QDir(root).filePath(id+".binding"));
+    const auto revision=QUuid::createUuid().toByteArray(QUuid::Id128);
+    if (!binding.open(QIODevice::WriteOnly) || binding.write(revision)!=revision.size() || !binding.commit())
+        return fail("Cannot rotate project binding");
     projects.insert(id,path);
     if (!save(file,projects))
         return fail("Cannot save project registry");

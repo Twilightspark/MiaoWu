@@ -1,0 +1,5 @@
+find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Widgets)
+add_executable(mw_ui_files main.cpp)
+target_link_libraries(mw_ui_files PRIVATE Qt5::Widgets)
+set_target_properties(mw_ui_files PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_ui_files RUNTIME DESTINATION .)

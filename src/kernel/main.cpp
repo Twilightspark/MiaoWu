@@ -11,6 +11,11 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments().mid(1);
+#ifdef Q_OS_WIN
+    if (args.size() == 4 && !args[3].isEmpty() &&
+        (args.first() == "--online-profile" || args.first() == "--check-online"))
+        return mw::kernel::runProfile(args[1],args[2].toLatin1(),args.first() == "--check-online",args[3]);
+#endif
     if (args.size() == 3 && (args.first() == "--profile" || args.first() == "--check-profile"))
         return mw::kernel::runProfile(args[1],args[2].toLatin1(),args.first() == "--check-profile");
     if (args.size() == 2 && args.first() == "--installed-demo") {

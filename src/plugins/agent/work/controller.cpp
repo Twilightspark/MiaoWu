@@ -1,6 +1,7 @@
 #include "controller.h"
 #include "contracts/task.h"
 #include "plugins/model/plan_contract.h"
+#include "plugins/model/stream_contract.h"
 #include <QMap>
 #include <QTimer>
 #include <vector>
@@ -63,11 +64,12 @@ struct Controller::Runtime {
     std::shared_ptr<int> alive = std::make_shared<int>(0);
     quint64 epoch = 0, serial = 0;
     bool ready = false;
+    const bool localModel;
 
     Runtime(Context &ctx,QString scope,QString owner,std::function<bool(const QString &)> busy,
-            QString taskResource,QString taskDigest)
+            QString taskResource,QString taskDigest,bool local)
         : context(ctx),workspace(std::move(scope)),client(std::move(owner)),
-          resource(std::move(taskResource)),digest(std::move(taskDigest)),chatting(std::move(busy)) {}
+          resource(std::move(taskResource)),digest(std::move(taskDigest)),chatting(std::move(busy)),localModel(local) {}
 
     ~Runtime() { alive.reset(); reset(); }
 
@@ -82,14 +84,15 @@ struct Controller::Runtime {
         calls.clear();
     }
 
-    quint64 call(const QString &alias,const QString &method,JsonValue args,ReplyHandler done,int timeout = 7000)
+    quint64 call(const QString &alias,const QString &method,JsonValue args,ReplyHandler done,int timeout = 7000,
+                 ChunkHandler chunks = {})
     {
         const auto id = ++serial;
         auto result = context.call(alias,method,std::move(args),
             [this,id,current = epoch,live = std::weak_ptr<int>(alive),done](Result<JsonValue> outcome) {
             if (!live.expired() && current == epoch && calls.erase(id))
                 done(std::move(outcome));
-        },timeout);
+            },timeout,{},std::move(chunks));
         if (const auto *error = std::get_if<Error>(&result)) {
             done(*error);
             return 0;
@@ -546,13 +549,7 @@ struct Controller::Runtime {
         const auto instruction = step == 0 ? QStringLiteral("Give a short plan for this user request.\n") :
             QStringLiteral("Answer the user request using this prior plan as context.\n")+previous+"\n";
         const auto message = object({{"role",str("user")},{"text",str(instruction+goalText)}});
-        JsonValue::Array tools;
-        if (step == stepCount-1 && !resource.isEmpty())
-            tools.push_back(object({{"name",str(mw::model::snapshotTool)},
-                                    {"resourceIds",JsonValue(JsonValue::Array{str(resource)})}}));
-        auto request = object({{"turnId",str(operation)},{"stepId",str(step == 0 ? "plan" : "answer")},
-                               {"messages",JsonValue(JsonValue::Array{message})},{"tools",JsonValue(std::move(tools))}});
-        job->operation = call("plan","step",std::move(request),[this,key,job,operation,previous,step](Result<JsonValue> result) {
+        auto completed = [this,key,job,operation,previous,step](Result<JsonValue> result) {
             job->operation = 0;
             if (!current(key,job))
                 return;
@@ -585,7 +582,44 @@ struct Controller::Runtime {
             }
             update(key,job,"result",object({{"operationId",str(operation)},{"summary",str(summary)}}),
                    [this,key,job] { advance(key,job); });
-        },stepMs);
+        };
+        const auto messages = JsonValue(JsonValue::Array{message});
+        if (localModel) {
+            struct Stream { QString text; int bytes = 0; bool invalid = false; };
+            auto output = std::make_shared<Stream>();
+            auto request = object({{"turnId",str(operation)},{"messages",messages}});
+            job->operation = call("model","generate",std::move(request),
+                [output,completed](Result<JsonValue> result) {
+                    if (const auto *response = std::get_if<JsonValue>(&result)) {
+                        if (output->invalid || string(*response,"finish") != "stop")
+                            completed(protocol);
+                        else
+                            completed(object({{"kind",str("answer")},{"text",str(output->text)}}));
+                    } else {
+                        completed(std::move(result));
+                    }
+                },stepMs,[output](quint64,const JsonValue &chunk) {
+                    const auto *fieldValue = field(chunk,"text");
+                    const auto *fragment = fieldValue ? fieldValue->string() : nullptr;
+                    if (!exact(chunk,1) || !fragment || output->invalid) {
+                        output->invalid = true;
+                        return;
+                    }
+                    output->bytes += fragment->toUtf8().size();
+                    if (output->bytes > mw::model::textLimit)
+                        output->invalid = true;
+                    else
+                        output->text += *fragment;
+                });
+            return;
+        }
+        JsonValue::Array tools;
+        if (step == stepCount-1 && !resource.isEmpty())
+            tools.push_back(object({{"name",str(mw::model::snapshotTool)},
+                                    {"resourceIds",JsonValue(JsonValue::Array{str(resource)})}}));
+        auto request = object({{"turnId",str(operation)},{"stepId",str(step == 0 ? "plan" : "answer")},
+                               {"messages",messages},{"tools",JsonValue(std::move(tools))}});
+        job->operation = call("plan","step",std::move(request),std::move(completed),stepMs);
     }
 
     void proposeRead(const QString &key,const RunPtr &job,const QString &operation,const JsonValue &proposal)
@@ -625,9 +659,9 @@ struct Controller::Runtime {
 };
 
 Controller::Controller(Context &context,QString workspace,QString client,std::function<bool(const QString &)> chatting,
-                       QString taskResource,QString taskDigest)
+                       QString taskResource,QString taskDigest,bool localModel)
     : runtime_(std::make_unique<Runtime>(context,std::move(workspace),std::move(client),std::move(chatting),
-                                         std::move(taskResource),std::move(taskDigest))) {}
+                                           std::move(taskResource),std::move(taskDigest),localModel)) {}
 Controller::~Controller() = default;
 Result<void> Controller::activate() { return runtime_->activate(); }
 bool Controller::accepting(const QString &session) const { return runtime_->starts.contains(session); }

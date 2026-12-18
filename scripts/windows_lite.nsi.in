@@ -1,0 +1,129 @@
+Unicode true
+RequestExecutionLevel admin
+!include MUI2.nsh
+!include x64.nsh
+!include LogicLib.nsh
+!addplugindir /x86-unicode "$%NSISDIR%\..\nsis-resources-3.4.1\plugins\x86-unicode"
+Name "喵悟"
+OutFile "..\archive\MiaoWu-Setup.exe"
+InstallDir "$PROGRAMFILES64\MiaoWuDesktop"
+SetCompressor zlib
+CRCCheck force
+BrandingText "喵悟"
+!define MUI_ICON "..\..\assets\MiaoWu.ico"
+!define MUI_UNICON "..\..\assets\MiaoWu.ico"
+!define MUI_WELCOMEPAGE_TITLE "欢迎安装喵悟"
+!define MUI_WELCOMEPAGE_TEXT "安装向导将引导你选择安装位置并创建快捷方式。$\r$\n$\r$\n喵悟使用在线模型服务。请准备兼容 OpenAI Chat Completions 的接口地址、模型名称和 API 密钥。"
+!insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDirectory
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_FUNCTION StartApp
+!define MUI_FINISHPAGE_RUN_TEXT "立即启动喵悟"
+!define MUI_FINISHPAGE_TEXT "喵悟已安装。启动后填写在线模型连接信息即可开始使用。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR"
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MiaoWuDesktop"
+Function .onInit
+  IfFileExists "$WINDIR\SysWOW64\kernel32.dll" +3
+  MessageBox MB_OK|MB_ICONSTOP "需要 64 位 Windows。" /SD IDOK
+  Abort
+  SetRegView 64
+  ReadRegStr $0 HKLM "${KEY}" "UninstallString"
+  StrCmp $0 "" +3
+  MessageBox MB_OK|MB_ICONSTOP "喵悟已经安装。请先退出并卸载，再重新安装。" /SD IDOK
+  Abort
+FunctionEnd
+Function StartApp
+  Push "$INSTDIR\MiaoWu.exe"
+  Push "open"
+  Push ""
+  StdUtils::ExecShellAsUser /NOUNLOAD
+  Pop $0
+FunctionEnd
+Function CheckDirectory
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  IfErrors denied
+  FindFirst $1 $2 "$INSTDIR\*"
+nextEntry:
+  StrCmp $2 "" empty
+  StrCmp $2 "." skip
+  StrCmp $2 ".." skip
+  FindClose $1
+  Goto occupied
+skip:
+  FindNext $1 $2
+  Goto nextEntry
+empty:
+  FindClose $1
+  ClearErrors
+  GetTempFileName $0 "$INSTDIR"
+  IfErrors denied
+  Delete "$0"
+  IfErrors denied
+  Return
+occupied:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "此目录已包含文件。请返回选择一个新的空目录，避免覆盖其他应用。$\r$\n$INSTDIR" /SD IDOK
+  Abort
+denied:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "无法写入此目录。请检查文件夹权限或选择其他位置。$\r$\n$INSTDIR" /SD IDOK
+  Abort
+FunctionEnd
+Section
+  SetRegView 64
+  SetShellVarContext all
+  Call CheckDirectory
+  SetOutPath "$INSTDIR"
+  SetOverwrite on
+  AllowSkipFiles off
+  File /r /x "MiaoWu.exe" "payload\*.*"
+  File /oname=MiaoWu.pending "payload\MiaoWu.exe"
+  ClearErrors
+  Rename "$INSTDIR\MiaoWu.pending" "$INSTDIR\MiaoWu.exe"
+  IfErrors 0 +3
+  MessageBox MB_OK|MB_ICONSTOP "无法在此位置创建喵悟主程序。请检查文件占用及安全软件的拦截记录，或改用系统默认目录。" /SD IDOK
+  Abort
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfFileExists "$INSTDIR\Uninstall.exe" +3
+  MessageBox MB_OK|MB_ICONSTOP "无法创建卸载程序，请检查安装目录权限。" /SD IDOK
+  Abort
+  CreateShortcut "$INSTDIR\喵悟.lnk" "$INSTDIR\MiaoWu.exe"
+  IfFileExists "$DESKTOP\喵悟.lnk" +3
+  CreateShortcut "$DESKTOP\喵悟.lnk" "$INSTDIR\MiaoWu.exe"
+  WriteRegStr HKLM "${KEY}" "DesktopLink" "$DESKTOP\喵悟.lnk"
+  IfFileExists "$SMPROGRAMS\喵悟.lnk" +3
+  CreateShortcut "$SMPROGRAMS\喵悟.lnk" "$INSTDIR\MiaoWu.exe"
+  WriteRegStr HKLM "${KEY}" "StartLink" "$SMPROGRAMS\喵悟.lnk"
+  WriteRegStr HKLM "${KEY}" "DisplayName" "喵悟"
+  WriteRegStr HKLM "${KEY}" "DisplayIcon" "$INSTDIR\MiaoWu.exe"
+  WriteRegStr HKLM "${KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKLM "${KEY}" "EstimatedSize" 54000
+SectionEnd
+Section "Uninstall"
+  SetShellVarContext all
+  SetRegView 64
+  ReadRegStr $0 HKLM "${KEY}" "InstallLocation"
+  StrCmp $0 "$INSTDIR" +2
+  Abort
+  ClearErrors
+  Delete "$INSTDIR\MiaoWu.exe"
+  IfErrors 0 +3
+  MessageBox MB_OK|MB_ICONEXCLAMATION "请先退出正在运行的喵悟，再卸载。" /SD IDOK
+  Abort
+  ReadRegStr $0 HKLM "${KEY}" "DesktopLink"
+  StrCmp $0 "$DESKTOP\喵悟.lnk" 0 +2
+  Delete "$DESKTOP\喵悟.lnk"
+  ReadRegStr $0 HKLM "${KEY}" "StartLink"
+  StrCmp $0 "$SMPROGRAMS\喵悟.lnk" 0 +2
+  Delete "$SMPROGRAMS\喵悟.lnk"
+  Delete "$INSTDIR\喵悟.lnk"
+  DeleteRegKey HKLM "${KEY}"
+@DELETE@
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+SectionEnd

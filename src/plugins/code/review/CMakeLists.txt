@@ -1,0 +1,10 @@
+add_library(mw_code_review_core STATIC review.cpp repository.cpp ../workspace.cpp
+    "../../storage/artifact/publication.cpp")
+target_link_libraries(mw_code_review_core PUBLIC mw_sdk mw_checked_project_file)
+if(WIN32)
+    target_compile_definitions(mw_code_review_core PRIVATE _WIN32_WINNT=0x0601)
+endif()
+add_executable(mw_code_review main.cpp)
+target_link_libraries(mw_code_review PRIVATE mw_code_review_core Qt5::Widgets)
+set_target_properties(mw_code_review PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_code_review RUNTIME DESTINATION .)

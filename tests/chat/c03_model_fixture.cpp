@@ -28,6 +28,7 @@ public:
                 }
                 const auto prefix = QString::fromUtf8(u8"测试回复 · ");
                 const auto tail = QString::fromUtf8(u8" · 输入条数 ")+ QString::number(history.size());
+                auto replyDelay=800;
                 QTimer::singleShot(400,&timerContext_,[invoke,reply,prefix] {
                     if (!invoke.cancelled())
                         reply.chunk(JsonValue(JsonValue::Object{{"text",JsonValue(prefix)}}));
@@ -37,8 +38,11 @@ public:
                     QTimer::singleShot(600,&timerContext_,[] { std::_Exit(42); });
                     return;
                 }
+                if (text->startsWith(QStringLiteral("Answer the user request using this prior plan as context.\n")) &&
+                    text->endsWith(QStringLiteral("F20-task-view-stop: organize synthetic notes.")))
+                    replyDelay=6000;
 #endif
-                QTimer::singleShot(800,&timerContext_,[invoke,reply,message = *text+tail] {
+                QTimer::singleShot(replyDelay,&timerContext_,[invoke,reply,message = *text+tail] {
                     if (invoke.cancelled())
                         return;
                     if (reply.chunk(JsonValue(JsonValue::Object{{"text",JsonValue(message)}})))

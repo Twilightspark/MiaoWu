@@ -1,4 +1,4 @@
-#include "plugins/storage/knowledge/catalog_format.h"
+#include "plugins/storage/knowledge/authority.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -9,14 +9,17 @@
 #include <QSaveFile>
 #include <QUuid>
 #include <cstdio>
+#include <memory>
 
 namespace {
 using namespace mw::core;
 using namespace mw::storage::knowledge;
 #ifdef MW_USER_PROJECT_MEMORY
 const QString catalogSuffix=".memory.json";
+const QString catalogKind="memory";
 #else
 const QString catalogSuffix=".knowledge.json";
+const QString catalogKind="knowledge";
 #endif
 
 bool safeScope(const QString &scope)
@@ -103,7 +106,7 @@ int run(const QStringList &args)
     const auto cmd=args.at(1), scope=args.at(3), id=args.at(4);
     if (!safeScope(scope) || (cmd!="find" && !safeId(id)) ||
         (cmd=="find" ? args.size()!=5 :
-         (cmd=="put" ? args.size()!=7 : (cmd=="get" || cmd=="revoke" ? args.size()!=6 : true))))
+         (cmd=="put" ? args.size()!=7 : (cmd=="get" || cmd=="revoke" || cmd=="adopt" ? args.size()!=6 : true))))
         return 2;
     const QString requested=QDir::cleanPath(QDir::fromNativeSeparators(args.at(2)));
     const QFileInfo root(requested);
@@ -116,6 +119,25 @@ int run(const QStringList &args)
     if (!QDir::isAbsolutePath(requested) || !root.isDir() || root.isSymLink() ||
         canonical.startsWith("//") || canonical.compare(requested,caseRule)!=0)
         return reject("Knowledge catalog requires a local state directory");
+
+    const auto authorityOption=qEnvironmentVariable("MW_KNOWLEDGE_AUTHORITY");
+    QString authorityPath;
+    std::unique_ptr<QLockFile> authorityLock;
+    QJsonObject authority;
+    if (!authorityOption.isEmpty()) {
+        const auto authorityRoot=stateDirectory(authorityOption);
+        if (authorityRoot.isEmpty() || authorityRoot.compare(canonical,Qt::CaseInsensitive)==0 || !scopeName(scope))
+            return reject("Knowledge authority must be a separate trusted state directory");
+        authorityPath=authorityFile(authorityRoot,scope,catalogKind);
+        authorityLock=std::make_unique<QLockFile>(authorityPath+".lock");
+        authorityLock->setStaleLockTime(0);
+        if (!authorityLock->tryLock(0))
+            return reject("Knowledge authority is busy");
+        const auto approved=readAuthority(authorityPath);
+        if (!approved)
+            return reject("Knowledge authority is invalid");
+        authority=*approved;
+    }
 
     const auto wanted=scope+catalogSuffix;
     const auto path=QDir(canonical).filePath(wanted);
@@ -145,12 +167,31 @@ int run(const QStringList &args)
             return reject("Knowledge catalog record failed integrity validation");
         rows=*parsed->object();
     }
-    if (cmd=="find")
+    if (cmd=="find") {
+        if (!authorityPath.isEmpty()) {
+            for (auto it=rows.begin();it!=rows.end();) {
+                if (authority.value(it->first)!=fieldText(it->second,"revision"))
+                    it=rows.erase(it);
+                else
+                    ++it;
+            }
+        }
         return query(rows,id);
+    }
     const auto old=rows.find(id);
     const auto expected=args.at(5);
+    if (cmd=="adopt") {
+        if (authorityPath.isEmpty() || authority.contains(id) || old==rows.end() ||
+            fieldText(old->second,"revision")!=expected || fieldText(old->second,"state")!="active")
+            return reject("Cannot adopt a source with existing authority or stale revision");
+        authority.insert(id,expected);
+        if (!saveAuthority(authorityPath,authority))
+            return reject("Cannot save knowledge authority");
+        return output(object({{"id",text(id)},{"revision",text(expected)}}));
+    }
     if (cmd=="get") {
-        if (old==rows.end() || fieldText(old->second,"revision")!=expected || fieldText(old->second,"state")!="active")
+        if (old==rows.end() || fieldText(old->second,"revision")!=expected || fieldText(old->second,"state")!="active" ||
+            (!authorityPath.isEmpty() && authority.value(id)!=expected))
             return reject("Source is absent, revoked or no longer at the selected revision");
         return output(old->second);
     }
@@ -170,6 +211,15 @@ int run(const QStringList &args)
         replacement.emplace("content",text(decoded));
         replacement.emplace("sha256",text(contentDigest(*bytes)));
     }
+    if (!authorityPath.isEmpty()) {
+        const auto accepted=authority.value(id);
+        if (!accepted.isUndefined() && accepted!=expected)
+            return reject("Cannot change a source from an older authority revision");
+        // 先轮换授权，即使目录保存失败，旧副本也无法继续出现在知识空间中。
+        authority.insert(id,revision);
+        if (!saveAuthority(authorityPath,authority))
+            return reject("Cannot save knowledge authority");
+    }
     rows.insert_or_assign(id,object(std::move(replacement)));
     if (!save(path,rows))
         return reject("Cannot save knowledge catalog");
@@ -187,7 +237,7 @@ int main(int argc,char **argv)
 #else
         std::fputs("Usage: mw_knowledge put STATE SCOPE ID EXPECTED FILE | "
 #endif
-                   "find STATE SCOPE TERM | get|revoke STATE SCOPE ID REVISION\n",stderr);
+                   "find STATE SCOPE TERM | get|revoke|adopt STATE SCOPE ID REVISION\n",stderr);
     }
     return result;
 }

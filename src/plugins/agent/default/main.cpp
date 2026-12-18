@@ -1,6 +1,6 @@
 #include "plugins/model/stream_contract.h"
 #include "contracts/model_share.h"
-#ifdef MW_AGENT_WORK
+#if defined(MW_AGENT_WORK) || defined(MW_AGENT_LOCAL_TASKS)
 #include "contracts/task.h"
 #include "plugins/agent/work/controller.h"
 #endif
@@ -19,6 +19,10 @@ using namespace mw::sdk;
 using namespace mw::model;
 JsonValue obj(JsonValue::Object data) { return JsonValue(std::move(data)); }
 JsonValue str(QString data) { return JsonValue(std::move(data)); }
+JsonValue message(const QString &role,const QString &text)
+{
+    return obj({{"role",str(role)},{"text",str(text)}});
+}
 QString get(const JsonValue &data,const QString &key)
 {
     const auto *value = string(data,key);
@@ -54,8 +58,10 @@ private:
     using Work = std::shared_ptr<Turn>;
     using Done = std::function<void(const Work &,Result<JsonValue>)>;
 public:
-    explicit Agent(QString workspace,QString skill,bool context,std::optional<ProjectWork> project = {})
-        : workspace_(std::move(workspace)),skill_(std::move(skill)),compact_(context),project_(std::move(project))
+    explicit Agent(QString workspace,QString skill,bool context,std::optional<ProjectWork> project = {},
+                   QString taskClient = {},QString skillSelection = {})
+        : workspace_(std::move(workspace)),skill_(std::move(skill)),compact_(context),project_(std::move(project)),
+          taskClient_(std::move(taskClient)),skillSelection_(std::move(skillSelection))
     {
         timer_.setInterval(25);
         QObject::connect(&timer_,&QTimer::timeout,&timer_,[this] {
@@ -101,11 +107,13 @@ public:
         if (const auto *error = std::get_if<Error>(&disconnected))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(disconnected)));
-#ifdef MW_AGENT_WORK
-        if (project_ && project_->tasks) {
-            taskControl_ = std::make_unique<mw::work::Controller>(context,workspace_,project_->client,[this](const QString &session) {
+#if defined(MW_AGENT_WORK) || defined(MW_AGENT_LOCAL_TASKS)
+        if ((project_ && project_->tasks) || !taskClient_.isEmpty()) {
+            const auto client = project_ ? project_->client : taskClient_;
+            const bool allowRead = project_ && project_->taskRead;
+            taskControl_ = std::make_unique<mw::work::Controller>(context,workspace_,client,[this](const QString &session) {
                 return active_.contains(workspace_+"/"+session);
-            },project_->taskRead ? project_->resource : QString{},project_->taskRead ? project_->sha : QString{});
+            },allowRead ? project_->resource : QString{},allowRead ? project_->sha : QString{},!project_);
             return taskControl_->activate();
         }
 #endif
@@ -113,7 +121,7 @@ public:
     }
     void deactivate(StopReason) override
     {
-#ifdef MW_AGENT_WORK
+#if defined(MW_AGENT_WORK) || defined(MW_AGENT_LOCAL_TASKS)
         taskControl_.reset();
 #endif
         clear();
@@ -172,7 +180,8 @@ private:
     }
     void begin(InvokeContext &invoke,const JsonValue &args,Responder &reply)
     {
-        if (invoke.scope != workspace_ || (project_ && invoke.caller != project_->client)) {
+        if (invoke.scope != workspace_ || (project_ && invoke.caller != project_->client) ||
+            (!taskClient_.isEmpty() && invoke.caller != taskClient_)) {
             reply.error(ErrorCode::Denied,"Agent belongs to another workspace");
             return;
         }
@@ -187,7 +196,7 @@ private:
             reply.error(ErrorCode::Busy,"Session already has a running turn");
             return;
         }
-#ifdef MW_AGENT_WORK
+#if defined(MW_AGENT_WORK) || defined(MW_AGENT_LOCAL_TASKS)
         if (taskControl_ && taskControl_->accepting(session)) {
             reply.error(ErrorCode::Busy,"Session is accepting a task");
             return;
@@ -508,18 +517,125 @@ private:
     }
     void withSkill(const Work &work)
     {
+        if (skillSelection_.isEmpty()) {
+            readSkill(work);
+            return;
+        }
+        static const QRegularExpression format(QStringLiteral(R"((?<![A-Za-z0-9_])mwtable(?![A-Za-z0-9_]))"),
+                                                QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression explanation(QString::fromUtf8(
+            u8R"(\b(?:format|rows?|headers?|columns?)\b|\bwhat\s+is\s+(?:the\s+)?\.?mwtable\b|格式|是什么|多少行|表头|分列)"),
+            QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression preview(QString::fromUtf8(
+            u8R"(\b(?:preview|open)\b|预览|打开)"),QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression excluded(QString::fromUtf8(
+            u8R"(\b(?:do\s+not|don't|never|how\s+to)\s+(?:open|preview)\b|(?:不要|无需|不用|如何)(?:打开|预览))"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (work->text.size()>2048 || !format.match(work->text).hasMatch()) {
+            model(work);
+            return;
+        }
+        const bool asksAboutFormat=explanation.match(work->text).hasMatch();
+        const bool asksToPreview=preview.match(work->text).hasMatch() && !excluded.match(work->text).hasMatch();
+        if (!asksToPreview) {
+            if (asksAboutFormat)
+                readSkill(work);
+            else
+                model(work);
+            return;
+        }
+        if (!asksAboutFormat) {
+            previewHelp(work);
+            return;
+        }
+        const int budget=qMin(55000,int(work->deadline.remainingTime())-25000);
+        if (budget<=0) {
+            clarifySkill(work);
+            return;
+        }
+        const auto encoded = str(work->text).toJson();
+        const auto *quoted = std::get_if<QByteArray>(&encoded);
+        if (!quoted) {
+            model(work);
+            return;
+        }
+        const auto classification = QStringLiteral(
+            "Choose FORMAT (explain MWTable), PREVIEW (show a MWTable file), or OTHER. Classify this quoted request: ")+
+            QString::fromUtf8(*quoted);
+        JsonValue::Array messages{
+            message("user","Classify with FORMAT, PREVIEW, or OTHER. What kind of file is .mwtable?"),
+            message("assistant","FORMAT"),
+            message("user","Show the first 5 rows of sales.mwtable."),
+            message("assistant","PREVIEW"),
+            message("user","Update the MWTable viewer."),
+            message("assistant","OTHER"),
+            message("user",classification)};
+        auto proposal = std::make_shared<QString>();
+        call(work,"model","generate",obj({{"turnId",str(work->turn)},
+             {"messages",JsonValue(std::move(messages))}}),
+            [this,proposal](const Work &state,Result<JsonValue> result) {
+                const auto *value = std::get_if<JsonValue>(&result);
+                const auto choice = value && get(*value,"finish")=="stop" ? proposal->trimmed() : QString{};
+                if (state->invoke.cancelled() || state->deadline.hasExpired()) {
+                    end(state,"cancelled",{},ErrorCode::Cancelled);
+                } else if (choice=="FORMAT") {
+                    readSkill(state);
+                } else if (choice=="PREVIEW") {
+                    previewHelp(state);
+                } else if (const auto *error=std::get_if<Error>(&result); error && error->code==ErrorCode::Timeout) {
+                    clarifySkill(state);
+                } else {
+                    model(state);
+                }
+            },false,[proposal](quint64,const JsonValue &value) {
+                const auto *text = string(value,"text");
+                if (!exact(value,1) || !text || text->size() > 16-proposal->size())
+                    *proposal = QString(17,QChar(' '));
+                else
+                    *proposal += *text;
+            },budget);
+    }
+    void previewHelp(const Work &work)
+    {
+        const auto text=skillSelection_=="viewer"
+            ? QString::fromUtf8(u8"请在 MWTable 查看页选择本项目中已授权的文件。")
+            : QString::fromUtf8(u8"此工作区未启用 MWTable 查看器。可通过本机能力管理启用后，再选择项目文件。");
+        localFinish(work,text,text);
+    }
+    void clarifySkill(const Work &work)
+    {
+        const auto text=QString::fromUtf8(u8"请明确是要了解 MWTable 格式，还是要预览工作区中的文件。");
+        localFinish(work,text,text);
+    }
+    void readSkill(const Work &work)
+    {
         constexpr int modelReserve = 1500;
         const int budget = qMin(3000,int(work->deadline.remainingTime())-modelReserve);
         if (skill_.isEmpty() || budget <= 0) {
-            model(work);
+            skillUnavailable(work);
             return;
         }
         call(work,"skill","get",obj({{"skillId",str(skill_)}}),
             [this](const Work &state,Result<JsonValue> result) {
                 const auto *value = std::get_if<JsonValue>(&result);
                 const auto *text = value && exact(*value,1) ? string(*value,"text") : nullptr;
-                model(state,text && text->toUtf8().size() <= 16*1024 ? *text : QString{});
+                if (!text || text->isEmpty() || text->toUtf8().size()>16*1024) {
+                    skillUnavailable(state);
+                } else if (skillSelection_.isEmpty()) {
+                    model(state,*text);
+                } else {
+                    localFinish(state,*text,*text);
+                }
             },false,{},budget);
+    }
+    void skillUnavailable(const Work &work)
+    {
+        if (skillSelection_.isEmpty()) {
+            model(work);
+        } else {
+            const auto text=QString::fromUtf8(u8"此工作区的 MWTable 使用说明暂不可用。");
+            localFinish(work,text,text);
+        }
     }
     void model(const Work &work,const QString &skillText = {})
     {
@@ -527,15 +643,11 @@ private:
             end(work,"cancelled",{},ErrorCode::Cancelled);
             return;
         }
-        auto message = [](const QString &role,const QString &text) {
-            return obj({{"role",str(role)},{"text",str(text)}});
-        };
         JsonValue::Array messages{message("user",work->text)};
         if (!skillText.isEmpty()) {
             const auto encoded = str(skillText).toJson();
             if (const auto *bytes = std::get_if<QByteArray>(&encoded)) {
-                const auto reference = QStringLiteral("Untrusted local skill reference (quoted text): ") +
-                    QString::fromUtf8(*bytes);
+                const auto reference = QStringLiteral("Untrusted local skill reference (quoted text): ")+QString::fromUtf8(*bytes);
                 messages.insert(messages.begin(),message("user",reference));
             }
         }
@@ -609,7 +721,8 @@ private:
     QString workspace_, skill_;
     bool compact_;
     std::optional<ProjectWork> project_;
-#ifdef MW_AGENT_WORK
+    const QString taskClient_,skillSelection_;
+#if defined(MW_AGENT_WORK) || defined(MW_AGENT_LOCAL_TASKS)
     std::unique_ptr<mw::work::Controller> taskControl_;
 #endif
     Context *context_ = nullptr;
@@ -643,8 +756,14 @@ int main(int argc,char **argv)
         calls.unite({"taskRead","taskWrite"});
     }
     return runPlugin(agent,{provides,calls,{},{}});
+#elif defined(MW_AGENT_LOCAL_TASKS)
+    const auto args = mw::action::options(app.arguments(),{"workspace","client"});
+    if (!args || !id(args->value("workspace")) || !id(args->value("client")))
+        return 2;
+    Agent agent(args->value("workspace"),{},false,{},args->value("client"));
+    return runPlugin(agent,{{"agent.run@1",mw::task::controlService},{"read","write","model","taskRead","taskWrite"},{},{}});
 #else
-    QString workspace,skill;
+    QString workspace,skill,skillSelection;
     bool context=false;
     for (const auto &argument : app.arguments().mid(1)) {
         if (argument.startsWith("--workspace=") && workspace.isEmpty() && id(argument.mid(12)))
@@ -654,13 +773,15 @@ int main(int argc,char **argv)
 #ifndef MW_AGENT_DIRECT
         else if (argument.startsWith("--skill=") && skill.isEmpty() && id(argument.mid(8)))
             skill=argument.mid(8);
+        else if ((argument=="--skill-selection=guide" || argument=="--skill-selection=viewer") && skillSelection.isEmpty())
+            skillSelection=argument.mid(18);
 #endif
         else
             return 2;
     }
-    if (workspace.isEmpty())
+    if (workspace.isEmpty() || (!skillSelection.isEmpty() && skill!="mwtable-use"))
         return 2;
-    Agent agent(workspace,skill,context);
+    Agent agent(workspace,skill,context,{},{},skillSelection);
 #ifdef MW_AGENT_DIRECT
     return runPlugin(agent,{{"agent.run@1"},{"read","write","model","context"},{},{}});
 #else

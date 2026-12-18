@@ -1,0 +1,6 @@
+add_library(mw_slides_format STATIC slides.cpp theme.cpp)
+target_link_libraries(mw_slides_format PUBLIC mw_office_package Qt5::Gui)
+add_executable(mw_office_slides main.cpp)
+target_link_libraries(mw_office_slides PRIVATE mw_slides_format mw_sdk)
+set_target_properties(mw_office_slides PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_office_slides RUNTIME DESTINATION .)

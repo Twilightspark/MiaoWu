@@ -1,0 +1,7 @@
+add_executable(mw_storage_resource main.cpp file.cpp)
+target_link_libraries(mw_storage_resource PRIVATE mw_sdk mw_checked_project_file)
+if(WIN32)
+    target_compile_definitions(mw_storage_resource PRIVATE _WIN32_WINNT=0x0601)
+endif()
+set_target_properties(mw_storage_resource PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_storage_resource RUNTIME DESTINATION .)

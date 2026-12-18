@@ -205,4 +205,17 @@ void ProtocolTest::bodyLimitAndInvalidBody()
     QCOMPARE(messages, 1);
 }
 
+void ProtocolTest::maintenanceVersionBoundary()
+{
+    const auto previous=QByteArray(R"({"v":2,"t":"catalog","revision":"1","routes":[]})");
+    const auto mixed=QByteArray(R"({"v":3,"t":"catalog","revision":"2","routes":[],"swap":{"from":"a","to":"b","timeoutMs":500}})");
+    FrameDecoder decoder(Direction::KernelToBus);
+    int delivered=0;
+    const auto receive=[&](const JsonValue &){++delivered;};
+    QVERIFY(ok(decoder.feed(wire(previous),receive)));
+    QVERIFY(!ok(decoder.feed(wire(mixed),receive)));
+    QVERIFY(!ok(decoder.feed(wire(previous),receive)));
+    QCOMPARE(delivered,1);
+}
+
 QTEST_APPLESS_MAIN(ProtocolTest)

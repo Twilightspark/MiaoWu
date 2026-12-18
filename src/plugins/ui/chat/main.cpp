@@ -3,6 +3,7 @@
 #include "plugins/ui/chat/task_panel.h"
 #include "sdk/plugin_host.h"
 #include <QCoreApplication>
+#include <QMap>
 #include <QTimer>
 #include <QUuid>
 #include <map>
@@ -32,9 +33,11 @@ QString excerpt(const QString &value)
 
 class Chat final : public Plugin {
 public:
-    explicit Chat(QString workspace,QString session,QString model,int timeoutMs,bool manage,bool work,bool tasks)
+    explicit Chat(QString workspace,QString session,QString model,int timeoutMs,bool manage,bool work,bool tasks,
+                  QString navigator,bool experience)
         : workspace_(std::move(workspace)),session_(std::move(session)),model_(std::move(model)),
-          timeoutMs_(timeoutMs),manage_(manage),work_(work),tasks_(tasks),
+          navigator_(std::move(navigator)),timeoutMs_(timeoutMs),manage_(manage),work_(work),tasks_(tasks),
+          experience_(experience),
           panel_(tasks,session_,model_,[this](const QString &alias,const QString &method,JsonValue args,Done done) {
               call(alias,method,std::move(args),std::move(done),{},8000);
           },[this] { schedule(); })
@@ -60,6 +63,42 @@ public:
         if (auto *error = std::get_if<Error>(&action))
             return *error;
         handles_.push_back(std::get<Handle>(std::move(action)));
+        if (!navigator_.isEmpty()) {
+            for (const auto &method : {"current","select"}) {
+                const auto selecting=QString::fromLatin1(method)=="select";
+                auto handler=context.provide("ui.chat.navigation@1",QString::fromLatin1(method),
+                    [this,selecting](InvokeContext &invoke,const JsonValue &args,Responder &reply) {
+                        if (invoke.scope!=workspace_ || invoke.caller!=navigator_) {
+                            reply.error(ErrorCode::Denied,"Chat navigation is outside the workspace grant");
+                            return;
+                        }
+                        if (invoke.cancelled())
+                            return;
+                        if (!exact(args,selecting ? 1 : 0)) {
+                            reply.error(ErrorCode::Invalid,"Invalid conversation selection");
+                            return;
+                        }
+                        if (selecting) {
+                            const auto selected=get(args,"sessionId");
+                            if (!id(selected) || selected.size()>80) {
+                                reply.error(ErrorCode::Invalid,"Invalid conversation identity");
+                                return;
+                            }
+                            if (selected!=session_) {
+                                if (!canSwitch()) {
+                                    reply.error(ErrorCode::Busy,"Resolve the current operation before switching");
+                                    return;
+                                }
+                                selectSession(selected);
+                            }
+                        }
+                        reply.result(obj({{"sessionId",str(session_)}}));
+                    });
+                if (auto failure=std::get_if<Error>(&handler))
+                    return *failure;
+                handles_.push_back(std::get<Handle>(std::move(handler)));
+            }
+        }
         auto disconnected = context.onDisconnect([this] { reset(); });
         if (auto *error = std::get_if<Error>(&disconnected))
             return *error;
@@ -83,6 +122,11 @@ public:
         if (tasks_ && manage_)
             handles_.push_back(context.watch("answers",[this](bool available) {
                 answersAvailable_ = available;
+                schedule();
+            }));
+        if (experience_)
+            handles_.push_back(context.watch("experience",[this](bool available) {
+                experienceAvailable_=available;
                 schedule();
             }));
         return std::monostate{};
@@ -113,6 +157,7 @@ private:
         toolResult_.clear();
         more_ = opening_ = busy_ = patching_ = dirty_ = false;
         switching_=false;
+        experienceAvailable_=experienceMounted_=experienceBusy_=false;
         clearSource();
     }
     void call(const QString &alias,const QString &method,JsonValue params,Done done,const QString &parent = {},int timeout = 30000)
@@ -165,6 +210,12 @@ private:
             children.push_back(button("toolEcho",QString::fromUtf8(u8"使用回声工具")));
             children.push_back(node("label@1","toolResult",toolResult_));
         }
+        if (experienceAvailable_) {
+            children.push_back(button("learnEnable",QString::fromUtf8(u8"开启本项目学习")));
+            children.push_back(button("learnPause",QString::fromUtf8(u8"暂停学习")));
+            children.push_back(button("learnRemember",QString::fromUtf8(u8"记住这次纠正 · 仅本项目")));
+            children.push_back(button("learnForget",QString::fromUtf8(u8"撤回经验 · 输入经验 ID")));
+        }
         if (work_) {
             children.push_back(node("label@1","localSnapshot",localSnapshot_));
             children.push_back(button("shareLine",QString::fromUtf8(u8"申请发送输入框指定的行")));
@@ -183,9 +234,10 @@ private:
         const auto id = "view-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
         const bool hasTool = toolAvailable_;
         const bool hasAnswers = showAnswers();
+        const bool hasExperience = experienceAvailable_;
         const auto taskMount = panel_.mountKey();
         call("surface","mount",obj({{"viewId",str(id)},{"tree",tree()}}),
-            [this,id,hasTool,hasAnswers,taskMount,done](Result<JsonValue> result) {
+            [this,id,hasTool,hasAnswers,hasExperience,taskMount,done](Result<JsonValue> result) {
                 if (const auto *value = std::get_if<JsonValue>(&result)) {
                     const auto revision = get(*value,"revision");
                     if (revision != "1") {
@@ -196,6 +248,7 @@ private:
                     revision_ = revision;
                     toolMounted_ = hasTool;
                     mountedAnswers_ = hasAnswers;
+                    experienceMounted_ = hasExperience;
                     mountedTasks_ = taskMount;
                 }
                 done(std::move(result));
@@ -284,8 +337,14 @@ private:
                 }
             },{},1200);
     }
+    bool canSwitch() const { return !busy_ && !switching_ && !toolBusy_ && !experienceBusy_ && retryTurn_.isEmpty(); }
+
     void selectSession(const QString &name)
     {
+        if (drafts_.size()>=64 && !drafts_.contains(session_))
+            drafts_.erase(drafts_.begin());
+        drafts_.insert(session_,draft_);
+        draft_=drafts_.value(name);
         clearSource();
         ++turnSerial_;
         session_=name;
@@ -304,7 +363,7 @@ private:
 
     void manage(const QString &action,const QString &input,Responder &reply)
     {
-        if (busy_ || switching_ || toolBusy_ || !retryTurn_.isEmpty()) {
+        if (!canSwitch()) {
             reply.error(ErrorCode::Busy,"Resolve the current operation before switching");
             return;
         }
@@ -344,6 +403,69 @@ private:
             schedule();
         });
     }
+    void learn(const QString &action,const QString &input,Responder &reply)
+    {
+        if (!experienceAvailable_ || !experienceMounted_) {
+            reply.error(ErrorCode::Denied,"Project learning is unavailable");
+            return;
+        }
+        if (experienceBusy_ || switching_) {
+            reply.error(ErrorCode::Busy,"Project learning request is pending");
+            return;
+        }
+        JsonValue::Object fields;
+        QString method="configure";
+        if (action=="learnRemember") {
+            const auto bytes=input.toUtf8();
+            const auto parsed=bytes.size()<=4096 ? JsonValue::parse(bytes) :
+                Result<JsonValue>(Error{ErrorCode::Invalid,"Invalid correction"});
+            const auto value=std::get_if<JsonValue>(&parsed);
+            if (!value || !exact(*value,4) || !field(*value,"source") || !field(*value,"condition") ||
+                !field(*value,"correction") || !field(*value,"expiresAt")) {
+                reply.error(ErrorCode::Invalid,"Supply correction, source, condition and expiresAt");
+                return;
+            }
+            fields=*value->object();
+            fields.emplace("sessionId",str(session_));
+            fields.emplace("scope",str(workspace_));
+            fields.emplace("temporary",JsonValue(false));
+            method="propose";
+        } else if (action=="learnForget") {
+            fields.emplace("experienceId",str(input.trimmed()));
+            method="invalidate";
+        } else {
+            fields.emplace("enabled",JsonValue(action=="learnEnable"));
+        }
+        experienceBusy_=true;
+        const auto selected=session_;
+        call("experience","status",obj(),[this,selected,method,fields=std::move(fields),reply](Result<JsonValue> result) mutable {
+            const auto *state=std::get_if<JsonValue>(&result);
+            const auto *revision=state ? field(*state,"revision") : nullptr;
+            if (!revision || !experienceAvailable_ || selected!=session_) {
+                experienceBusy_=false;
+                reply.error(ErrorCode::Unavailable,"Cannot validate current project learning state");
+                return;
+            }
+            fields.emplace("operationId",str(QUuid::createUuid().toString(QUuid::Id128)));
+            fields.emplace("expectedRevision",*revision);
+            call("experience",method,obj(std::move(fields)),[this,reply](Result<JsonValue> saved) {
+                experienceBusy_=false;
+                if (const auto *value=std::get_if<JsonValue>(&saved)) {
+                    const auto id=get(*value,"experienceId");
+                    status_=QString::fromUtf8(u8"项目学习已更新");
+                    if (!id.isEmpty())
+                        status_+=" · "+id;
+                    reply.result(*value);
+                } else {
+                    const auto error=std::get<Error>(saved);
+                    status_=QString::fromUtf8(u8"经验操作未完成，请核对项目和来源授权");
+                    reply.error(error.code,error.message);
+                }
+                schedule();
+            },{},8000);
+        },{},8000);
+    }
+
     void act(InvokeContext &invoke,const JsonValue &args,Responder &reply)
     {
         if (invoke.caller != owner_ || invoke.scope != scope_) {
@@ -357,8 +479,13 @@ private:
         const auto *values = field(args,"values");
         const auto *message = values ? string(*values,"message") : nullptr;
         const auto action = get(args,"action");
+        if (experience_ && exact(args,3) && message && exact(*values,1) &&
+            (action=="learnEnable" || action=="learnPause" || action=="learnRemember" || action=="learnForget")) {
+            learn(action,*message,reply);
+            return;
+        }
         if (tasks_ && exact(args,3) && message && exact(*values,1) && action == "closeChat") {
-            if (patching_ || opening_ || switching_) {
+            if (patching_ || opening_ || switching_ || experienceBusy_) {
                 reply.error(ErrorCode::Busy,"Chat view is changing");
                 return;
             }
@@ -371,8 +498,10 @@ private:
                     return;
                 }
                 const auto available = toolAvailable_;
+                const auto learning = experienceAvailable_;
                 reset();
                 toolAvailable_ = available;
+                experienceAvailable_ = learning;
                 reply.result(obj({{"closed",JsonValue(true)}}));
             });
             return;
@@ -693,7 +822,8 @@ private:
         patching_ = true;
         dirty_ = false;
         const auto view = view_;
-        if (toolMounted_ != toolAvailable_ || mountedAnswers_ != showAnswers() || mountedTasks_ != panel_.mountKey()) {
+        if (toolMounted_ != toolAvailable_ || mountedAnswers_ != showAnswers() ||
+            experienceMounted_ != experienceAvailable_ || mountedTasks_ != panel_.mountKey()) {
             rebuild(view);
             return;
         }
@@ -745,13 +875,17 @@ private:
     QString workspace_, session_, model_, owner_, scope_, view_, revision_, draft_, preview_, history_, after_ = "0";
     QString status_ = QString::fromUtf8(u8"就绪"), retryTurn_, retryText_;
     QString toolResult_, toolOperation_, toolText_;
+    const QString navigator_;
+    QMap<QString,QString> drafts_;
     const int timeoutMs_;
     const bool manage_;
     const bool work_;
     const bool tasks_;
+    const bool experience_;
     mw::chat::TaskPanel panel_;
     QString mountedTasks_;
     bool answersAvailable_ = false, mountedAnswers_ = false;
+    bool experienceAvailable_=false, experienceMounted_=false, experienceBusy_=false;
     QString localSnapshot_;
     bool workReady_ = false;
     int visibleLines_ = 0;
@@ -772,11 +906,11 @@ private:
 int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
-    QString workspace, session, model;
+    QString workspace, session, model, navigator;
     int timeoutMs = 30000;
     bool timeoutSet = false;
     bool manage=false;
-    bool work=false,tasks=false;
+    bool work=false,tasks=false,experience=false;
     for (const auto &argument : app.arguments().mid(1)) {
         if (argument=="--manage=on" && !manage) {
             manage=true;
@@ -788,6 +922,10 @@ int main(int argc,char **argv)
         }
         if (argument=="--tasks=on" && !tasks) {
             tasks=true;
+            continue;
+        }
+        if (argument=="--experience=on" && !experience) {
+            experience=true;
             continue;
         }
         const auto equals = argument.indexOf('=');
@@ -803,19 +941,24 @@ int main(int argc,char **argv)
             continue;
         }
         QString *option = key == "--workspace" ? &workspace :
-            key == "--session" ? &session : key == "--model" ? &model : nullptr;
+            key == "--session" ? &session : key == "--model" ? &model : key == "--navigator" ? &navigator : nullptr;
         if (!option || equals < 0 || !option->isEmpty() || !id(value))
             return 2;
         *option = value;
     }
-    if (workspace.isEmpty() || session.isEmpty() || (tasks && !work))
+    if (workspace.isEmpty() || session.isEmpty() || (tasks && !work && !manage) || (!navigator.isEmpty() && !manage))
         return 2;
-    Chat chat(workspace,session,model,timeoutMs,manage,work,tasks);
+    Chat chat(workspace,session,model,timeoutMs,manage,work,tasks,navigator,experience);
     QSet<QString> calls{"surface","read","agent","tool","manage","answers"};
     if (work)
         calls.insert("work");
     if (tasks)
         calls.unite({"taskControl","taskRead"});
-    return runPlugin(chat,{{"ui.view.chat@1"},calls,
+    if (experience)
+        calls.insert("experience");
+    QSet<QString> provided{"ui.view.chat@1"};
+    if (!navigator.isEmpty())
+        provided.insert("ui.chat.navigation@1");
+    return runPlugin(chat,{provided,calls,
                           model.isEmpty() && !tasks ? QSet<QString>{} : QSet<QString>{"system.offline"},{}});
 }

@@ -1,0 +1,6 @@
+add_library(mw_evaluation_core STATIC score.cpp)
+target_link_libraries(mw_evaluation_core PUBLIC mw_policy_rules)
+add_executable(mw_evaluation_runner main.cpp)
+target_link_libraries(mw_evaluation_runner PRIVATE mw_sdk mw_evaluation_core)
+set_target_properties(mw_evaluation_runner PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_evaluation_runner RUNTIME DESTINATION .)

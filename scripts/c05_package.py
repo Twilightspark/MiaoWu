@@ -36,7 +36,7 @@ def replacement(base, slot, entry, plugin, path):
     return value
 
 
-def manifest(root, platform, kind, profile, variants, local_model=True):
+def manifest(root, platform, kind, profile, variants, local_model=True, headless=False):
     files = {file.relative_to(root).as_posix(): sha(file)
              for file in sorted(root.rglob("*")) if file.is_file()}
     services = {slot: {"plugin": info["manifest"]["plugin"], "version": info["manifest"]["version"],
@@ -61,6 +61,12 @@ def manifest(root, platform, kind, profile, variants, local_model=True):
     if not local_model:
         candidate["requirements"]["cpu"] = "x64"
         candidate.pop("external")
+    if headless:
+        candidate["requirements"].update({
+            "graphics": "none", "fonts": "none",
+            "runtime": ("Bundled Qt Core, Qt Network and MinGW runtime" if platform == "windows" else
+                        "Debian 13 Qt 5.15 system Core and Network runtime libraries"),
+        })
     write_json(root / "candidate.json", candidate)
     files["candidate.json"] = sha(root / "candidate.json")
     (root / "SHA256SUMS.txt").write_bytes("".join(f"{digest}  {name}\n" for name,digest in sorted(files.items())).encode("ascii"))

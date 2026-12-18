@@ -1,0 +1,6 @@
+add_library(mw_workbench_state STATIC catalog.cpp preferences.cpp options.cpp)
+target_link_libraries(mw_workbench_state PUBLIC mw_checked_project_file mw_core)
+add_executable(mw_ui_workbench main.cpp window.cpp)
+target_link_libraries(mw_ui_workbench PRIVATE mw_workbench_state mw_sdk Qt5::Widgets)
+set_target_properties(mw_ui_workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_ui_workbench RUNTIME DESTINATION .)

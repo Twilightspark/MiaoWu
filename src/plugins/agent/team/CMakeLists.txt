@@ -1,0 +1,13 @@
+add_library(mw_team_policy STATIC team.cpp conversation.cpp)
+target_link_libraries(mw_team_policy PUBLIC mw_core)
+add_library(mw_team_view STATIC view.cpp)
+target_link_libraries(mw_team_view PUBLIC Qt5::Widgets)
+add_executable(mw_agent_team main.cpp)
+target_link_libraries(mw_agent_team PRIVATE mw_team_policy mw_team_view mw_sdk)
+set_target_properties(mw_agent_team PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_agent_team RUNTIME DESTINATION .)
+
+add_executable(mw_team_actor actor.cpp)
+target_link_libraries(mw_team_actor PRIVATE mw_sdk)
+set_target_properties(mw_team_actor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_team_actor RUNTIME DESTINATION .)

@@ -1,0 +1,6 @@
+add_library(mw_sheet_format STATIC book.cpp xlsx.cpp)
+target_link_libraries(mw_sheet_format PUBLIC mw_office_package)
+add_executable(mw_office_sheet main.cpp)
+target_link_libraries(mw_office_sheet PRIVATE mw_sheet_format mw_sdk)
+set_target_properties(mw_office_sheet PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_office_sheet RUNTIME DESTINATION .)

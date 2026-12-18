@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/policy">
+    <file>v09-r2.json</file>
+  </qresource>
+</RCC>

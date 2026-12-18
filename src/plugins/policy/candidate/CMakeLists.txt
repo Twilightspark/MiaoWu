@@ -1,0 +1,6 @@
+add_library(mw_policy_rules STATIC policy.cpp)
+target_link_libraries(mw_policy_rules PUBLIC mw_core)
+add_executable(mw_policy_candidate main.cpp)
+target_link_libraries(mw_policy_candidate PRIVATE mw_sdk mw_policy_rules)
+set_target_properties(mw_policy_candidate PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_policy_candidate RUNTIME DESTINATION .)

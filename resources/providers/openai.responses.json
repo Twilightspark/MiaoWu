@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "openai.responses",
+  "name": "OpenAI Responses",
+  "revision": "docs-2026-12-18",
+  "product": "OpenAI API",
+  "source": "https://developers.openai.com/api/docs/guides/streaming-responses",
+  "status": "reference-only",
+  "models": {}
+}

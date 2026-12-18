@@ -32,6 +32,12 @@ uname -a
 qmake -v
 $envLine
 export CMAKE_BUILD_PARALLEL_LEVEL=2
+if [ -f "`$HOME/toolchain/zlib-dev/usr/include/zlib.h" ] &&
+   [ -f "`$HOME/toolchain/zlib-dev/usr/lib/x86_64-linux-gnu/libz.a" ]; then
+    cmake -S . -B build/debian -G Ninja \
+        "-DZLIB_INCLUDE_DIR=`$HOME/toolchain/zlib-dev/usr/include" \
+        "-DZLIB_LIBRARY_RELEASE=`$HOME/toolchain/zlib-dev/usr/lib/x86_64-linux-gnu/libz.a"
+fi
 bash scripts/build.sh --test
 "@
 ssh.exe @options -p 22213 $target ($cmd.Replace("`r",'')) 2>&1 |

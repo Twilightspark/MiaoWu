@@ -10,4 +10,5 @@ private slots:
     void fragmentsAndCoalescing();
     void invalidLengthAndEof();
     void bodyLimitAndInvalidBody();
+    void maintenanceVersionBoundary();
 };

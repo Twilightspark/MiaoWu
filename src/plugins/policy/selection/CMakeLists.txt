@@ -1,0 +1,6 @@
+add_library(mw_selection_store STATIC selection.cpp)
+target_link_libraries(mw_selection_store PUBLIC mw_evaluation_core)
+add_executable(mw_policy_selection main.cpp)
+target_link_libraries(mw_policy_selection PRIVATE mw_selection_store mw_sdk)
+set_target_properties(mw_policy_selection PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_policy_selection RUNTIME DESTINATION .)

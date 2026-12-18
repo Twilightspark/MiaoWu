@@ -25,8 +25,10 @@ using mw::core::JsonValue;
 
 #ifdef Q_OS_WIN
 const QString launcherName="MiaoWu.exe";
+const QString nativePlatform="windows";
 #else
 const QString launcherName="MiaoWu";
+const QString nativePlatform="linux";
 #endif
 
 struct Candidate {
@@ -86,6 +88,8 @@ QString checkCandidate(const QString &directory,const QString &profile,const QSt
     const auto manifest=readApproved(root,"candidate.json",approval);
     if (manifest.value("format").toInt()!=1 || manifest.value("wire").toString()!="MW/2")
         return QObject::tr("Candidate manifest failed validation.");
+    if (manifest.value("platform").toString()!=nativePlatform)
+        return QObject::tr("Candidate targets a different platform.");
     const auto profiles=manifest.value("profiles").toObject();
     auto profileDigest=profiles.value(profile).toString();
     if (profileDigest.isEmpty() && profile=="c05-trial" && manifest.value("candidate").toString()=="offline-trial")

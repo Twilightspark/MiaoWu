@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "anthropic.messages",
+  "name": "Anthropic Messages",
+  "revision": "docs-2026-12-18",
+  "product": "Claude API",
+  "source": "https://platform.claude.com/docs/en/build-with-claude/streaming",
+  "status": "reference-only",
+  "models": {}
+}

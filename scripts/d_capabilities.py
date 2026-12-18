@@ -7,7 +7,14 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
-from d_model_package import unique_object
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate field in catalog")
+        result[key] = value
+    return result
 
 
 def sha(path):

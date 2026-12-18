@@ -134,13 +134,14 @@ private:
 struct TurnResult {
     std::optional<Result<JsonValue>> terminal;
     int chunks = 0;
+    QString text;
 };
 Result<Request> send(Context &context,const QString &session,const QString &turn,const QString &text,
-                     TurnResult &result)
+                     TurnResult &result,int timeoutMs = 20000)
 {
     return context.call("agent","send",obj({{"sessionId",str(session)},{"turnId",str(turn)},{"text",str(text)}}),
-        [&result](Result<JsonValue> value) { result.terminal = std::move(value); },20000,{},
-        [&result](quint64,const JsonValue &) { ++result.chunks; });
+        [&result](Result<JsonValue> value) { result.terminal = std::move(value); },timeoutMs,{},
+        [&result](quint64,const JsonValue &value) { ++result.chunks; result.text+=get(value,"text"); });
 }
 }
 
@@ -149,6 +150,8 @@ class ChatTest : public QObject {
 private slots:
     void widgetConversation();
     void cancelDuringAppend();
+    void optionalUsageSkill_data();
+    void optionalUsageSkill();
 };
 
 void ChatTest::widgetConversation()
@@ -536,6 +539,126 @@ void ChatTest::cancelDuringAppend()
     QVERIFY(ok(bus.stop()));
     QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("agent"),15000);
     qInfo() << "unconfirmed user append resolved by lookup; cancellation recorded once";
+}
+
+void ChatTest::optionalUsageSkill_data()
+{
+    QTest::addColumn<bool>("enabled");
+    QTest::newRow("absent")<<false;
+    QTest::newRow("enabled")<<true;
+    QTest::newRow("withdrawn")<<false;
+}
+
+void ChatTest::optionalUsageSkill()
+{
+    QFETCH(bool,enabled);
+    QTemporaryDir temp(QDir::current().filePath("usage-XXXXXX"));
+    QVERIFY(temp.isValid());
+    const auto root=temp.filePath("store");
+    QVERIFY(QDir().mkpath(root));
+    const QByteArray guide="MWTable fixture: first row is a header";
+    QFile skill(temp.filePath("skill-mwtable-use.txt"));
+    QVERIFY(skill.open(QIODevice::WriteOnly));
+    QCOMPARE(skill.write(guide),qint64(guide.size()));
+    skill.close();
+
+    SteadyClock clock;
+    Supervisor supervisor(clock,qEnvironmentVariable("MW_TEST_GUARD"));
+    BusController bus(supervisor,clock);
+    Caller caller;
+    Model model;
+    PluginHost client(caller,{{},{"agent"},{},{}},[](const JsonValue &){return true;},[](int){});
+    PluginHost modelHost(model,{{"model.chat@1"},{},{},{}},[](const JsonValue &){return true;},[](int){});
+    connect(&bus,&BusController::connectionPrepared,this,[&](QString id,const JsonValue &message) {
+        if (id=="clientProc") QVERIFY(ok(client.acceptControl(message)));
+        if (id=="modelProc") QVERIFY(ok(modelHost.acceptControl(message)));
+    });
+    BusController::Plan plan;
+    for (const QString slot : {"client","agent","store","model"})
+        plan[slot].scope="wsA";
+    const auto bind=[&](const QString &source,const QString &alias,const QString &target,const QString &service) {
+        plan[target].provide.insert(service);
+        plan[source].bindings.insert(alias,Binding{service,target,{},std::nullopt,true});
+    };
+    bind("client","agent","agent","agent.run@1");
+    bind("agent","read","store","session.read@1");
+    bind("agent","write","store","session.write@1");
+    bind("agent","model","model","model.chat@1");
+    QStringList options{"--workspace=wsA"};
+    if (enabled) {
+        options<<"--skill=mwtable-use"<<"--skill-selection=viewer";
+        plan["skill"].scope="wsA";
+        bind("agent","skill","skill","skill.read@1");
+        const auto digest=QCryptographicHash::hash(guide,QCryptographicHash::Sha256).toHex();
+        bus.setDemandProgram("skill",executable("mw_skill_local"),
+            {"--skill-file="+skill.fileName(),"--skill-sha256="+QString::fromLatin1(digest),"--workspace=wsA"},{});
+    }
+    bus.setDemandProgram("agent",executable("mw_agent_default"),options,{"stream"});
+    bus.setDemandProgram("store",executable("mw_storage_session"),{"--storage-root="+root},{});
+    QVERIFY(ok(bus.start(qEnvironmentVariable("MW_TEST_BUS"),"usageTest",1,{"stream"},plan,1)));
+    QTRY_VERIFY_WITH_TIMEOUT(bus.active(),15000);
+    QVERIFY(ok(bus.admit("clientProc","client",{"stream"})));
+    QVERIFY(ok(bus.admit("modelProc","model",{"stream"})));
+    QTRY_VERIFY_WITH_TIMEOUT(client.state()==PluginHost::State::Online && modelHost.state()==PluginHost::State::Online,15000);
+
+    struct Sample { QString request, proposal; bool readsGuide, asksForFile; };
+    const QList<Sample> samples{
+        {"What is the MWTable format?","",true,false},
+        {"Preview the .mwtable file","",false,true},
+        {"Should I preview this .mwtable file or learn the format?","PREVIEW",false,true},
+        {"Should I preview this .mwtable file or describe its columns?","FORMAT",true,false},
+        {"Install the MWTable viewer","",false,false},
+        {"Should I preview a .mwtable file or explain the format?","PREVIEW / FORMAT is invalid",false,false},
+        {"Do not preview sales.mwtable now. Explain CSV instead.","",false,false},
+        {"Explain CSV","",false,false},
+    };
+    size_t callIndex=0;
+    int selected=0, displayedBytes=0, completed=0;
+    for (const auto &sample : samples) {
+        const auto id="sample-"+QString::number(++completed);
+        TurnResult outcome;
+        auto running=send(*caller.context,id,id,sample.request,outcome,120000);
+        QVERIFY(std::holds_alternative<Request>(running));
+        QElapsedTimer timer;
+        timer.start();
+        if (enabled && !sample.proposal.isEmpty()) {
+            QTRY_COMPARE(model.calls.size(),callIndex+1);
+            const auto &invocation=model.calls.at(callIndex++);
+            const auto *messages=field(invocation.data,"messages")->array();
+            QCOMPARE(messages->size(),size_t(7));
+            QVERIFY(get(messages->back(),"text").contains(sample.request));
+            QVERIFY(!get(messages->back(),"text").contains(QString::fromUtf8(guide)));
+            QVERIFY(invocation.reply.chunk(obj({{"text",str(sample.proposal)}})));
+            QVERIFY(invocation.reply.result(obj({{"finish",str("stop")}})));
+        }
+        if (enabled && (sample.asksForFile || sample.readsGuide)) {
+            ++selected;
+        } else {
+            QTRY_COMPARE(model.calls.size(),callIndex+1);
+            const auto &invocation=model.calls.at(callIndex++);
+            const auto *messages=field(invocation.data,"messages")->array();
+            QCOMPARE(get(messages->back(),"text"),sample.request);
+            QCOMPARE(messages->size(),size_t(1));
+            QVERIFY(invocation.reply.chunk(obj({{"text",str("Replay answer")}})));
+            QVERIFY(invocation.reply.result(obj({{"finish",str("stop")}})));
+        }
+        QTRY_VERIFY(outcome.terminal.has_value());
+        QVERIFY(std::holds_alternative<JsonValue>(*outcome.terminal));
+        QCOMPARE(outcome.chunks,1);
+        QCOMPARE(model.calls.size(),callIndex);
+        if (enabled && sample.asksForFile)
+            QVERIFY(outcome.text.contains(QString::fromUtf8(u8"选择本项目中已授权的文件")));
+        else if (enabled && sample.readsGuide) {
+            QCOMPARE(outcome.text,QString::fromUtf8(guide));
+            displayedBytes+=guide.size();
+        } else
+            QCOMPARE(outcome.text,QString("Replay answer"));
+        qInfo().noquote()<<"G10 replay"<<id<<"elapsedMs"<<timer.elapsed();
+    }
+    qInfo().noquote()<<"G10 replay tasks"<<completed<<"selected"<<selected<<"displayedGuideBytes"<<displayedBytes
+                     <<"modelCalls"<<model.calls.size();
+    QVERIFY(ok(bus.stop()));
+    QTRY_VERIFY_WITH_TIMEOUT(!supervisor.contains("agent") && !supervisor.contains("skill"),15000);
 }
 
 int main(int argc,char **argv)

@@ -166,7 +166,7 @@ public:
             }
         });
     }
-    Result<void> activate(Context &context) override
+    Result<void> prepare()
     {
         auto opened = log_.open();
         if (const auto *error = std::get_if<Error>(&opened))
@@ -177,6 +177,12 @@ public:
         auto recovered = recover();
         if (const auto *error = std::get_if<Error>(&recovered))
             return *error;
+        return std::monostate{};
+    }
+    Result<void> activate(Context &context) override
+    {
+        if (const auto started=prepare(); std::holds_alternative<Error>(started))
+            return std::get<Error>(started);
         for (const QString method : {"create","append","recover","retry","get","list","events"}) {
             const auto read = method == "get" || method == "list" || method == "events";
             auto response = context.provide(read ? readService : storeService,method,
@@ -472,9 +478,15 @@ private:
 int main(int argc,char **argv)
 {
     QCoreApplication app(argc,argv);
-    const auto args = options(app.arguments(),{"root","workspace","writer","reader"});
+    auto command=app.arguments();
+    const bool restoring=command.size()>1 && command[1]=="--prepare-restore";
+    if (restoring)
+        command.removeAt(1);
+    const auto args = options(command,{"root","workspace","writer","reader"});
     if (!args || !id(args->value("workspace")) || !id(args->value("writer")) || !id(args->value("reader")))
         return 2;
     Store store(args->value("root"),args->value("workspace"),args->value("writer"),args->value("reader"));
+    if (restoring)
+        return std::holds_alternative<std::monostate>(store.prepare()) ? 0 : 3;
     return runPlugin(store,{{storeService,readService},{},{},{}});
 }

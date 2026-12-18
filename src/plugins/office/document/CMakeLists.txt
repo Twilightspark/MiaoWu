@@ -1,0 +1,6 @@
+add_library(mw_document_format STATIC document.cpp)
+target_link_libraries(mw_document_format PUBLIC mw_office_package)
+add_executable(mw_office_document main.cpp)
+target_link_libraries(mw_office_document PRIVATE mw_document_format mw_sdk)
+set_target_properties(mw_office_document PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+install(TARGETS mw_office_document RUNTIME DESTINATION .)

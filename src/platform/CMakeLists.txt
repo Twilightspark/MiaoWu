@@ -35,3 +35,10 @@ if(MSVC)
 else()
     target_compile_options(mw_platform PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+
+add_library(mw_checked_project_file STATIC checked_project_file.cpp)
+target_link_libraries(mw_checked_project_file PUBLIC mw_core)
+if(WIN32)
+    target_compile_definitions(mw_checked_project_file PRIVATE _WIN32_WINNT=0x0601)
+endif()
