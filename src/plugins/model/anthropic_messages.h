@@ -79,7 +79,9 @@ private:
         const auto *identifier = string(*message,"id");
         const auto *content = field(*message,"content");
         const auto *reason = field(*message,"stop_reason");
-        if (!identifier || !id(*identifier) || !content || !content->array() || !content->array()->empty() ||
+        // MiniMax also issues numeric-leading hexadecimal message IDs.
+        static const QRegularExpression messageId(QStringLiteral(R"(\A[A-Za-z0-9][A-Za-z0-9_-]{0,95}\z)"));
+        if (!identifier || !messageId.match(*identifier).hasMatch() || !content || !content->array() || !content->array()->empty() ||
             (reason && reason->type() != Value::Type::Null))
             return false;
         started_ = true;

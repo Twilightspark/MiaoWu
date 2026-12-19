@@ -63,7 +63,7 @@ public:
         const auto *tools = field(*delta,"tool_calls");
         const auto *refusal = field(*delta,"refusal");
         if ((refusal && refusal->type() != JsonValue::Type::Null && (!refusal->string() || !refusal->string()->isEmpty())) ||
-            present(*delta,"function_call") || (plan_ && present(*delta,"server_tool_calls")))
+            present(*delta,"function_call") || present(*delta,"server_tool_calls"))
             return reject("Chat Completions tool call or refusal unsupported");
         if (tools && tools->type() != JsonValue::Type::Null) {
             const auto *calls = tools->array();

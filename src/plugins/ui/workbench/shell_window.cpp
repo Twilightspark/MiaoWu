@@ -3,10 +3,13 @@
 
 #include <QApplication>
 #include <QCursor>
+#include <QCloseEvent>
+#include <QDialog>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolButton>
@@ -62,12 +65,38 @@ private:
     QColor color_{"#f1f2f3"};
 };
 
+class ProviderSettingsDialog final : public QDialog {
+public:
+    ProviderSettingsDialog(QWidget *parent, const WelcomeSetup &setup)
+        : QDialog(parent), card_(new WelcomeCard(this, setup, [this] { accept(); }, true))
+    {
+        setObjectName("providerSettings");
+        setWindowTitle(QString::fromUtf8(u8"模型设置"));
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowModality(Qt::WindowModal);
+        setMinimumSize(360, 420);
+        resize(690, 590);
+        card_->arrange(size());
+        connect(this, &QDialog::finished, card_, &WelcomeCard::cancelRefresh);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QDialog::resizeEvent(event);
+        card_->arrange(size());
+    }
+
+private:
+    WelcomeCard *card_;
+};
+
 }
 
-ShellWindow::ShellWindow(QString setupDirectory, bool allowBackdrop)
+ShellWindow::ShellWindow(QString setupDirectory, bool allowBackdrop, std::unique_ptr<QNetworkAccessManager> catalogNetwork)
     : QWidget(nullptr, Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint
               | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint),
-      setup_(std::move(setupDirectory)),
+      setup_(std::move(setupDirectory), std::move(catalogNetwork)),
       brandName_(new QLabel(QString::fromUtf8(u8"喵悟"), this)),
       fold_(new ChromeButton(this, "foldButton", QString::fromUtf8(u8"折叠左侧栏"), Glyph::Fold)),
       minimize_(new ChromeButton(this, "minimizeButton", QString::fromUtf8(u8"最小化"), Glyph::Minimize)),
@@ -106,6 +135,36 @@ ShellWindow::ShellWindow(QString setupDirectory, bool allowBackdrop)
 
     for (auto *control : {didi_, settings_})
         control->setText(control->accessibleName());
+    if (chat_.available()) {
+        const auto title = QString::fromUtf8(u8"在线对话");
+        didi_->setText(title);
+        didi_->setAccessibleName(title);
+        didi_->setToolTip(title);
+        connect(didi_, &QToolButton::clicked, this, &ShellWindow::openProviderChat);
+    }
+    connect(&chat_.process(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            QMessageBox::warning(this, windowTitle(), QString::fromUtf8(u8"无法启动受管对话，请检查安装文件。"));
+    });
+    connect(&chat_.process(), QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int code, QProcess::ExitStatus status) {
+        if (code != 0 || status != QProcess::NormalExit)
+            QMessageBox::warning(this, windowTitle(), QString::fromUtf8(u8"受管对话异常退出，请核对安装文件和连接设置。"));
+    });
+    connect(settings_, &QToolButton::clicked, this, [this] {
+        if (onboarding_)
+            return;
+        if (chat_.running()) {
+            QMessageBox::information(this, windowTitle(), QString::fromUtf8(u8"关闭在线对话窗口后可修改模型设置。"));
+            return;
+        }
+        if (auto *existing = findChild<QDialog *>("providerSettings")) {
+            existing->raise();
+            existing->activateWindow();
+            return;
+        }
+        (new ProviderSettingsDialog(this, setup_))->show();
+    });
     connect(fold_, &QToolButton::clicked, this, &ShellWindow::toggleSidebar);
     sidebarAnimation_.setDuration(190);
     sidebarAnimation_.setEasingCurve(QEasingCurve::OutCubic);
@@ -136,6 +195,37 @@ ShellWindow::ShellWindow(QString setupDirectory, bool allowBackdrop)
     setChromeVisible(false);
     backdropTimer_.setInterval(1500);
     connect(&backdropTimer_, &QTimer::timeout, this, &ShellWindow::refreshMaterial);
+    QTimer::singleShot(0, this, [this] { setup_.refreshModelLists(); });
+}
+
+void ShellWindow::openProviderChat()
+{
+    if (chat_.running()) {
+        QMessageBox::information(this, windowTitle(), QString::fromUtf8(u8"在线对话窗口已打开。"));
+        return;
+    }
+    const auto route = setup_.activeChatRoute();
+    const auto key = setup_.credential(route.value("id").toString());
+    if (route.isEmpty() || key.isEmpty()) {
+        settings_->click();
+        return;
+    }
+    const auto details = QString::fromUtf8(u8"打开 %1 对话？发送消息时，输入与此连接的对话历史会发往 %2。")
+        .arg(route.value("model").toString(), route.value("endpoint").toString());
+    if (QMessageBox::question(this, QString::fromUtf8(u8"允许在线对话"), details,
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes
+        && !chat_.start(route, key, setup_.defaultWorkspace()))
+        QMessageBox::warning(this, windowTitle(), QString::fromUtf8(u8"无法准备受管对话，请检查安装文件和安全连接组件。"));
+}
+
+void ShellWindow::closeEvent(QCloseEvent *event)
+{
+    if (!chat_.running()) {
+        QWidget::closeEvent(event);
+        return;
+    }
+    event->ignore();
+    QMessageBox::information(this, windowTitle(), QString::fromUtf8(u8"请先关闭在线对话窗口。"));
 }
 
 bool ShellWindow::event(QEvent *event)

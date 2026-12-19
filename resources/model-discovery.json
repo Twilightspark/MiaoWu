@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "providers": {
+    "deepseek": {
+      "kind": "account",
+      "productScope": "DeepSeek API，按量计费",
+      "source": "https://api-docs.deepseek.com/zh-cn/api/list-models/",
+      "reviewedOn": "2026-12-19",
+      "endpoint": "https://api.deepseek.com/models",
+      "auth": "bearer",
+      "response": "openai-list",
+      "pagination": "single"
+    },
+    "glm": {
+      "kind": "pending",
+      "productScope": "智谱国内开放平台通用 API",
+      "source": "https://docs.bigmodel.cn/cn/guide/develop/openai/introduction",
+      "reviewedOn": "2026-12-19"
+    },
+    "kimi": {
+      "kind": "account",
+      "productScope": "Moonshot 国内开放平台 API Key",
+      "source": "https://platform.kimi.com/docs/api/list-models",
+      "reviewedOn": "2026-12-19",
+      "endpoint": "https://api.moonshot.cn/v1/models",
+      "auth": "bearer",
+      "response": "openai-list",
+      "pagination": "single"
+    },
+    "minimax": {
+      "kind": "account",
+      "productScope": "MiniMax 国内开放平台按量 API Key",
+      "source": "https://platform.minimax.cn/docs/api-reference/models/openai/list-models",
+      "reviewedOn": "2026-12-19",
+      "endpoint": "https://api.minimax.cn/v1/models",
+      "auth": "bearer",
+      "response": "openai-list",
+      "pagination": "single"
+    },
+    "opencode.go": {
+      "kind": "account",
+      "productScope": "OpenCode Go，使用工作区 API Key",
+      "source": "https://opencode.ai/docs/console/api/models#inference-model-lists",
+      "reviewedOn": "2026-12-19",
+      "endpoint": "https://opencode.ai/inference/go/v1/models",
+      "auth": "bearer",
+      "response": "openai-list",
+      "pagination": "single"
+    },
+    "xiaomi.mimo": {
+      "kind": "account",
+      "productScope": "小米 MiMo 开放平台按量 API Key",
+      "source": "https://mimo.mi.com/docs/zh-CN/api/model/list-models",
+      "reviewedOn": "2026-12-19",
+      "endpoint": "https://api.xiaomimimo.com/v1/models",
+      "auth": "bearer",
+      "response": "openai-list",
+      "pagination": "single"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/miaowu/providers">
+        <file alias="deepseek.json">../../../../resources/providers/deepseek.json</file>
+        <file alias="xiaomi.mimo.json">../../../../resources/providers/xiaomi.mimo.json</file>
+        <file alias="opencode.go.json">../../../../resources/providers/opencode.go.json</file>
+        <file alias="glm.json">../../../../resources/providers/glm.json</file>
+        <file alias="minimax.json">../../../../resources/providers/minimax.json</file>
+        <file alias="kimi.json">../../../../resources/providers/kimi.json</file>
+    </qresource>
+</RCC>

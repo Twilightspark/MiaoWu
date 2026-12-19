@@ -3,6 +3,7 @@
 #include "window_material.h"
 #include "shell_chrome.h"
 #include "welcome_setup.h"
+#include "provider_chat.h"
 
 #include <QPixmap>
 #include <QTimer>
@@ -18,13 +19,15 @@ class WelcomeCard;
 
 class ShellWindow final : public QWidget {
 public:
-    explicit ShellWindow(QString setupDirectory, bool allowBackdrop = true);
+    explicit ShellWindow(QString setupDirectory, bool allowBackdrop = true,
+                         std::unique_ptr<QNetworkAccessManager> catalogNetwork = {});
 
 protected:
     bool event(QEvent *event) override;
     void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -41,12 +44,14 @@ private:
     void toggleSidebar();
     void updateSidebarLabel();
     void finishWelcome();
+    void openProviderChat();
     Qt::Edges resizeEdges(QPoint point) const;
     void resizeFromPointer(QPoint delta);
     void refreshMaterial();
     void updateCornerMask();
 
     WelcomeSetup setup_;
+    ProviderChat chat_;
     QPixmap brandIcon_;
     QLabel *brandName_;
     ChromeButton *fold_;

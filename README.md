@@ -14,9 +14,25 @@ Qt Core 启动器支持 `--help`、`--version` 和 `--smoke-test`。直接启动
 |---|---|
 | 能力管理 | 运行 `mw_ui_capabilities`，选择解压后的候选目录，输入配置名和已核对的 candidate.json SHA-256。C05、D01–D03、D05 聊天使用 `c05-trial`，独立查看使用 `d04-viewer`，自定义模型使用 `d-model` |
 | 离线扩展 | 从干净的 C05 试用目录分别运行 `scripts/d01_skill_package.py` 或 `scripts/d02_search_package.py`。D05 直连助手基于 D01，D03 查看器基于 D02。运行脚本时加 `--help` 查看参数。装配完成后再把已验证的外部 GGUF 放入需要它的候选目录 |
-| 模型配置 | 用 `python scripts/d_provider_presets.py list` 查看预设。OpenCode Go、DeepSeek 和小米 MiMo 的 Flash 模型已通过 Windows 真实两轮。MiniMax、Kimi、GLM 保留资料入口。自定义连接由 `scripts/d_model_package.py` 显示配置指纹，再以 `--approve` 装配。凭据通过命名环境变量提供 |
+| 模型配置 | 用 `python scripts/d_provider_presets.py models` 查看可选模型，用 `python scripts/d_provider_presets.py list` 查看完整预设。自定义连接由 `scripts/d_model_package.py` 显示配置指纹，再以 `--approve` 装配。凭据通过命名环境变量提供 |
+| 工作台账号目录 | 欢迎页和设置可授权获取账号模型列表。工作台每次启动都会后台更新具备有效凭据的授权目录。可用 `python scripts/p_workbench_provider_package.py STAGE OUTPUT PLATFORM` 组装独立受管对话包。Windows 组包需要已验收的 Win7 TLS 运行库。 |
 | 项目会话 | `scripts/e01_project_package.py` 接受目录或项目 ID，支持 `--session` 与可选的 `--context-binaries`。自动摘录保留早期和近期用户原文片段以及日志序号 |
 | 离线维护 | 关闭工作区后，用 `mw_session_maintenance` 列出会话、建立分支和操作快照。用 `mw_knowledge`、`mw_memory` 管理带修订号的本地资料 |
+
+### 在线模型的验证范围
+
+工作台每次启动都异步刷新已授权的账号列表，即使缓存仍有效。刷新失败时保留上次成功的列表。列表中出现的模型还需有匹配的聊天配置才能用于对话。
+
+| 产品 | 账号列表 | Windows 网关已验证两轮中文对话与客户端取消的模型 |
+|---|---|---|
+| DeepSeek | 支持 | `deepseek-flash` |
+| 小米 MiMo | 支持 | `mimo-v2.6-flash` |
+| OpenCode Go | 支持 | `deepseek-v4.1-flash` |
+| 智谱国内通用 API | 使用内置目录，账号列表接口待核实 | `glm-5.4` |
+| MiniMax 国内开放平台 | 支持 | `MiniMax-M3`（Messages） |
+| Kimi 国内开放平台 | 支持 | 暂只开放列表。K3 多轮需要保留推理历史，工作台尚未支持 |
+
+### 项目会话与离线维护
 
 项目组合使用当前构建的 bin 作为 `--context-binaries`。通过项目文件夹注册或从迪迪按 ID 解析后，选择生成的目录即可打开对应项目。聊天页输入会话名后点击打开或新建，输入 `notes 4` 后点击分支可从已完成的第 4 条记录建立 notes。知识和记忆按钮使用当前输入的关键词查找本地原文，显示修订和 UTF-16 偏移。撤销后下次刷新清除引用。资料引用与模型对话隔离，手工复制到聊天中的内容属于独立会话记录。
 

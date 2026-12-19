@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QDialog>
 #include <QImage>
 #include <QMouseEvent>
 #include <QRawFont>
@@ -14,14 +15,83 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QNetworkReply>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QtTest>
+#include <algorithm>
+#include <utility>
 
 using mw::workbench::ShellWindow;
 using mw::workbench::WelcomeSetup;
 
 namespace {
+class CatalogReply final : public QNetworkReply {
+public:
+    CatalogReply(const QNetworkRequest &request, QObject *parent)
+        : QNetworkReply(parent)
+    {
+        setRequest(request);
+        setUrl(request.url());
+        open(QIODevice::ReadOnly);
+    }
+
+    void finish(const QByteArray &body, int status)
+    {
+        if (isFinished())
+            return;
+        contents_ = body;
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
+        setRawHeader("Content-Type", "application/json");
+        setFinished(true);
+        emit readyRead();
+        emit finished();
+    }
+    void abort() override { finish({}, 0); }
+    qint64 bytesAvailable() const override { return contents_.size() + QNetworkReply::bytesAvailable(); }
+
+protected:
+    qint64 readData(char *buffer, qint64 limit) override
+    {
+        if (contents_.isEmpty())
+            return -1;
+        const auto amount = static_cast<int>(qMin(limit, qint64(contents_.size())));
+        std::copy_n(contents_.constData(), amount, buffer);
+        contents_.remove(0, amount);
+        return amount;
+    }
+
+private:
+    QByteArray contents_;
+};
+
+class CatalogNetwork final : public QNetworkAccessManager {
+public:
+    QList<QNetworkRequest> requests;
+    QList<Operation> operations;
+
+    void reply(const QByteArray &body, int status = 200)
+    {
+        for (const auto &pending : std::exchange(pending_, {}))
+            if (pending)
+                pending->finish(body, status);
+    }
+
+protected:
+    QNetworkReply *createRequest(Operation method, const QNetworkRequest &request, QIODevice *) override
+    {
+        requests.append(request);
+        operations.append(method);
+        auto *response = new CatalogReply(request, this);
+        pending_.append(response);
+        return response;
+    }
+
+private:
+    QList<QPointer<CatalogReply>> pending_;
+};
+
 QToolButton *button(ShellWindow &window, const char *name)
 {
     return window.findChild<QToolButton *>(QString::fromLatin1(name));
@@ -63,6 +133,8 @@ private slots:
     void initTestCase();
     void firstLaunch();
     void setupFiles();
+    void providerSettings();
+    void startupCatalog();
     void legacySetup();
     void emptyPanel();
     void sidebarFold();
@@ -254,7 +326,7 @@ void WorkbenchShellTest::firstLaunch()
         auto *provider = window.findChild<QComboBox *>("providers");
         QVERIFY(provider);
         QCOMPARE(provider->count(), 7);
-        QCOMPARE(provider->itemText(2), QStringLiteral("MiMo"));
+        QCOMPARE(provider->itemText(2), QString::fromUtf8(u8"小米 MiMo"));
         QCOMPARE(provider->itemText(6), QStringLiteral("Kimi"));
         provider->setCurrentIndex(2);
         const auto bounds = card->geometry();
@@ -344,7 +416,8 @@ void WorkbenchShellTest::setupFiles()
     const auto bytes = blob.readAll();
     QVERIFY(!bytes.isEmpty() && !bytes.contains(secret.toUtf8()));
 #else
-    QVERIFY(ref.isEmpty());
+    QVERIFY(ref.startsWith("session-"));
+    QVERIFY(!QFileInfo::exists(root + "/" + ref));
 #endif
     QVERIFY(setup.save(workspace, {}, {}).isEmpty());
     QCOMPARE(json(root + "/config.json"), config);
@@ -387,6 +460,139 @@ void WorkbenchShellTest::legacySetup()
     QCOMPARE(json(root + "/provider.json").value("providers").toArray().size(), 1);
 }
 
+void WorkbenchShellTest::providerSettings()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto root = directory.path();
+    WelcomeSetup setup(root);
+    QVERIFY(setup.save(root, "deepseek", "synthetic-key", "deepseek-v4-flash").isEmpty());
+    QCOMPARE(setup.providerConfiguration("deepseek").value("protocol").toString(), QString("chat-completions"));
+    QCOMPARE(setup.credential("deepseek"), QByteArray("synthetic-key"));
+    const auto before = json(root + "/provider.json");
+    QVERIFY(!setup.save(root, "deepseek", {}, "unknown-model", {}, true).isEmpty());
+    QCOMPARE(json(root + "/provider.json"), before);
+    QVERIFY(!setup.save(root, "deepseek", {}, "deepseek-flash", "https://other.invalid/models", true).isEmpty());
+    QCOMPARE(json(root + "/provider.json"), before);
+
+    ShellWindow window(root, false);
+    window.show();
+    QTest::keyClick(&window, Qt::Key_F2);
+    button(window, "settingsButton")->click();
+    auto *dialog = window.findChild<QDialog *>("providerSettings");
+    QVERIFY(dialog && dialog->isVisible());
+    auto *models = dialog->findChild<QComboBox *>("providerModels");
+    QVERIFY(models);
+    QCOMPARE(models->currentText(), QString("deepseek-v4-flash"));
+    models->setCurrentText("deepseek-flash");
+#ifndef Q_OS_WIN
+    dialog->findChild<QLineEdit *>("apiKey")->setText("synthetic-key");
+#endif
+    dialog->findChild<QToolButton *>("enterWorkbench")->click();
+    QTRY_VERIFY(!window.findChild<QDialog *>("providerSettings"));
+    QCOMPARE(setup.providerConfiguration("deepseek").value("model").toString(), QString("deepseek-flash"));
+    QCOMPARE(setup.savedWorkspace(), root);
+
+    // A no-model Kimi account can retain the list consent without activating chat.
+    QVERIFY(setup.save(root, "kimi", "synthetic-kimi", {}, "https://api.moonshot.cn/v1/models", true).isEmpty());
+    QCOMPARE(setup.providerConfiguration("kimi").value("listEndpoint").toString(), QString("https://api.moonshot.cn/v1/models"));
+    QVERIFY(json(root + "/config.json").value("activeProvider").isNull());
+    QVERIFY(!QJsonDocument(json(root + "/provider.json")).toJson().contains("synthetic"));
+}
+
+void WorkbenchShellTest::startupCatalog()
+{
+    using mw::model::CatalogSnapshot;
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const auto root = folder.path();
+    const auto original = QByteArray(R"({"object":"list","data":[{"id":"fixture-original","object":"model"}]})");
+    const auto added = QByteArray(R"({"object":"list","data":[{"id":"fixture-added","object":"model"}]})");
+    const auto deepSeek = QStringLiteral("https://api.deepseek.com/models");
+    const auto kimi = QStringLiteral("https://api.moonshot.cn/v1/models");
+    auto transport = std::make_unique<CatalogNetwork>();
+    auto *probe = transport.get();
+    WelcomeSetup setup(root, std::move(transport));
+    setup.refreshModelLists();
+    QVERIFY(probe->requests.isEmpty());
+    QVERIFY(setup.save(root, "deepseek", "fake-deepseek", "deepseek-flash", deepSeek).isEmpty());
+    QVERIFY(setup.save(root, "kimi", "fake-kimi", {}, kimi, true).isEmpty());
+    QVERIFY(setup.save(root, "xiaomi.mimo", "fake-mimo", {}, {}, true).isEmpty());
+    QVERIFY(setup.save(root, "glm", "fake-glm", {}, {}, true).isEmpty());
+    const mw::model::CatalogScope scope{"deepseek", "default",
+        setup.providerConfiguration("deepseek").value("credentialRef").toString()};
+    const auto check = [&](const QString &id) {
+        WelcomeSetup reader(root);
+        const auto restored = reader.catalogCache().restore(scope);
+        const auto *snapshot = std::get_if<std::optional<CatalogSnapshot>>(&restored);
+        QVERIFY(snapshot && *snapshot);
+        QCOMPARE((*snapshot)->models.at(0).id, id);
+    };
+#ifndef Q_OS_WIN
+    // The live session can refresh, then a restarted Debian workbench has the snapshot and no key.
+    setup.refreshModelLists();
+    QCOMPARE(probe->requests.size(), 2);
+    probe->reply(original);
+    check("fixture-original");
+#endif
+    for (int launch = 0; launch < 2; ++launch) {
+        auto network = std::make_unique<CatalogNetwork>();
+        auto *observed = network.get();
+        ShellWindow window(root, false, std::move(network));
+        window.show();
+        QVERIFY(window.isVisible());
+        QVERIFY(observed->requests.isEmpty());
+#ifdef Q_OS_WIN
+        QTRY_COMPARE(observed->requests.size(), 2);
+        QVERIFY(!window.findChild<QDialog *>("providerSettings"));
+        for (const auto operation : observed->operations)
+            QCOMPARE(operation, QNetworkAccessManager::GetOperation);
+        QSet<QUrl> destinations;
+        for (const auto &request : observed->requests)
+            destinations.insert(request.url());
+        QVERIFY(destinations == QSet<QUrl>({QUrl(deepSeek), QUrl(kimi)}));
+        if (launch == 0) {
+            observed->reply(original);
+            check("fixture-original");
+        } else {
+            check("fixture-original");
+            observed->reply(added);
+            check("fixture-added");
+        }
+#else
+        QCoreApplication::processEvents();
+        QVERIFY(observed->requests.isEmpty());
+        check("fixture-original");
+#endif
+    }
+    const auto beforeError = probe->requests.size();
+    setup.refreshModelLists();
+    QCOMPARE(probe->requests.size(), beforeError + 2);
+    probe->reply({}, 429);
+#ifdef Q_OS_WIN
+    check("fixture-added");
+#else
+    check("fixture-original");
+#endif
+    QVERIFY(setup.save(root, "deepseek", {}, "deepseek-flash", {}, true).isEmpty());
+    const auto revoked = setup.catalogCache().restore(scope);
+    QVERIFY(std::holds_alternative<std::optional<CatalogSnapshot>>(revoked));
+    QVERIFY(!std::get<std::optional<CatalogSnapshot>>(revoked));
+    const auto before = probe->requests.size();
+    setup.refreshModelLists();
+    QCOMPARE(probe->requests.size(), before + 1);
+    QCOMPARE(probe->requests.last().url(), QUrl(kimi));
+    probe->reply(added);
+    const mw::model::CatalogScope kimiScope{"kimi", "default",
+        setup.providerConfiguration("kimi").value("credentialRef").toString()};
+    QVERIFY(setup.save(root, "kimi", {}, {}, {}, true).isEmpty());
+    QVERIFY(setup.providerConfiguration("kimi").isEmpty());
+    QVERIFY(setup.credential("kimi").isEmpty());
+    QVERIFY(!std::get<std::optional<CatalogSnapshot>>(setup.catalogCache().restore(kimiScope)));
+    setup.refreshModelLists();
+    QCOMPARE(probe->requests.size(), before + 1);
+}
+
 void WorkbenchShellTest::emptyPanel()
 {
     QTemporaryDir dir;
@@ -414,6 +620,11 @@ void WorkbenchShellTest::emptyPanel()
         QCOMPARE(settings->geometry().bottom(), content->geometry().bottom());
         QTest::mouseClick(didi, Qt::LeftButton);
         QTest::keyClick(settings, Qt::Key_Space);
+        if (auto *dialog = window.findChild<QDialog *>("providerSettings")) {
+            QVERIFY(dialog->isVisible());
+            dialog->reject();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
         QVERIFY(content->children().isEmpty());
         QCOMPARE(content->grab().toImage().pixelColor(content->rect().center()
                  * content->devicePixelRatioF()), QColor(Qt::white));
@@ -531,6 +742,11 @@ void WorkbenchShellTest::chromeMotion()
             gesture->setCurrentTime(gesture->duration());
         }
         QCOMPARE(gesture->state(), QAbstractAnimation::Stopped);
+        if (auto *dialog = window.findChild<QDialog *>("providerSettings")) {
+            dialog->reject();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            window.activateWindow();
+        }
         QCOMPARE(control->grab().toImage(), before);
     }
 

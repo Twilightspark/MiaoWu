@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/miaowu">
+        <file alias="model-discovery.json">../../../../resources/model-discovery.json</file>
+    </qresource>
+</RCC>

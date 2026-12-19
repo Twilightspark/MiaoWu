@@ -40,8 +40,13 @@ public:
             return false;
         ++sequence_;
 
-        if (*type == "response.created" || *type == "response.in_progress" || *type == "response.completed")
-            return lifecycle(*type,*body);
+        if (*type == "response.created" || *type == "response.in_progress" || *type == "response.completed") {
+            if (!lifecycle(*type,*body))
+                return false;
+            if (completed_)
+                emitReady(text);
+            return true;
+        }
         if (responseId_.isEmpty())
             return false;
         if (*type == "error" || *type == "response.failed" || *type == "response.incomplete")
@@ -120,6 +125,55 @@ private:
         return true;
     }
 
+    bool finishOutput(const Value::Array &output)
+    {
+        if (output.size() < items_.size() || output.size() > 64)
+            return false;
+        for (size_t i=0; i<output.size(); ++i) {
+            const auto &value = output[i];
+            const auto *identifier = string(value,"id");
+            if (!identifier || !id(*identifier))
+                return false;
+            if (i == items_.size()) {
+                if (itemIds_.contains(*identifier))
+                    return false;
+                itemIds_.insert(*identifier);
+                items_.push_back({*identifier,equals(value,"type","reasoning"),false,{}});
+            }
+            auto &item = items_[i];
+            if (item.id != *identifier)
+                return false;
+            if (item.done || item.reasoning) {
+                if (!matchesItem(item,value))
+                    return false;
+                item.done = true;
+                continue;
+            }
+            const auto *content = field(value,"content");
+            const auto *parts = content ? content->array() : nullptr;
+            if (!equals(value,"type","message") || !equals(value,"role","assistant") ||
+                !equals(value,"status","completed") || !parts || parts->empty() ||
+                parts->size() < item.parts.size() || parts->size() > 64)
+                return false;
+            item.parts.resize(parts->size());
+            for (size_t partIndex=0; partIndex<parts->size(); ++partIndex) {
+                auto &part = item.parts[partIndex];
+                const auto &finalPart = parts->at(partIndex);
+                const auto *finalText = string(finalPart,"text");
+                if (!finalText || !equals(finalPart,"type","output_text") ||
+                    !finalText->startsWith(part.text) || (part.textDone && *finalText != part.text))
+                    return false;
+                textBytes_ += finalText->toUtf8().size() - part.text.toUtf8().size();
+                if (textBytes_ > textLimit)
+                    return false;
+                part.text = *finalText;
+                part.textDone = part.done = true;
+            }
+            item.done = true;
+        }
+        return textBytes_ > 0;
+    }
+
     bool lifecycle(const QString &type,const Value &event)
     {
         const auto *response = field(event,"response");
@@ -143,12 +197,8 @@ private:
 
         const auto *value = field(*response,"output");
         const auto *output = value ? value->array() : nullptr;
-        if (!equals(*response,"status","completed") || !output || output->size() != items_.size() ||
-            textBytes_ == 0 || nextItem_ != items_.size())
+        if (!equals(*response,"status","completed") || !output || !finishOutput(*output))
             return false;
-        for (size_t i=0; i<items_.size(); ++i)
-            if (!items_[i].done || !matchesItem(items_[i],output->at(i)))
-                return false;
         completed_ = true;
         return true;
     }

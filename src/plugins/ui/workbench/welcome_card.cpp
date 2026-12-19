@@ -1,8 +1,11 @@
 #include "welcome_card.h"
 #include "shell_chrome.h"
 #include "welcome_setup.h"
+#include <QDateTime>
+#include <QPointer>
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
@@ -13,6 +16,8 @@
 #include <QPainter>
 #include <QScrollArea>
 #include <QStyle>
+#include <QSignalBlocker>
+#include <QStandardItemModel>
 #include <QStyledItemDelegate>
 
 #include <algorithm>
@@ -207,7 +212,7 @@ private:
 };
 }
 
-WelcomeCard::WelcomeCard(QWidget *parent, const WelcomeSetup &setup, std::function<void()> finished)
+WelcomeCard::WelcomeCard(QWidget *parent, const WelcomeSetup &setup, std::function<void()> finished, bool editing)
     : QWidget(parent), setup_(setup), finished_(std::move(finished)), scroll_(new QScrollArea(this)),
       body_(new CardBody), form_(new QWidget(body_)), mascot_(new QLabel(body_)),
       optional_(new QLabel(copy(u8"可选"), form_)),
@@ -216,7 +221,9 @@ WelcomeCard::WelcomeCard(QWidget *parent, const WelcomeSetup &setup, std::functi
       folder_(new CardButton(form_, "chooseFolder", copy(u8"更改工作空间 · 选择空文件夹"), Action::Folder)),
       eye_(new CardButton(form_, "showKey", copy(u8"显示密钥"), Action::Eye)),
       enter_(new CardButton(form_, "enterWorkbench", copy(u8"进入工作台"), Action::Enter)),
-      keyArea_(new QWidget(form_)), selectedWorkspace_(setup.defaultWorkspace())
+      keyArea_(new QWidget(form_)), modelArea_(new QWidget(form_)), models_(new QComboBox(modelArea_)),
+      network_(new QCheckBox(copy(u8"允许联网获取模型"), form_)), refresh_(new QToolButton(modelArea_)),
+      editing_(editing), selectedWorkspace_(editing ? setup.savedWorkspace() : setup.defaultWorkspace())
 {
     setObjectName("welcomeCard");
     setAccessibleName(copy(u8"喵悟首次设置"));
@@ -252,6 +259,7 @@ WelcomeCard::WelcomeCard(QWidget *parent, const WelcomeSetup &setup, std::functi
     workspace_->setObjectName("workspace");
     workspace_->setAccessibleName(copy(u8"工作空间"));
     workspace_->setReadOnly(true);
+    folder_->setEnabled(!editing_);
     provider_->setObjectName("providers");
     provider_->setAccessibleName(copy(u8"模型提供商"));
     provider_->setCursor(Qt::PointingHandCursor);
@@ -261,7 +269,25 @@ WelcomeCard::WelcomeCard(QWidget *parent, const WelcomeSetup &setup, std::functi
     provider_->setItemDelegate(new ProviderItem(provider_));
     provider_->setMaxVisibleItems(7);
     for (const auto &entry : welcomeProviders())
-        provider_->addItem(entry.name);
+        provider_->addItem(entry.name, entry.id);
+    if (editing_) {
+        const auto index = provider_->findData(setup.savedProvider());
+        if (index >= 0)
+            provider_->setCurrentIndex(index);
+    }
+    network_->setObjectName("allowModelNetwork");
+    models_->setObjectName("providerModels");
+    models_->setEditable(true);
+    models_->setInsertPolicy(QComboBox::NoInsert);
+    models_->setAccessibleName(copy(u8"模型 ID"));
+    models_->lineEdit()->setPlaceholderText(copy(u8"选择或输入模型 ID"));
+    models_->lineEdit()->setMaxLength(128);
+    refresh_->setObjectName("refreshProviderModels");
+    refresh_->setText(copy(u8"刷新"));
+    auto *modelLayout = new QHBoxLayout(modelArea_);
+    modelLayout->setContentsMargins(0, 0, 0, 0);
+    modelLayout->addWidget(models_, 1);
+    modelLayout->addWidget(refresh_);
     key_->setObjectName("apiKey");
     key_->setAccessibleName("API Key");
     key_->setPlaceholderText("API Key");
@@ -304,13 +330,32 @@ WelcomeCard::WelcomeCard(QWidget *parent, const WelcomeSetup &setup, std::functi
     connect(provider_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { updateProvider(); });
     connect(eye_, &QToolButton::toggled, this, &WelcomeCard::setKeyVisible);
     connect(key_, &QLineEdit::returnPressed, this, [this] { submit(); });
-    connect(key_, &QLineEdit::textEdited, this, [this] { setError({}); });
+    connect(key_, &QLineEdit::textEdited, this, [this] { setError({}); showModels({}); queueRefresh(); });
+    connect(network_, &QCheckBox::toggled, this, [this](bool allowed) {
+        refresh_->setEnabled(allowed);
+        if (!allowed)
+            showModels({});
+        queueRefresh();
+    });
+    connect(refresh_, &QToolButton::clicked, this, &WelcomeCard::refreshModels);
+    refreshDelay_.setSingleShot(true);
+    refreshDelay_.setInterval(450);
+    connect(&refreshDelay_, &QTimer::timeout, this, &WelcomeCard::refreshModels);
     connect(enter_, &QToolButton::clicked, this, [this] { submit(); });
     setTabOrder(workspace_, folder_);
     setTabOrder(folder_, provider_);
     setTabOrder(provider_, key_);
     setTabOrder(key_, eye_);
-    setTabOrder(eye_, enter_);
+    setTabOrder(eye_, network_);
+    setTabOrder(network_, models_);
+    setTabOrder(models_, refresh_);
+    setTabOrder(refresh_, enter_);
+    if (editing_) {
+        setAccessibleName(copy(u8"模型设置"));
+        enter_->setText(copy(u8"保存设置"));
+        enter_->setAccessibleName(enter_->text());
+        enter_->setToolTip(enter_->text());
+    }
     updateProvider();
 }
 
@@ -322,7 +367,7 @@ void WelcomeCard::arrange(const QSize &windowSize)
     const int field = compact ? 44 : 48;
     const int group = compact ? 16 : 20;
     const int actionGap = compact ? 24 : 28;
-    const int formHeight = 60 + 3 * field + group + actionGap;
+    const int formHeight = 92 + 4 * field + group + actionGap;
     const int art = narrow ? (compact && windowSize.height() <= 625 ? 56 : 80) : 172;
     const int introHeight = narrow ? art + 24 : 0;
     const int desiredHeight = 2 * pad + formHeight + introHeight;
@@ -350,7 +395,9 @@ void WelcomeCard::arrange(const QSize &windowSize)
     label->setGeometry(0, modelY, label->sizeHint().width(), 22);
     optional_->setGeometry(label->width() + 8, modelY, 45, 22);
     provider_->parentWidget()->setGeometry(0, modelY + 30, formWidth, field);
-    const int noteY = modelY + 30 + field;
+    network_->setGeometry(0, modelY + 32 + field, formWidth, 26);
+    modelArea_->setGeometry(0, modelY + 62 + field, formWidth, field);
+    const int noteY = modelY + 62 + 2 * field;
     error_->setGeometry(0, noteY, formWidth, actionGap);
     enter_->setGeometry(0, noteY + actionGap, formWidth, field);
     workspace_->parentWidget()->layout()->activate();
@@ -416,22 +463,162 @@ void WelcomeCard::updateWorkspaceText()
 
 void WelcomeCard::updateProvider()
 {
+    cancelRefresh();
     key_->clear();
     eye_->setChecked(false);
     setKeyVisible(false);
     setError({});
-    const auto &provider = welcomeProviders().at(provider_->currentIndex());
+    const auto index = provider_->currentIndex();
+    if (index < 0 || index >= welcomeProviders().size())
+        return;
+    const auto &provider = welcomeProviders().at(index);
+    const auto listEndpoint = setup_.catalog().endpointFor(provider.id);
+    const auto previous = editing_ ? setup_.providerConfiguration(provider.id) : QJsonObject{};
+    {
+        const QSignalBlocker block(network_);
+        network_->setChecked(!listEndpoint.isEmpty() && previous.value("listEndpoint").toString() == listEndpoint.toString());
+    }
+    network_->setEnabled(!listEndpoint.isEmpty());
+    refresh_->setEnabled(network_->isChecked());
+    models_->clear();
+    for (const auto &model : provider.models)
+        models_->addItem(model.id);
+    const auto savedModel = previous.value("model").toString();
+    if (!savedModel.isEmpty())
+        models_->setCurrentText(savedModel);
+    bool stale = true;
+    bool refreshing = false;
+    if (network_->isChecked()) {
+        const auto ref = previous.value("credentialRef").toString();
+        if (!ref.isEmpty()) {
+            const mw::model::CatalogScope scope{provider.id, "default", ref};
+            refreshing = setup_.catalogCache().refreshing(scope);
+            const auto snapshot = setup_.catalogCache().restore(scope);
+            if (const auto *cached = std::get_if<std::optional<mw::model::CatalogSnapshot>>(&snapshot);
+                cached && cached->has_value()) {
+                showModels((*cached)->models);
+                stale = (*cached)->isStale(QDateTime::currentMSecsSinceEpoch(), 24 * 60 * 60 * 1000);
+                const auto updated = QDateTime::fromMSecsSinceEpoch((*cached)->fetchedAtMs).toString("MM-dd HH:mm");
+                setError((stale ? copy(u8"账号列表待更新 · ") : copy(u8"账号列表 · ")) + updated);
+            }
+        }
+    }
+    models_->setEnabled(!provider.id.isEmpty());
     optional_->setVisible(provider.id.isEmpty());
     keyArea_->setVisible(!provider.id.isEmpty());
-#ifdef Q_OS_WIN
-    const bool acceptsKey = provider.configuredPreset();
-#else
-    const bool acceptsKey = false;
-#endif
+    const bool acceptsKey = provider.configuredPreset() || !listEndpoint.isEmpty();
     key_->setVisible(acceptsKey);
     eye_->setVisible(acceptsKey);
     keyHint_->setVisible(!acceptsKey);
-    keyHint_->setText(provider.configuredPreset() ? copy(u8"仅保存提供商") : copy(u8"仅供预览"));
+    keyHint_->setText(copy(u8"仅供预览"));
+    key_->setPlaceholderText(editing_ && !previous.isEmpty() ? copy(u8"留空沿用已保存密钥") : "API Key");
+#ifndef Q_OS_WIN
+    key_->setToolTip(copy(u8"密钥仅在本次运行中使用"));
+#endif
+    if (refreshing)
+        refreshModels();
+    else if (stale)
+        queueRefresh();
+}
+
+void WelcomeCard::queueRefresh()
+{
+    cancelRefresh();
+    if (network_->isChecked())
+        refreshDelay_.start();
+}
+
+void WelcomeCard::cancelRefresh()
+{
+    ++refreshGeneration_;
+    refreshDelay_.stop();
+    setup_.catalog().cancel(refreshRequest_);
+    refreshRequest_ = 0;
+}
+
+void WelcomeCard::showModels(const QList<mw::model::ListedModel> &listed)
+{
+    if (provider_->currentIndex() < 0)
+        return;
+    const auto previous = models_->currentText();
+    const auto &provider = welcomeProviders().at(provider_->currentIndex());
+    models_->clear();
+    for (const auto &entry : listed) {
+        models_->addItem(entry.id);
+        const auto known = std::any_of(provider.models.begin(), provider.models.end(),
+            [&](const WelcomeModel &model) { return model.id == entry.id; });
+        if (!known) {
+            if (auto *model = qobject_cast<QStandardItemModel *>(models_->model())) {
+                auto *item = model->item(models_->count() - 1);
+                item->setEnabled(false);
+                item->setToolTip(copy(u8"账号可见，待核对对话接入"));
+            }
+        }
+    }
+    for (const auto &entry : provider.models)
+        if (models_->findText(entry.id) < 0)
+            models_->addItem(entry.id);
+    if (!previous.isEmpty() && models_->findText(previous) >= 0)
+        models_->setCurrentText(previous);
+    else if (!provider.models.isEmpty())
+        models_->setCurrentText(provider.models.first().id);
+    else
+        models_->clearEditText();
+}
+
+void WelcomeCard::refreshModels()
+{
+    if (!network_->isChecked() || provider_->currentIndex() < 0)
+        return;
+    const auto &provider = welcomeProviders().at(provider_->currentIndex());
+    const auto previous = setup_.providerConfiguration(provider.id);
+    const auto destination = setup_.catalog().endpointFor(provider.id).toString();
+    const auto oldDestination = previous.value("listEndpoint").toString();
+    auto credential = key_->text().toUtf8();
+    if (credential.isEmpty() && editing_ && (oldDestination.isEmpty() || oldDestination == destination))
+        credential = setup_.credential(provider.id);
+    if (credential.isEmpty()) {
+        setError(copy(u8"填写密钥后自动获取模型列表"));
+        return;
+    }
+    cancelRefresh();
+    const auto generation = refreshGeneration_;
+    setError(copy(u8"正在获取模型列表"));
+    const auto display = [this, card = QPointer<WelcomeCard>(this), generation](const QList<mw::model::ListedModel> *list) {
+        if (!card || generation != refreshGeneration_)
+            return;
+        refreshRequest_ = 0;
+        if (!list) {
+            setError(copy(u8"获取失败，可使用本地预设或重试"));
+            return;
+        }
+        const auto selected = models_->currentText();
+        const bool removed = !selected.isEmpty() && std::none_of(list->begin(), list->end(),
+            [&](const mw::model::ListedModel &model) { return model.id == selected; });
+        showModels(*list);
+        setError(list->isEmpty() ? copy(u8"服务未返回模型，已保留本地预设")
+            : removed ? copy(u8"账号列表未返回当前模型，请核对")
+                      : copy(u8"账号列表 · ") + QDateTime::currentDateTime().toString("MM-dd HH:mm"));
+    };
+    const auto ref = previous.value("credentialRef").toString();
+    if (editing_ && key_->text().isEmpty() && !ref.isEmpty() && destination == oldDestination) {
+        const auto started = setup_.catalogCache().refresh({provider.id, "default", ref}, true, credential,
+            [display](mw::core::Result<mw::model::CatalogSnapshot> result) {
+                const auto *snapshot = std::get_if<mw::model::CatalogSnapshot>(&result);
+                display(snapshot ? &snapshot->models : nullptr);
+            });
+        if (!std::holds_alternative<std::monostate>(started))
+            display(nullptr);
+        return;
+    }
+    const auto request = setup_.catalog().refresh(provider.id, true, credential,
+        [display](mw::core::Result<QList<mw::model::ListedModel>> result) {
+            display(std::get_if<QList<mw::model::ListedModel>>(&result));
+        });
+    if (const auto *id = std::get_if<quint64>(&request))
+        refreshRequest_ = *id;
+    else
+        setError(copy(u8"无法获取列表，请检查凭据和提供商配置"));
 }
 
 void WelcomeCard::setKeyVisible(bool visible)
@@ -451,11 +638,18 @@ void WelcomeCard::submit(bool skipModel)
 {
     if (skipModel)
         provider_->setCurrentIndex(0);
-    const auto error = setup_.save(selectedWorkspace_, welcomeProviders().at(provider_->currentIndex()).id,
-                                   key_->text());
+    const auto id = welcomeProviders().at(provider_->currentIndex()).id;
+    const auto endpoint = network_->isChecked() ? setup_.catalog().endpointFor(id).toString() : QString{};
+    const bool changedCredential = !key_->text().isEmpty();
+    const auto oldEndpoint = setup_.providerConfiguration(id).value("listEndpoint").toString();
+    const auto error = setup_.save(selectedWorkspace_, id, key_->text(), models_->currentText().trimmed(),
+                                   endpoint, editing_);
     setError(error);
     if (!error.isEmpty())
         return;
+    cancelRefresh();
+    if (!endpoint.isEmpty() && (changedCredential || endpoint != oldEndpoint))
+        setup_.refreshSavedModelList(id);
     key_->clear();
     setKeyVisible(false);
     finished_();

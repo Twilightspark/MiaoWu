@@ -2,13 +2,21 @@
   "format": 1,
   "id": "deepseek",
   "name": "DeepSeek",
-  "revision": "r2",
+  "revision": "r3",
   "product": "DeepSeek API 按量计费",
-  "source": "https://api-docs.deepseek.com/",
+  "source": "https://api-docs.deepseek.com/quick_start/pricing/",
   "status": "compatible-endpoint-verified",
   "models": {
     "flash": {
       "id": "deepseek-v4-flash",
+      "protocol": "chat-completions",
+      "endpoint": "https://api.deepseek.com/chat/completions",
+      "maxOutput": 512,
+      "timeoutMs": 90000,
+      "idleMs": 45000
+    },
+    "flash-current": {
+      "id": "deepseek-flash",
       "protocol": "chat-completions",
       "endpoint": "https://api.deepseek.com/chat/completions",
       "maxOutput": 512,

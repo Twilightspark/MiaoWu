@@ -8,12 +8,14 @@
 #include <QJsonObject>
 #include <QLockFile>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QTemporaryFile>
 #include <QUuid>
 
 #include <algorithm>
 #include <optional>
 #include <utility>
+#include "plugins/system/modelgateway/model_catalog.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -21,6 +23,11 @@
 #else
 #include <filesystem>
 #endif
+
+static void initializeProviderPresets()
+{
+    Q_INIT_RESOURCE(provider_presets);
+}
 
 namespace mw::workbench {
 namespace {
@@ -66,13 +73,19 @@ QByteArray encode(const QJsonObject &object)
 }
 
 #ifdef Q_OS_WIN
-QByteArray protectKey(const QString &key)
+QByteArray credentialBinding(const QString &id, const QString &endpoint, const QString &listEndpoint)
+{
+    return QByteArray("MiaoWu Workbench\n") + id.toUtf8() + '\n' + endpoint.toUtf8() + '\n' + listEndpoint.toUtf8();
+}
+
+QByteArray protectKey(const QString &key, QByteArray binding)
 {
     auto secret = key.toUtf8();
     DATA_BLOB plain{static_cast<DWORD>(secret.size()),
                     reinterpret_cast<BYTE *>(secret.data())};
     DATA_BLOB encrypted{};
-    const bool encryptedOk = CryptProtectData(&plain, L"MiaoWu Workbench", nullptr, nullptr,
+    DATA_BLOB scope{static_cast<DWORD>(binding.size()), reinterpret_cast<BYTE *>(binding.data())};
+    const bool encryptedOk = CryptProtectData(&plain, L"MiaoWu Workbench", &scope, nullptr,
                                               nullptr, CRYPTPROTECT_UI_FORBIDDEN, &encrypted);
     SecureZeroMemory(secret.data(), static_cast<size_t>(secret.size()));
     if (!encryptedOk)
@@ -86,27 +99,175 @@ QByteArray protectKey(const QString &key)
 
 const QVector<WelcomeProvider> &welcomeProviders()
 {
-    static const QVector<WelcomeProvider> providers{
-        {{}, QString::fromUtf8(u8"暂不配置"), {}, {}, {}},
-        {"deepseek", "DeepSeek", "r2", "deepseek-v4-flash", "https://api.deepseek.com/chat/completions"},
-        {"xiaomi.mimo", "MiMo", "r2", "mimo-v2.6-flash", "https://api.xiaomimimo.com/v1/chat/completions"},
-        {"opencode.go", "OpenCode Go", "r1", "deepseek-v4.1-flash", "https://opencode.ai/inference/go/openai/v1/chat/completions"},
-        {"glm", "GLM", {}, {}, {}},
-        {"minimax", "MiniMax", {}, {}, {}},
-        {"kimi", "Kimi", {}, {}, {}},
-    };
+    static const auto providers = [] {
+        initializeProviderPresets();
+        QVector<WelcomeProvider> result{{{}, QString::fromUtf8(u8"暂不配置"), {}, {}, {}}};
+        for (const auto *id : {"deepseek", "xiaomi.mimo", "opencode.go", "glm", "minimax", "kimi"}) {
+            QFile preset(QStringLiteral(":/miaowu/providers/") + id + ".json");
+            if (!preset.open(QIODevice::ReadOnly))
+                continue;
+            const auto data = QJsonDocument::fromJson(preset.readAll()).object();
+            if (data.value("id").toString() != id || data.value("format").toInt() != 1)
+                continue;
+            WelcomeProvider provider{id, data.value("name").toString(), data.value("revision").toString(),
+                                     data.value("status").toString(), {}};
+            const auto models = data.value("models").toObject();
+            for (auto item = models.constBegin(); item != models.constEnd(); ++item) {
+                const auto model = item.value().toObject();
+                WelcomeModel route{model.value("id").toString(), model.value("endpoint").toString(),
+                                           model.value("protocol").toString(), model.value("maxOutput").toInt(),
+                                           model.value("timeoutMs").toInt(), model.value("idleMs").toInt()};
+                if (item.key() == "flash-current")
+                    provider.models.prepend(route);
+                else
+                    provider.models.append(route);
+            }
+            result.push_back(std::move(provider));
+        }
+        return result;
+    }();
     return providers;
 }
 
-WelcomeSetup::WelcomeSetup(QString directory)
-    : directory_(QDir::cleanPath(std::move(directory)))
+WelcomeSetup::WelcomeSetup(QString directory, std::unique_ptr<QNetworkAccessManager> network)
+    : directory_(QDir::cleanPath(std::move(directory))), catalog_(std::move(network)),
+      cache_(catalog_, QDir(directory_).filePath("model-lists"))
 {}
+
+void WelcomeSetup::refreshModelLists() const
+{
+    if (!completed())
+        return;
+    for (const auto &provider : welcomeProviders())
+        refreshSavedModelList(provider.id);
+}
+
+void WelcomeSetup::refreshSavedModelList(const QString &providerId) const
+{
+    const auto endpoint = catalog_.endpointFor(providerId).toString();
+    if (endpoint.isEmpty())
+        return;
+    const auto row = providerConfiguration(providerId);
+    const auto ref = row.value("credentialRef").toString();
+    if (ref.isEmpty() || row.value("listEndpoint").toString() != endpoint)
+        return;
+    const auto key = credential(providerId);
+    if (!key.isEmpty())
+        cache_.refresh({providerId, "default", ref}, true, key,
+                       [](mw::core::Result<mw::model::CatalogSnapshot>) {});
+}
 
 bool WelcomeSetup::completed() const
 {
     const auto config = read(directory_ + "/config.json");
     return config && config->value("setupCompleted") == true
         && QDir::isAbsolutePath(config->value("workspace").toString());
+}
+
+QString WelcomeSetup::savedWorkspace() const
+{
+    const auto config = read(directory_ + "/config.json");
+    return config ? config->value("workspace").toString() : QString{};
+}
+
+QString WelcomeSetup::savedProvider() const
+{
+    const auto config = read(directory_ + "/config.json");
+    if (!config)
+        return {};
+    return config->value("providerSelection").toString(config->value("activeProvider").toString());
+}
+
+QJsonObject WelcomeSetup::activeChatRoute() const
+{
+    const auto config = read(directory_ + "/config.json");
+    const auto id = config ? config->value("activeProvider").toString() : QString{};
+    if (id.isEmpty() || id != savedProvider() || !completed())
+        return {};
+    auto row = providerConfiguration(id);
+    if (row.value("model").toString().isEmpty())
+        return {};
+    for (const auto &provider : welcomeProviders()) {
+        if (provider.id != id)
+            continue;
+        for (const auto &model : provider.models) {
+            if (model.id == row.value("model").toString() && model.endpoint == row.value("endpoint").toString()
+                && model.protocol == row.value("protocol").toString()) {
+                row.insert("maxOutput", model.maxOutput);
+                row.insert("timeoutMs", model.timeoutMs);
+                row.insert("idleMs", model.idleMs);
+                return row;
+            }
+        }
+    }
+    return {};
+}
+
+QJsonObject WelcomeSetup::providerConfiguration(const QString &providerId) const
+{
+    const auto stored = read(directory_ + "/provider.json");
+    if (!stored)
+        return {};
+    const auto &providers = welcomeProviders();
+    const auto entry = std::find_if(providers.begin(), providers.end(),
+        [&](const WelcomeProvider &item) { return item.id == providerId; });
+    if (entry == providers.end() || entry->id.isEmpty())
+        return {};
+    QJsonObject matched;
+    for (const auto &value : stored->value("providers").toArray()) {
+        const auto row = value.toObject();
+        if (row.value("id").toString() != providerId)
+            continue;
+        if (!matched.isEmpty())
+            return {};
+        const auto revision = row.value("revision").toString();
+        const auto model = row.value("model").toString();
+        const bool legacyDeepSeek = providerId == "deepseek" && revision == "r2" && model == "deepseek-v4-flash";
+        if (revision != entry->revision && !legacyDeepSeek)
+            return {};
+        if (!model.isEmpty()) {
+            const auto route = std::find_if(entry->models.begin(), entry->models.end(), [&](const WelcomeModel &candidate) {
+                return candidate.id == model && candidate.endpoint == row.value("endpoint").toString()
+                    && candidate.protocol == row.value("protocol").toString();
+            });
+            if (route == entry->models.end())
+                return {};
+        } else if (!row.value("endpoint").toString().isEmpty() || !row.value("protocol").toString().isEmpty()) {
+            return {};
+        }
+        matched = row;
+    }
+    return matched;
+}
+
+QByteArray WelcomeSetup::credential(const QString &providerId) const
+{
+    const auto row = providerConfiguration(providerId);
+    if (row.isEmpty())
+        return {};
+#ifdef Q_OS_WIN
+    const auto ref = row.value("credentialRef").toString();
+    static const QRegularExpression safeRef(QStringLiteral(R"(\Acredential-[0-9a-f-]{36}\.dpapi\z)"));
+    if (!safeRef.match(ref).hasMatch() || row.value("credentialProtection").toInt() != 2)
+        return {};
+    QFile file(QDir(directory_).filePath(ref));
+    const QFileInfo info(file);
+    if (info.isSymLink() || !info.isFile() || info.size() > 64 * 1024 || !file.open(QIODevice::ReadOnly))
+        return {};
+    auto encrypted = file.readAll();
+    DATA_BLOB input{static_cast<DWORD>(encrypted.size()), reinterpret_cast<BYTE *>(encrypted.data())};
+    auto binding = credentialBinding(providerId, row.value("endpoint").toString(), row.value("listEndpoint").toString());
+    DATA_BLOB scope{static_cast<DWORD>(binding.size()), reinterpret_cast<BYTE *>(binding.data())};
+    DATA_BLOB output{};
+    if (!CryptUnprotectData(&input, nullptr, &scope, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
+        return {};
+    const QByteArray bytes(reinterpret_cast<const char *>(output.pbData), output.cbData);
+    SecureZeroMemory(output.pbData, output.cbData);
+    LocalFree(output.pbData);
+    return bytes;
+#else
+    return sessionKeys_.value(providerId);
+#endif
 }
 
 QString WelcomeSetup::validateWorkspace(const QString &path, bool mustBeEmpty)
@@ -142,7 +303,8 @@ QString WelcomeSetup::validateWorkspace(const QString &path, bool mustBeEmpty)
     return empty ? QString() : QString::fromUtf8(u8"文件夹非空，请重新选择");
 }
 
-QString WelcomeSetup::save(const QString &workspace, const QString &providerId, const QString &key) const
+QString WelcomeSetup::save(const QString &workspace, const QString &providerId, const QString &key,
+                           const QString &modelId, const QString &authorizedListEndpoint, bool editing) const
 {
     const auto &providers = welcomeProviders();
     const auto provider = std::find_if(providers.cbegin(), providers.cend(),
@@ -150,13 +312,20 @@ QString WelcomeSetup::save(const QString &workspace, const QString &providerId, 
     if (provider == providers.cend())
         return QString::fromUtf8(u8"请选择预设提供商");
 
-    const bool usePreset = provider->configuredPreset();
-#ifdef Q_OS_WIN
-    if (usePreset && (key.trimmed().isEmpty() || key.size() > 4096))
-        return QString::fromUtf8(u8"请填写 API Key");
-#else
-    Q_UNUSED(key)
-#endif
+    const WelcomeModel *model = nullptr;
+    if (provider->configuredPreset() || !modelId.isEmpty()) {
+        const auto row = std::find_if(provider->models.begin(), provider->models.end(),
+            [&](const WelcomeModel &item) { return modelId.isEmpty() || item.id == modelId; });
+        if (row == provider->models.end())
+            return QString::fromUtf8(u8"该模型尚无已审核的对话接入");
+        model = &*row;
+    }
+    const bool usePreset = model != nullptr;
+    const bool saveProvider = usePreset || !authorizedListEndpoint.isEmpty();
+    if (!authorizedListEndpoint.isEmpty()) {
+        if (catalog_.endpointFor(providerId).toString() != authorizedListEndpoint)
+            return QString::fromUtf8(u8"模型列表地址需要重新确认");
+    }
 
     const auto directoryError = QString::fromUtf8(u8"无法写入配置目录");
     if (!QDir::isAbsolutePath(directory_) || QFileInfo(directory_).isSymLink()
@@ -174,11 +343,33 @@ QString WelcomeSetup::save(const QString &workspace, const QString &providerId, 
         return QString::fromUtf8(u8"请检查 config.json 格式或版本");
     if (!oldProviders || !oldProviders->value("providers").isArray())
         return QString::fromUtf8(u8"请检查 provider.json 格式或版本");
-    if (config->value("setupCompleted") == true && QDir::isAbsolutePath(config->value("workspace").toString()))
+    const bool done = config->value("setupCompleted") == true
+        && QDir::isAbsolutePath(config->value("workspace").toString());
+    if (done && !editing)
         return {};
+    if (editing && !done)
+        return QString::fromUtf8(u8"请先完成首次设置");
 
-    const auto path = QDir::cleanPath(workspace);
-    const auto error = validateWorkspace(path, path != directory_);
+    const auto previous = providerConfiguration(providerId);
+    const auto savedRef = previous.value("credentialRef");
+    const auto previousEndpoint = previous.value("endpoint").toString();
+    const auto previousListEndpoint = previous.value("listEndpoint").toString();
+    const bool reusable = editing && !previous.isEmpty()
+        && (!model || previousEndpoint == model->endpoint)
+        && (authorizedListEndpoint.isEmpty() || previousListEndpoint.isEmpty()
+            || previousListEndpoint == authorizedListEndpoint);
+    static const QRegularExpression validKey(R"(\A[!-~]{1,2048}\z)");
+    const auto savedKey = saveProvider && key.isEmpty() && reusable ? credential(providerId) : QByteArray{};
+    if (saveProvider && ((!key.isEmpty() && !validKey.match(key).hasMatch())
+        || (key.isEmpty() && !authorizedListEndpoint.isEmpty() && savedKey.isEmpty())))
+        return QString::fromUtf8(u8"请填写 API Key");
+#ifdef Q_OS_WIN
+    if (saveProvider && key.isEmpty() && savedKey.isEmpty())
+        return QString::fromUtf8(u8"请填写 API Key");
+#endif
+
+    const auto path = QDir::cleanPath(editing ? config->value("workspace").toString() : workspace);
+    const auto error = validateWorkspace(path, !editing && path != directory_);
     if (!error.isEmpty())
         return error;
     {
@@ -191,31 +382,49 @@ QString WelcomeSetup::save(const QString &workspace, const QString &providerId, 
     config->insert("workspace", path);
     config->insert("setupCompleted", true);
     config->insert("activeProvider", usePreset ? QJsonValue(providerId) : QJsonValue(QJsonValue::Null));
+    config->insert("providerSelection", saveProvider ? providerId : QString{});
     QSaveFile configFile(configPath);
     if (!stage(configFile, encode(*config)))
         return directoryError;
 
     auto nextProviders = *oldProviders;
     QString credentialPath;
-    if (usePreset) {
-        QJsonObject row{{"id", providerId}, {"revision", provider->revision}, {"model", provider->model},
-                        {"endpoint", provider->endpoint}, {"protocol", "chat-completions"}};
-#ifdef Q_OS_WIN
-        const auto credentialRef = "credential-" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".dpapi";
-        credentialPath = directory_ + "/" + credentialRef;
-        QSaveFile credential(credentialPath);
-        const auto encrypted = protectKey(key);
-        if (encrypted.isEmpty() || !stage(credential, encrypted) || !credential.commit())
-            return QString::fromUtf8(u8"无法保护并保存 API Key");
-        row.insert("credentialRef", credentialRef);
-#endif
-        auto rows = nextProviders.value("providers").toArray();
+    const bool removeAccount = editing && !saveProvider && !providerId.isEmpty();
+    auto rows = nextProviders.value("providers").toArray();
+    if (saveProvider || removeAccount) {
         for (int index = rows.size() - 1; index >= 0; --index)
             if (rows.at(index).toObject().value("id") == providerId)
                 rows.removeAt(index);
-        rows.append(row);
-        nextProviders.insert("providers", rows);
     }
+    if (saveProvider) {
+        QJsonObject row{{"id", providerId}, {"revision", provider->revision},
+                        {"model", model ? model->id : QString{}},
+                        {"endpoint", model ? model->endpoint : QString{}},
+                        {"protocol", model ? model->protocol : QString{}},
+                        {"listEndpoint", authorizedListEndpoint}};
+#ifdef Q_OS_WIN
+        if (!key.isEmpty() || previousListEndpoint != authorizedListEndpoint) {
+            const auto credentialRef = "credential-" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".dpapi";
+            credentialPath = directory_ + "/" + credentialRef;
+            QSaveFile credentialFile(credentialPath);
+            const auto encrypted = protectKey(key.isEmpty() ? QString::fromUtf8(savedKey) : key,
+                credentialBinding(providerId, row.value("endpoint").toString(), authorizedListEndpoint));
+            if (encrypted.isEmpty() || !stage(credentialFile, encrypted) || !credentialFile.commit())
+                return QString::fromUtf8(u8"无法保护并保存 API Key");
+            row.insert("credentialRef", credentialRef);
+        } else {
+            row.insert("credentialRef", savedRef);
+        }
+        row.insert("credentialProtection", 2);
+#else
+        if (!key.isEmpty())
+            row.insert("credentialRef", "session-" + QUuid::createUuid().toString(QUuid::Id128));
+        else if (!savedRef.toString().isEmpty())
+            row.insert("credentialRef", savedRef);
+#endif
+        rows.append(row);
+    }
+    nextProviders.insert("providers", rows);
 
     const bool hadProviders = QFileInfo::exists(providerPath);
     QSaveFile providerFile(providerPath);
@@ -224,8 +433,19 @@ QString WelcomeSetup::save(const QString &workspace, const QString &providerId, 
             QFile::remove(credentialPath);
         return directoryError;
     }
-    if (configFile.commit())
+    if (configFile.commit()) {
+        if (!savedRef.toString().isEmpty() && (removeAccount ||
+            (saveProvider && (!key.isEmpty() || previousListEndpoint != authorizedListEndpoint)))) {
+            cache_.revoke({providerId, "default", savedRef.toString()});
+        }
+#ifndef Q_OS_WIN
+        if (removeAccount)
+            sessionKeys_.remove(providerId);
+        if (saveProvider && !key.isEmpty())
+            sessionKeys_.insert(providerId, key.toUtf8());
+#endif
         return {};
+    }
 
     // config.json is the commit marker. Keep a valid provider record if the rollback also fails.
     bool restored = false;

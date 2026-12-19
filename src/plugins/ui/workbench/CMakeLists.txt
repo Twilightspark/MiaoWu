@@ -12,9 +12,9 @@ set_target_properties(mw_ui_workbench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PRO
 install(TARGETS mw_ui_workbench RUNTIME DESTINATION .)
 
 add_library(mw_workbench_shell STATIC shell_window.cpp shell_chrome.cpp window_material.cpp
-    welcome_card.cpp welcome_setup.cpp
+    welcome_card.cpp welcome_setup.cpp provider_chat.cpp provider_presets.qrc
     "${PROJECT_SOURCE_DIR}/assets/brand.qrc")
-target_link_libraries(mw_workbench_shell PUBLIC Qt5::Widgets mw_window_backdrop mw_workbench_font)
+target_link_libraries(mw_workbench_shell PUBLIC Qt5::Widgets mw_window_backdrop mw_workbench_font mw_model_catalog)
 if(WIN32)
     target_link_libraries(mw_workbench_shell PRIVATE crypt32)
 endif()

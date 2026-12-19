@@ -1,4 +1,7 @@
 #include "plugins/system/modelgateway/sse_decoder.h"
+#include "plugins/system/modelgateway/model_catalog.h"
+#include "plugins/system/modelgateway/chat_vendor.h"
+#include "plugins/system/modelgateway/messages_vendor.h"
 #include "kernel/bus_controller.h"
 #include "plugins/model/stream_contract.h"
 #include "sdk/plugin_host.h"
@@ -173,6 +176,10 @@ class ModelTest : public QObject {
 private slots:
     void sseFraming();
     void sseTransport();
+    void chatVendorCompatibility();
+    void openCodeGoRoutes();
+    void messagesVendorCompatibility();
+    void kimiHistoryPolicy();
     void responsesTransport();
     void messagesTransport();
     void planTransport();
@@ -184,6 +191,114 @@ private slots:
     void rejectsBadProfiles();
     void realBus();
 };
+
+void ModelTest::chatVendorCompatibility()
+{
+    const auto history = JsonValue(JsonValue::Array{
+        object({{"role", JsonValue(QString("user"))}, {"content", JsonValue(QString::fromUtf8(u8"记住小橘"))}}),
+        object({{"role", JsonValue(QString("assistant"))}, {"content", JsonValue(QString::fromUtf8(u8"小橘"))}}),
+        object({{"role", JsonValue(QString("user"))}, {"content", JsonValue(QString::fromUtf8(u8"它叫什么？"))}}),
+    });
+    const auto verify = [&](const QString &url, const QString &model, bool vendor, bool deepseek) {
+        JsonValue::Object payload{{"messages", history}, {"model", JsonValue(model)}, {"stream", JsonValue(true)},
+                                  {"store", JsonValue(false)}, {"max_completion_tokens", JsonValue::fromInteger(512)}};
+        applyChatVendorCompatibility(QUrl(url), model, payload);
+        const auto body = object(payload);
+        const auto *cap = field(body, deepseek ? "max_tokens" : "max_completion_tokens");
+        QVERIFY(cap && cap->boundedInteger(512,512));
+        QVERIFY(!field(body, deepseek ? "max_completion_tokens" : "max_tokens"));
+        QCOMPARE(*string(body,"model"),model);
+        QVERIFY(field(body,"store") && field(body,"store")->boolean() && !*field(body,"store")->boolean());
+        QCOMPARE(std::get<QByteArray>(field(body,"messages")->toJson()), std::get<QByteArray>(history.toJson()));
+        const auto *thinking = field(body,"thinking");
+        QCOMPARE(bool(thinking),vendor);
+        if (vendor)
+            QCOMPARE(*string(*thinking,"type"),QString("disabled"));
+        QVERIFY(!field(body,"tools"));
+    };
+    verify("https://api.deepseek.com/chat/completions","deepseek-v4-flash",true,true);
+    verify("https://api.deepseek.com/chat/completions","deepseek-flash",true,true);
+    verify("https://api.xiaomimimo.com/v1/chat/completions","mimo-v2.6-flash",true,false);
+    verify("https://api.deepseek.com:444/chat/completions","deepseek-flash",false,false);
+    verify("https://api.deepseek.com/v1/chat/completions","deepseek-flash",false,false);
+    verify("https://opencode.ai/inference/go/openai/v1/chat/completions","deepseek-flash",false,false);
+    verify("https://token-plan-cn.xiaomimimo.com/v1/chat/completions","mimo-v2.6-flash",false,false);
+    verify("https://api.xiaomimimo.com/v1/chat/completions","mimo-v2.6-pro",false,false);
+    auto glm = JsonValue::Object{{"max_completion_tokens",JsonValue::fromInteger(4096)},
+                                 {"messages",history},{"store",JsonValue(false)}};
+    auto coding = glm;
+    applyChatVendorCompatibility(QUrl("https://open.bigmodel.cn/api/paas/v4/chat/completions"),"glm-5.4",glm);
+    QVERIFY(glm.find("max_completion_tokens") == glm.end());
+    QVERIFY(glm.at("max_tokens").boundedInteger(4096,4096));
+    QVERIFY(glm.find("store") == glm.end());
+    QVERIFY(glm.find("thinking") == glm.end());
+    QCOMPARE(std::get<QByteArray>(glm.at("messages").toJson()),std::get<QByteArray>(history.toJson()));
+    applyChatVendorCompatibility(QUrl("https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"),"glm-5.4",coding);
+    QVERIFY(coding.find("max_tokens") == coding.end());
+}
+
+void ModelTest::openCodeGoRoutes()
+{
+    const QUrl verified("https://opencode.ai/inference/go/openai/v1/chat/completions");
+    QVERIFY(validOpenCodeGoRoute(verified,"chat-completions",true));
+    QVERIFY(!validOpenCodeGoRoute(verified,"chat-completions",false));
+    QVERIFY(!validOpenCodeGoRoute(verified,"responses",true));
+    QVERIFY(!validOpenCodeGoRoute(verified,"messages",true));
+    QVERIFY(!validOpenCodeGoRoute(QUrl("https://opencode.ai/inference/go/openai/v1/responses"),"responses",false));
+    QVERIFY(!validOpenCodeGoRoute(QUrl("https://opencode.ai:444/inference/go/openai/v1/chat/completions"),
+                                  "chat-completions",true));
+    const QUrl regular("https://opencode.ai/inference/openai/v1/chat/completions");
+    QVERIFY(validOpenCodeGoRoute(regular,"chat-completions",false));
+    QVERIFY(!validOpenCodeGoRoute(regular,"chat-completions",true));
+    QVERIFY(validOpenCodeGoRoute(QUrl("https://api.deepseek.com/chat/completions"),"chat-completions",false));
+}
+
+void ModelTest::messagesVendorCompatibility()
+{
+    const QUrl domestic("https://api.minimax.cn/anthropic/v1/messages");
+    QNetworkRequest request(domestic);
+    request.setRawHeader("x-api-key","other");
+    request.setRawHeader("anthropic-version","other");
+    configureMessagesAuth(request,"fixture-key");
+    QCOMPARE(request.rawHeader("Authorization"),QByteArray("Bearer fixture-key"));
+    QVERIFY(!request.hasRawHeader("x-api-key") && !request.hasRawHeader("anthropic-version"));
+    JsonValue::Object payload{{"max_tokens",JsonValue::fromInteger(512)}};
+    applyMessagesVendorCompatibility(domestic,"MiniMax-M3",payload);
+    QVERIFY(payload.at("max_tokens").boundedInteger(512,512));
+    QCOMPARE(*string(payload.at("thinking"),"type"),QString("disabled"));
+
+    request.setUrl(QUrl("https://api.anthropic.com/v1/messages"));
+    configureMessagesAuth(request,"fixture-key");
+    QVERIFY(!request.hasRawHeader("Authorization"));
+    QCOMPARE(request.rawHeader("x-api-key"),QByteArray("fixture-key"));
+    QCOMPARE(request.rawHeader("anthropic-version"),QByteArray("2023-06-01"));
+    QVERIFY(!miniMaxDomesticMessages(QUrl("https://api.minimax.io/anthropic/v1/messages")));
+    QVERIFY(!miniMaxDomesticMessages(QUrl("https://api.minimax.cn/anthropic/anthropic/v1/messages")));
+    QVERIFY(!miniMaxDomesticMessages(QUrl("https://api.minimax.cn:444/anthropic/v1/messages")));
+}
+
+void ModelTest::kimiHistoryPolicy()
+{
+    const QUrl domestic("https://api.moonshot.cn/v1/chat/completions");
+    QVERIFY(requiresMoonshotReasoningHistory(domestic,"kimi-k3.1-pro"));
+    QVERIFY(requiresMoonshotReasoningHistory(domestic,"kimi-k3.1-pro-highspeed"));
+    QVERIFY(requiresMoonshotReasoningHistory(domestic,"kimi-k3"));
+    QVERIFY(requiresMoonshotReasoningHistory(domestic,"kimi-k2.7-code"));
+    QVERIFY(!requiresMoonshotReasoningHistory(domestic,"kimi-k2.6"));
+    const auto history = JsonValue(JsonValue::Array{
+        object({{"role",JsonValue(QString("user"))},{"content",JsonValue(QString::fromUtf8(u8"记住小橘"))}}),
+        object({{"role",JsonValue(QString("assistant"))},{"content",JsonValue(QString::fromUtf8(u8"小橘"))}}),
+        object({{"role",JsonValue(QString("user"))},{"content",JsonValue(QString::fromUtf8(u8"叫什么？"))}})
+    });
+    JsonValue::Object supported{{"max_completion_tokens",JsonValue::fromInteger(512)},{"messages",history}};
+    auto coding = supported;
+    applyChatVendorCompatibility(domestic,"kimi-k2.6",supported);
+    QVERIFY(supported.at("max_completion_tokens").boundedInteger(512,512));
+    QCOMPARE(*string(supported.at("thinking"),"type"),QString("disabled"));
+    QCOMPARE(std::get<QByteArray>(supported.at("messages").toJson()),std::get<QByteArray>(history.toJson()));
+    applyChatVendorCompatibility(QUrl("https://api.kimi.com/coding/v1/chat/completions"),"kimi-k2.6",coding);
+    QVERIFY(coding.find("thinking") == coding.end());
+}
 
 void ModelTest::rejectsBadProfiles()
 {
@@ -444,7 +559,8 @@ void ModelTest::sseTransport()
     bool matched = true;
     QTcpSocket *active = nullptr;
     enum Reply { Normal, Redirect, Unauthorized, Forbidden, RateLimit, ServerError, WrongMime,
-                 Truncated, Idle, Hold, Drop, Chat, ChatMissing, ChatError, ChatLength, ChatHold };
+                 Truncated, Idle, Hold, Drop, Chat, ChatMissing, ChatError, ChatLength, ChatHold,
+                 ChatNoText, ChatTools, ChatServerTools };
     Reply behavior = Normal;
     QList<JsonValue> histories;
     connect(&endpoint,&QTcpServer::newConnection,this,[&] {
@@ -479,14 +595,24 @@ void ModelTest::sseTransport()
                        cap->boundedInteger(16,16).has_value();
             const QByteArray success = "HTTP/1.1 200 OK\r\nContent-Type: Text/Event-Stream; charset=utf-8\r\nConnection: close\r\n\r\n";
             switch (behavior) {
-            case Chat: case ChatMissing: case ChatError: case ChatLength: case ChatHold: {
+            case Chat: case ChatMissing: case ChatError: case ChatLength: case ChatHold:
+            case ChatNoText: case ChatTools: case ChatServerTools: {
                 const auto *history = payload ? field(*payload,"messages") : nullptr;
                 const auto *store = payload ? field(*payload,"store") : nullptr;
                 QVERIFY(history && history->array() && store && store->boolean() && !*store->boolean());
                 histories << *history;
                 const auto chinese = QString::fromUtf8(u8"小橘").toUtf8();
                 auto reply = success + "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[],\"refusal\":\"\"}}]}\r\n\r\n";
-                reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\""+chinese+"\",\"role\":null,\"reasoning_content\":\"hidden\"},\"finish_reason\":null}]}\n\n";
+                if (behavior == ChatNoText)
+                    reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"hidden\"}}]}\n\n";
+                else if (behavior == ChatTools)
+                    reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0}]}}]}\n\n";
+                else {
+                    const QByteArray serverTools = behavior == ChatServerTools
+                        ? ",\"server_tool_calls\":[{\"index\":0}]" : "";
+                    reply += "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\""+chinese+
+                        "\",\"role\":null,\"reasoning_content\":\"hidden\""+serverTools+"},\"finish_reason\":null}]}\n\n";
+                }
                 if (behavior == ChatHold) { socket->write(reply); return; }
                 if (behavior == ChatError)
                     reply += "data: {\"error\":{\"message\":\"private-provider-error\"}}\n\n";
@@ -496,7 +622,8 @@ void ModelTest::sseTransport()
                     reply += "data: {\"choices\":[],\"usage\":{\"total_tokens\":8}}\n\n";
                     if (behavior != ChatMissing) reply += "data: [DONE]\n\n";
                 }
-                const int split = reply.indexOf(chinese)+1;
+                const int contentStart = reply.indexOf(chinese);
+                const int split = contentStart >= 0 ? contentStart+1 : reply.size()/2;
                 socket->write(reply.left(split));
                 QTimer::singleShot(40,socket,[socket,reply,split] {
                     socket->write(reply.mid(split));
@@ -555,18 +682,45 @@ void ModelTest::sseTransport()
         qEnvironmentVariableIsSet("MW_TEST_C04B_GO") ? QStringLiteral("OPENCODE_GO") : QString{});
     const bool go = provider=="OPENCODE_GO";
     const bool online = !provider.isEmpty();
-    QVERIFY(!online || go || provider=="MIMO" || provider=="DEEPSEEK");
+    QString adapter = "mw_model_openai_chat";
     if (online) {
-        chatRoute["endpoint"] = str(go ? "https://opencode.ai/inference/go/openai/v1/chat/completions" :
-            provider=="MIMO" ? "https://api.xiaomimimo.com/v1/chat/completions" :
-                               "https://api.deepseek.com/chat/completions");
+        const QMap<QString,QString> products{{"OPENCODE_GO","opencode.go"},{"DEEPSEEK","deepseek"},
+            {"MIMO","xiaomi.mimo"},{"GLM","glm"},{"MINIMAX","minimax"}};
+        const auto product = products.value(provider);
+        QVERIFY(!product.isEmpty());
+        QFile preset(":/miaowu/providers/"+product+".json");
+        QVERIFY(preset.open(QIODevice::ReadOnly));
+        const auto models = QJsonDocument::fromJson(preset.readAll()).object().value("models").toObject();
+        QVERIFY(!models.isEmpty());
+        const auto alias = qEnvironmentVariable("MW_TEST_MODEL_ALIAS",models.keys().first());
+        const auto model = models.value(alias).toObject();
+        QVERIFY(!model.isEmpty());
+        const auto modelId = model.value("id").toString();
+        qInfo() << product << modelId;
+        ModelCatalogClient catalog;
+        if (qEnvironmentVariableIsSet("MW_TEST_LIVE_LIST") && !catalog.endpointFor(product).isEmpty()) {
+            std::optional<Result<QList<ListedModel>>> listed;
+            const auto variable = ("MW_MODEL_SECRET_"+provider).toLatin1();
+            const auto request = catalog.refresh(product,true,qgetenv(variable.constData()),
+                [&](Result<QList<ListedModel>> result) { listed = std::move(result); });
+            QVERIFY(std::holds_alternative<quint64>(request));
+            QTRY_VERIFY_WITH_TIMEOUT(listed.has_value(),18000);
+            if (const auto *failure = std::get_if<Error>(&*listed))
+                QFAIL(qPrintable(failure->message));
+            const auto &entries = std::get<QList<ListedModel>>(*listed);
+            qInfo() << "account models" << entries.size();
+            QVERIFY(std::any_of(entries.begin(),entries.end(),[&](const ListedModel &entry){return entry.id==modelId;}));
+        }
+        if (model.value("protocol") == "messages")
+            adapter = "mw_model_anthropic_messages";
+        for (const auto *field : {"endpoint","protocol"})
+            chatRoute[field] = str(model.value(field).toString());
+        for (const auto *field : {"maxOutput","timeoutMs","idleMs"})
+            chatRoute[field] = number(model.value(field).toInt());
         chatRoute["credentialEnv"] = str("MW_MODEL_SECRET_"+provider);
-        chatRoute["model"] = str(go ? "deepseek-v4.1-flash" : provider=="MIMO" ? "mimo-v2.6-flash" : "deepseek-v4-flash");
+        chatRoute["model"] = str(modelId);
         chatRoute["fixture"] = JsonValue(false);
         chatRoute["openCodeGo"] = JsonValue(go);
-        chatRoute["maxOutput"] = number(512);
-        chatRoute["timeoutMs"] = number(90000);
-        chatRoute["idleMs"] = number(45000);
     }
     JsonValue::Object adapterConfig{{"connection",str("chat")},{"revision",str("rev1")},{"model",chatRoute.at("model")}};
     if (go)
@@ -720,7 +874,7 @@ void ModelTest::sseTransport()
     connect(&bus,&BusController::online,this,[&](const QString &instance) {
         if (instance == "model") modelOnline = true;
     });
-    QVERIFY(ok(supervisor.start("model",Supervisor::Role::Plugin,executable("mw_model_openai_chat"),adapterArgs)));
+    QVERIFY(ok(supervisor.start("model",Supervisor::Role::Plugin,executable(adapter),adapterArgs)));
     QVERIFY(ok(bus.admit("model","model",{"stream"})));
     QTRY_VERIFY(modelOnline);
     const auto chatMessage = [&](const QString &role,const QString &text) {
@@ -754,14 +908,30 @@ void ModelTest::sseTransport()
         QVERIFY(previous.contains(fact) && !previous.contains("hidden"));
         qInfo() << "C04b" << (online ? provider : "fixture") << "round" << round+1 << "ms" << clock.elapsed();
     }
-    if (!online) {
+    if (online) {
+        Outcome cancelledChat;
+        auto pending = chatCall(cancelledChat, {chatMessage("user", QString::fromUtf8(u8"请列出十种颜色。"))});
+        QVERIFY(std::holds_alternative<Request>(pending));
+        QTest::qWait(150);
+        std::get<Request>(pending).cancel();
+        QTRY_VERIFY(cancelledChat.value.has_value());
+        QVERIFY(std::holds_alternative<Error>(*cancelledChat.value));
+        QCOMPARE(std::get<Error>(*cancelledChat.value).code, ErrorCode::Cancelled);
+        QTest::qWait(200);
+        QCOMPARE(cancelledChat.terminals, 1);
+        qInfo() << provider << "client cancellation verified";
+    } else {
         QCOMPARE(histories.size(),2);
         const auto &history = *histories.back().array();
         QCOMPARE(history.size(),size_t(3));
         QCOMPARE(*string(history.at(0),"content"),*string(question,"text"));
         QCOMPARE(*string(history.at(1),"content"),fact);
         QCOMPARE(*string(history.at(2),"content"),*string(followup,"text"));
-        for (const auto invalid : {ChatMissing,ChatError,ChatLength}) {
+        QCOMPARE(*string(history.at(0),"role"),QString("user"));
+        QCOMPARE(*string(history.at(1),"role"),QString("assistant"));
+        QCOMPARE(*string(history.at(2),"role"),QString("user"));
+        QVERIFY(matched);
+        for (const auto invalid : {ChatMissing,ChatError,ChatLength,ChatNoText,ChatTools,ChatServerTools}) {
             behavior = invalid;
             Outcome answer;
             auto handle = chatCall(answer,{question});
@@ -770,6 +940,8 @@ void ModelTest::sseTransport()
             const auto *error = std::get_if<Error>(&*answer.value);
             QVERIFY(error && error->code == ErrorCode::Protocol && !error->message.contains("private-provider-error"));
             QCOMPARE(answer.terminals,1);
+            if (invalid == ChatNoText || invalid == ChatTools || invalid == ChatServerTools)
+                QVERIFY(answer.chunks.isEmpty());
         }
         behavior = ChatHold;
         Outcome answer;

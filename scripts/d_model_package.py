@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from c04b_package import package_remote
@@ -18,6 +18,8 @@ PROTOCOLS = {
     "messages": ("model.anthropic.messages", "mw_model_anthropic_messages"),
 }
 GO_ENDPOINT = "https://opencode.ai/inference/go/openai/v1/chat/completions"
+GO_PATH = urlsplit(GO_ENDPOINT).path
+MODEL_FIELDS = {"id", "protocol", "endpoint", "maxOutput", "timeoutMs", "idleMs"}
 
 
 def unique_object(pairs):
@@ -38,26 +40,19 @@ def identifier(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", value)
 
 
-def choose(catalog, connection_id, model_id):
-    require(identifier(connection_id) and identifier(model_id), "Invalid connection or model alias")
-    with catalog.open("rb") as stream:
+def read_catalog(path):
+    with path.open("rb") as stream:
         data = stream.read(65537)
-    require(len(data) <= 65536, "Connection catalog exceeds 64 KiB")
-    index = json.loads(data, object_pairs_hook=unique_object)
-    require(isinstance(index, dict) and set(index) == {"format", "connections"}
-            and type(index["format"]) is int and index["format"] == 1
-            and isinstance(index["connections"], dict), "Invalid connection catalog")
-    connection = index["connections"].get(connection_id)
-    require(isinstance(connection, dict)
-            and set(connection) == {"provider", "revision", "credentialEnv", "models"},
-            "Invalid or missing connection")
-    provider, revision, credential = (connection[k] for k in ("provider", "revision", "credentialEnv"))
-    require(identifier(provider) and identifier(revision) and isinstance(credential, str),
-            "Invalid provider or revision")
-    require(isinstance(connection["models"], dict), "Invalid model list")
-    model = connection["models"].get(model_id)
-    require(isinstance(model, dict)
-            and set(model) == {"id", "protocol", "endpoint", "maxOutput", "timeoutMs", "idleMs"},
+    require(len(data) <= 65536, "Catalog exceeds 64 KiB")
+    return json.loads(data, object_pairs_hook=unique_object)
+
+
+def credential_reference(value):
+    return isinstance(value, str) and re.fullmatch(r"MW_MODEL_SECRET_[A-Z0-9_]{1,64}", value)
+
+
+def validate_model(model):
+    require(isinstance(model, dict) and set(model) == MODEL_FIELDS,
             "Invalid or missing model configuration")
     endpoint, protocol, remote_model = (model[k] for k in ("endpoint", "protocol", "id"))
     require(isinstance(protocol, str) and protocol in PROTOCOLS, "Unsupported model protocol")
@@ -70,20 +65,61 @@ def choose(catalog, connection_id, model_id):
     fixture = url.scheme == "http"
     require(bool(url.path) and (port is None or port > 0), "Invalid request path or port")
     if fixture:
-        require(port is not None and url.netloc == f"127.0.0.1:{port}" and not credential,
-                "HTTP is restricted to explicit loopback fixtures without credentials")
+        require(port is not None and url.netloc == f"127.0.0.1:{port}",
+                "HTTP is restricted to explicit loopback fixtures")
     else:
         require(url.scheme == "https" and url.hostname and
-                re.fullmatch(r"[A-Za-z0-9.-]+", url.hostname), "Remote endpoint must use HTTPS")
-        require(re.fullmatch(r"MW_MODEL_SECRET_[A-Z0-9_]{1,64}", credential),
-                "Configure an environment variable reference for the credential")
+                re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", url.netloc),
+                "Remote endpoint must use HTTPS")
     require(type(model["maxOutput"]) is int and 1 <= model["maxOutput"] <= 8192
             and type(model["timeoutMs"]) is int and 50 <= model["timeoutMs"] <= 180000
             and type(model["idleMs"]) is int and 25 <= model["idleMs"] <= min(60000, model["timeoutMs"]),
             "Invalid output or timeout limit")
-    go = (url.hostname == "opencode.ai" and (port is None or port == 443)
-          and url.path == urlsplit(GO_ENDPOINT).path)
-    require(not go or protocol == "chat-completions", "OpenCode Go route requires Chat Completions")
+    path = unquote(url.path)
+    go_namespace = url.hostname == "opencode.ai" and (path == "/inference/go" or path.startswith("/inference/go/"))
+    go = (go_namespace and url.scheme == "https" and port in (None, 443)
+          and url.path == GO_PATH and protocol == "chat-completions")
+    require(not go_namespace or go, "OpenCode Go requires its verified Chat Completions route")
+    return url, fixture, go
+
+
+def choose(catalog, connection_id, model_id):
+    require(identifier(connection_id) and identifier(model_id), "Invalid connection or model alias")
+    index = read_catalog(catalog)
+    require(isinstance(index, dict) and set(index) == {"format", "connections"}
+            and type(index["format"]) is int and index["format"] == 1
+            and isinstance(index["connections"], dict), "Invalid connection catalog")
+    connection = index["connections"].get(connection_id)
+    require(isinstance(connection, dict)
+            and set(connection) == {"provider", "revision", "credentialEnv", "models"},
+            "Invalid or missing connection")
+    provider, revision, credential = (connection[k] for k in ("provider", "revision", "credentialEnv"))
+    require(identifier(provider) and identifier(revision) and isinstance(credential, str),
+            "Invalid provider or revision")
+    require(isinstance(connection["models"], dict), "Invalid model list")
+    model = connection["models"].get(model_id)
+    url, fixture, go = validate_model(model)
+    require(provider.lower() != "opencode-go" or go, "Go preset cannot target another product")
+    if provider.lower() == "glm":
+        require(not fixture and url.hostname == "open.bigmodel.cn" and url.port in (None, 443)
+                and url.path == "/api/paas/v4/chat/completions" and model["protocol"] == "chat-completions",
+                "GLM preset requires the domestic general API")
+    if provider.lower() == "minimax":
+        require(not fixture and url.hostname == "api.minimax.cn" and url.port in (None, 443)
+                and url.path == "/anthropic/v1/messages" and model["protocol"] == "messages",
+                "MiniMax preset requires the domestic Messages API")
+    if provider.lower() == "kimi":
+        require(not fixture and url.hostname == "api.moonshot.cn" and url.port in (None, 443)
+                and url.path == "/v1/chat/completions" and model["protocol"] == "chat-completions",
+                "Kimi preset requires the domestic Open Platform Chat API")
+    if url.hostname in ("api.moonshot.cn", "api.moonshot.ai") and url.path == "/v1/chat/completions":
+        require(not model["id"].startswith(("kimi-k3", "kimi-k2.7-code")),
+                "This Kimi model requires preserved reasoning history")
+    if fixture:
+        require(not credential, "HTTP fixtures must not have credentials")
+    else:
+        require(credential_reference(credential), "Configure an environment variable reference for the credential")
+    endpoint, protocol, remote_model = (model[k] for k in ("endpoint", "protocol", "id"))
 
     identity = [connection_id, provider, revision, credential, model_id, model]
     fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode("ascii")).hexdigest()

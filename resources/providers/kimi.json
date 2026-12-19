@@ -2,9 +2,9 @@
   "format": 1,
   "id": "kimi",
   "name": "Kimi",
-  "revision": "r1",
-  "product": "Moonshot 通用 API，独立于 Kimi Coding",
-  "source": "https://platform.kimi.ai/docs/api/chat",
+  "revision": "r2",
+  "product": "Moonshot 国内开放平台，支持账号模型列表",
+  "source": "https://platform.kimi.com/docs/api/list-models",
   "status": "reference",
   "models": {}
 }

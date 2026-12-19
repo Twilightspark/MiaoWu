@@ -2,9 +2,18 @@
   "format": 1,
   "id": "minimax",
   "name": "MiniMax",
-  "revision": "r1",
-  "product": "MiniMax 开放平台，API Key 与套餐 Key 分别核对",
-  "source": "https://platform.minimax.io/protocol/paid-agreement",
-  "status": "reference",
-  "models": {}
+  "revision": "r2",
+  "product": "MiniMax 国内开放平台，按量 API Key",
+  "source": "https://platform.minimax.cn/docs/api-reference/text-chat-anthropic",
+  "status": "documented",
+  "models": {
+    "m3": {
+      "id": "MiniMax-M3",
+      "protocol": "messages",
+      "endpoint": "https://api.minimax.cn/anthropic/v1/messages",
+      "maxOutput": 512,
+      "timeoutMs": 90000,
+      "idleMs": 45000
+    }
+  }
 }

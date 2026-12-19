@@ -1,4 +1,6 @@
 #include "plugins/system/modelgateway/sse_decoder.h"
+#include "plugins/system/modelgateway/chat_vendor.h"
+#include "plugins/system/modelgateway/messages_vendor.h"
 #include "plugins/system/modelgateway/upload.h"
 #include "plugins/model/plan_contract.h"
 #include "contracts/model_share.h"
@@ -96,9 +98,8 @@ bool load(const QString &path,const QByteArray &digest,bool planning,Routes &rou
             return false;
         const QUrl url(*endpoint,QUrl::StrictMode);
         const bool loopback = *fixture->boolean();
-        if (!validTarget(url,loopback) || (*go->boolean() &&
-            (loopback || *protocol != "chat-completions" || url.host() != "opencode.ai" ||
-             url.port(443) != 443 || url.path() != "/inference/go/openai/v1/chat/completions")))
+        if (!validTarget(url,loopback) || !validOpenCodeGoRoute(url,*protocol,*go->boolean()) ||
+            (*protocol == "chat-completions" && requiresMoonshotReasoningHistory(url,*model)))
             return false;
         QByteArray credential;
         if (loopback) {
@@ -159,6 +160,10 @@ std::optional<QByteArray> prepare(const Route &route,const JsonValue &body)
         result.emplace(capKey,JsonValue::fromInteger(route.outputLimit));
     if (responses)
         result.emplace("store",JsonValue(false));
+    if (route.protocol == "chat-completions")
+        applyChatVendorCompatibility(route.endpoint,route.model,result);
+    if (anthropic)
+        applyMessagesVendorCompatibility(route.endpoint,route.model,result);
     const auto encoded = JsonValue(std::move(result)).toJson();
     const auto *bytes = std::get_if<QByteArray>(&encoded);
     if (!bytes || bytes->size() > bodyLimit)
@@ -379,8 +384,7 @@ private:
             http.setSslConfiguration(ssl);
         }
         if (route->protocol == "messages") {
-            http.setRawHeader("x-api-key",route->credential);
-            http.setRawHeader("anthropic-version","2023-06-01");
+            configureMessagesAuth(http,route->credential);
         } else {
             http.setRawHeader("Authorization","Bearer "+route->credential);
         }

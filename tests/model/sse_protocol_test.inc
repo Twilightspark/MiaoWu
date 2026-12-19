@@ -16,7 +16,8 @@ void ModelTest::replayProtocol(bool messages)
     const auto question = QString::fromUtf8(u8"我家的猫叫小橘。请只回复名字。");
     const auto followup = QString::fromUtf8(u8"刚才那只猫叫什么？");
     enum Mode { Normal, MissingTerminal, Incomplete, StreamError, WrongIndex, WrongSnapshot,
-                AfterCompleted, BrokenHttp, Hold, Refusal, Failed, Gap, Unauthorized, NoStopReason, NonTextBlock };
+                AfterCompleted, BrokenHttp, Hold, Refusal, Failed, Gap, Unauthorized, NoStopReason, NonTextBlock,
+                FinalOnly, FinalBackfill, FinalPrefixMismatch, DuplicateTerminal, DuplicateStart, TerminalUsage };
     const QString protocol = messages ? "messages" : "responses";
     Mode mode = Normal;
     QList<JsonValue> histories;
@@ -45,8 +46,14 @@ void ModelTest::replayProtocol(bool messages)
         };
 
         event("ping");
-        event("message_start",{{"message",QJsonObject{{"type","message"},{"id","msg_fixture"},{"role","assistant"},
-            {"stop_reason",QJsonValue::Null},{"content",QJsonArray{}},{"usage",QJsonObject{{"input_tokens",12}}}}}});
+        const QJsonObject startFields{{"message",QJsonObject{{"type","message"},{"id","07700000000000000000000000000abc"},
+            {"role","assistant"},{"stop_reason",QJsonValue::Null},{"content",QJsonArray{}},
+            {"usage",QJsonObject{{"input_tokens",12}}}}}};
+        event("message_start",startFields);
+        if (mode == DuplicateStart) {
+            event("message_start",startFields);
+            return bytes;
+        }
         if (mode == NonTextBlock) {
             event("content_block_start",{{"index",0},{"content_block",QJsonObject{{"type","tool_use"},{"id","tool_fixture"}}}});
             return bytes;
@@ -72,11 +79,16 @@ void ModelTest::replayProtocol(bool messages)
                                {"usage",QJsonObject{{"output_tokens",8}}}});
         if (mode != NoStopReason)
             end(mode == Incomplete ? "max_tokens" : mode == Refusal ? "refusal" : mode == Failed ? "tool_use" : "end_turn");
+        if (mode == TerminalUsage)
+            event("message_delta",{{"delta",QJsonObject{{"stop_reason",QJsonValue::Null}}},
+                                   {"usage",QJsonObject{{"output_tokens",10}}}});
         event("ping");
         if (mode != MissingTerminal)
             event("message_stop");
+        if (mode == DuplicateTerminal)
+            event("message_stop");
         if (mode == AfterCompleted)
-            delta(1,"late");
+            event("error",{{"error",QJsonObject{{"type","overloaded_error"},{"message","private late error"}}}});
         return bytes;
     };
     const auto replayResponses = [&] {
@@ -119,6 +131,10 @@ void ModelTest::replayProtocol(bool messages)
         if (mode == Gap)
             ++sequence;
         event("response.in_progress",{{"response",response("in_progress",{})}});
+        if (mode == FinalOnly) {
+            event("response.completed",{{"response",response("completed",{item("msg_only","completed",{part(visible)})})}});
+            return bytes;
+        }
         const QJsonObject reasoning{{"id","rs_private"},{"type","reasoning"}};
         event("response.output_item.added",{{"output_index",0},{"item",reasoning}});
         event("response.reasoning_summary_text.delta",{{"output_index",0},{"item_id","rs_private"},
@@ -127,6 +143,11 @@ void ModelTest::replayProtocol(bool messages)
         open("msg_a",1);
         partEvent("response.content_part.added","msg_a",1,0,{});
         partEvent("response.output_text.delta","msg_a",1,mode == WrongIndex ? 7 : 0,visible.left(1));
+        if (mode == FinalBackfill || mode == FinalPrefixMismatch) {
+            const auto text = mode == FinalPrefixMismatch ? QStringLiteral("unexpected") : visible;
+            event("response.completed",{{"response",response("completed",{reasoning,item("msg_a","completed",{part(text)})})}});
+            return bytes;
+        }
         if (mode == Hold)
             return bytes;
         if (mode == StreamError || mode == Failed || mode == Incomplete) {
@@ -153,6 +174,8 @@ void ModelTest::replayProtocol(bool messages)
         if (mode != MissingTerminal) {
             const auto finalItem = mode == WrongSnapshot ? item("msg_b","completed",{part("wrong")}) : second;
             event("response.completed",{{"response",response("completed",{reasoning,first,finalItem})}});
+            if (mode == DuplicateTerminal)
+                event("response.completed",{{"response",response("completed",{reasoning,first,finalItem})}});
         }
         if (mode == AfterCompleted)
             partEvent("response.output_text.delta","msg_b",2,0,"late");
@@ -183,7 +206,8 @@ void ModelTest::replayProtocol(bool messages)
             if (messages) {
                 QVERIFY(!store && !header.contains("\nauthorization:") &&
                         header.contains("\nx-api-key: c04a-fixture\r\n") &&
-                        header.contains("\nanthropic-version: 2023-06-01\r\n"));
+                        header.contains("\nanthropic-version: 2023-06-01\r\n") &&
+                        header.contains("\naccept: text/event-stream\r\n"));
             } else {
                 QVERIFY(store && store->boolean() && !*store->boolean() &&
                         header.contains("authorization: bearer c04a-fixture"));
@@ -294,6 +318,8 @@ void ModelTest::replayProtocol(bool messages)
             [&out](quint64,const JsonValue &part) { if (const auto *chunk = string(part,"text")) out.chunks << *chunk; });
     };
     for (int round=1; round<=2; ++round) {
+        if (round == 2)
+            mode = messages ? TerminalUsage : FinalOnly;
         Outcome out;
         QElapsedTimer timer;
         timer.start();
@@ -319,6 +345,16 @@ void ModelTest::replayProtocol(bool messages)
     QTRY_VERIFY(incomplete.value.has_value());
     QVERIFY(std::holds_alternative<Error>(*incomplete.value));
     QCOMPARE(std::get<Error>(*incomplete.value).code,ErrorCode::Protocol);
+    {
+        mode = messages ? AfterCompleted : DuplicateTerminal;
+        Outcome duplicate;
+        auto duplicated = sendTurn(duplicate,4,question);
+        QVERIFY(std::holds_alternative<Request>(duplicated));
+        QTRY_VERIFY(duplicate.value.has_value());
+        QVERIFY(std::holds_alternative<Error>(*duplicate.value));
+        QCOMPARE(std::get<Error>(*duplicate.value).code,ErrorCode::Protocol);
+        QCOMPARE(duplicate.terminals,1);
+    }
     QFile journal(root+"/v1/wsA/main.jsonl");
     QVERIFY(journal.open(QIODevice::ReadOnly));
     QStringList answers;
@@ -336,13 +372,28 @@ void ModelTest::replayProtocol(bool messages)
             answers << *text;
         }
     }
-    QCOMPARE(kinds,(QStringList{"user","assistant","user","assistant","user","failed"}));
+    const QStringList expectedKinds{"user","assistant","user","assistant","user","failed","user","failed"};
+    QCOMPARE(kinds,expectedKinds);
     QCOMPARE(answers,(QStringList{visible,visible}));
+    journal.close();
 
     QList<Mode> negatives{MissingTerminal,Incomplete,StreamError,WrongIndex,WrongSnapshot,AfterCompleted,
                           BrokenHttp,Refusal,Failed,Gap,Unauthorized};
     if (messages)
-        negatives << NoStopReason << NonTextBlock;
+        negatives << NoStopReason << NonTextBlock << DuplicateStart << DuplicateTerminal;
+    else {
+        for (const auto valid : {FinalOnly,FinalBackfill}) {
+            mode = valid;
+            Outcome out;
+            auto request = call(out,{message("user",question)});
+            QVERIFY(std::holds_alternative<Request>(request));
+            QTRY_VERIFY(out.value.has_value());
+            QVERIFY(std::holds_alternative<JsonValue>(*out.value));
+            QCOMPARE(out.chunks.join(""),visible);
+            QCOMPARE(out.terminals,1);
+        }
+        negatives << FinalPrefixMismatch << DuplicateTerminal;
+    }
     for (const auto invalid : negatives) {
         mode = invalid;
         Outcome out;
